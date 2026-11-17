@@ -3,6 +3,7 @@
 Newest first. One entry per increment.
 
 ## 2026-11-17
+- **Phase 5 increment 1 (tickets 01-04):** design system (`design-system/budbyte/MASTER.md`), tokens and theme (light/system/dark), motion tokens, core components, app shell with 7 routes and mobile bottom bar, typed preview-data layer. Checks: lint, typecheck, build, Playwright 7/7, screenshots light/dark/desktop/mobile with no console errors.
 - Added `docs/status/` (this folder): one status file per concern.
 - Started Phase 5 (UI) on branch `feat/phase-5-ui`; spec and 14 tickets in `.scratch/phase-5-ui/`.
 

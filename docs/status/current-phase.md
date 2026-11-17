@@ -22,14 +22,14 @@ Tickets: `.scratch/phase-5-ui/issues/`. Spec: `.scratch/phase-5-ui/spec.md`.
 
 | Ticket | Status |
 |---|---|
-| 01 Design system and tokens | open |
-| 02 UI foundation (deps, primitives, theme, motion) | open |
-| 03 App shell and navigation | open |
-| 04 Mock data layer | open |
-| 05 Home / "Where was I?" | open |
+| 01 Design system and tokens | **done** |
+| 02 UI foundation (deps, primitives, theme, motion) | **done** |
+| 03 App shell and navigation | **done** |
+| 04 Mock data layer | **done** |
+| 05 Today / "Where was I?" (route `/today`) | next |
 | 06 Chat | open |
 | 07 Memory browser | open |
-| 08 Commitments board | open |
+| 08 To-dos board (route `/todos`) | open |
 | 09 Approvals inbox | open |
 | 10 Activity log | open |
 | 11 Settings | open |

@@ -12,6 +12,7 @@ Things left out on purpose. Each says why and when it comes back.
 | At-least-once job queue (BLMOVE + reaper) | Phase 1 retro item, not needed for the skeleton | Phase 2 ticket 01 |
 | In-process worker flag (Render fallback) | Only needed if Northflank fails | Phase 2 ticket 02 |
 | Teach-once skills | Scope control | v1.1 |
+| `packages/ui` shared component package | Only one app uses the UI today | Phase 6 (desktop app) |
 | Desktop tray mini-window UI | Needs the Tauri app (Phase 6) | Phase 6 |
 
 ## Skipped (not doing)
