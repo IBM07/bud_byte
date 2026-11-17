@@ -31,7 +31,8 @@ export function seed(now: number) {
   const user: User = {
     id: "u_1",
     name: "Ibrahim",
-    timezone: "Asia/Kolkata",
+    // Preview: use the machine's zone so seeded "today at 6 pm" times display as 6 pm.
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     telegramLinked: true,
     email: null,
   };

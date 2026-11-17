@@ -1,14 +1,14 @@
-"use client";
-
-import { motion } from "motion/react";
-
 import { cn } from "@/lib/cn";
-import { duration, ease } from "@/lib/motion";
 
 /**
  * BudByte's signature: a highlighter mark that swipes in from the left behind text.
  * Use it only for things BudByte remembered or the one thing that needs attention.
- * The mark sits behind the text (z-index), so contrast is fg-on-highlight (>= 8:1).
+ *
+ * Implemented as a background gradient with box-decoration-break: clone, so the mark
+ * follows every line of wrapped text (an absolutely positioned block cannot). The swipe
+ * animates background-size: a documented, paint-only exception to the transform/opacity
+ * rule (MASTER.md §5), acceptable because it runs once on a few words.
+ * Contrast is fg on highlight (>= 8:1).
  */
 export function Highlight({
   children,
@@ -18,20 +18,17 @@ export function Highlight({
 }: {
   children: React.ReactNode;
   className?: string;
+  /** Seconds before the swipe starts. */
   delay?: number;
   /** Set false to show the mark without the swipe (e.g. lists re-rendering). */
   animate?: boolean;
 }) {
   return (
-    <span className={cn("relative isolate inline", className)}>
-      <motion.span
-        aria-hidden="true"
-        className="absolute -inset-x-1 inset-y-[0.08em] -z-10 origin-left rounded-[0.35em_0.2em_0.4em_0.25em] bg-highlight"
-        initial={animate ? { scaleX: 0, opacity: 0.6 } : false}
-        animate={{ scaleX: 1, opacity: 1 }}
-        transition={{ duration: duration.swipe, ease: ease.out, delay }}
-      />
+    <mark
+      className={cn("highlight", animate && "highlight-animate", className)}
+      style={animate ? ({ "--highlight-delay": `${delay}s` } as React.CSSProperties) : undefined}
+    >
       {children}
-    </span>
+    </mark>
   );
 }

@@ -133,6 +133,8 @@ export interface User {
 }
 
 export interface HomeData {
+  /** Server time the data was generated at (ms). Render relative times from this, not Date.now(). */
+  now: number;
   user: User;
   episode: Episode | null;
   today: Commitment[];

@@ -21,17 +21,25 @@ async function load(latency: number) {
   // Mark the render as request-time (Cache Components): real data is per-user and uncached.
   await connection();
   await new Promise((r) => setTimeout(r, latency));
-  return seed(Date.now());
+  const now = Date.now();
+  return { ...seed(now), now };
 }
 
 export async function getHome(): Promise<HomeData> {
   const s = await load(LATENCY_MS.normal);
-  const startOfTomorrow = new Date();
-  startOfTomorrow.setHours(24, 0, 0, 0);
+  const startOfToday = new Date(s.now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const startOfTomorrow = new Date(startOfToday.getTime() + 86_400_000);
+  // Due before tomorrow and not snoozed; finished items only if finished today.
+  const isToday = (c: Commitment) =>
+    c.status === "done" ? !!c.completedAt && new Date(c.completedAt) >= startOfToday : true;
   return {
+    now: s.now,
     user: s.user,
     episode: s.episode,
-    today: s.commitments.filter((c) => c.dueAt && new Date(c.dueAt) < startOfTomorrow && c.status !== "snoozed"),
+    today: s.commitments.filter(
+      (c) => c.dueAt && new Date(c.dueAt) < startOfTomorrow && c.status !== "snoozed" && isToday(c),
+    ),
     pendingApprovals: s.approvals.length,
     recentlyRemembered: [...s.memories].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 3),
   };
