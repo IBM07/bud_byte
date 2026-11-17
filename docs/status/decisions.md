@@ -2,6 +2,10 @@
 
 Newest first. Architecture decisions with long-term weight also get an ADR in `docs/adr/`.
 
+- **2026-11-17** Visual direction "the highlighter": sage paper, pine action colour, lime highlighter mark as the single signature element. Fonts: Bricolage Grotesque (display) + Atkinson Hyperlegible Next (body). The first draft (cream + serif + terracotta) was dropped because it is the most common generic AI look. Details: `design-system/budbyte/MASTER.md`.
+- **2026-11-17** Plain-language nav labels: "Today" (home), "To-dos" (commitments). Routes `/today`, `/chat`, `/todos`, `/memory`, `/approvals`, `/activity`, `/settings`. `/` stays the public page (landing later).
+- **2026-11-17** Mobile nav: 4 tabs + "More" sheet (Approvals, Activity, Settings, theme), keeping to the 5-tab limit.
+- **2026-11-17** Design tokens live in `apps/web` for now; they move to `packages/ui` when the desktop app (Phase 6) needs them.
 - **2026-11-17** Phase 5 (UI) is pulled ahead of Phases 2 to 4 because the user can't provide keys yet. Screens run on typed mock data behind `apps/web/src/lib/data/`.
 - **2026-11-17** Claude makes the Phase 5 design calls without a brainstorm Q&A (user busy). They are recorded in `.scratch/phase-5-ui/spec.md`; the user can override any of them.
 - **2026-11-17** Status docs live in `docs/status/`, one file per concern, updated after every increment.

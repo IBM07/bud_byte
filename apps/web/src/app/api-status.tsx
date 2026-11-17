@@ -1,9 +1,9 @@
 import { getApiStatus } from "@/lib/api";
 
 const DOT = {
-  ok: "bg-emerald-500",
-  degraded: "bg-amber-500",
-  down: "bg-rose-500",
+  ok: "bg-success",
+  degraded: "bg-warning",
+  down: "bg-danger",
 } as const;
 
 export async function ApiStatusCard() {
@@ -17,7 +17,7 @@ export async function ApiStatusCard() {
       aria-live="polite"
       data-testid="api-status"
       data-state={tone}
-      className="w-full max-w-md rounded-2xl border border-black/10 bg-white/60 p-6 shadow-sm backdrop-blur dark:border-white/10 dark:bg-white/5"
+      className="w-full max-w-md rounded-lg border border-border bg-surface p-6 shadow-sm"
     >
       <div className="flex items-center gap-3">
         <span className="relative flex h-3 w-3" aria-hidden="true">
@@ -29,10 +29,10 @@ export async function ApiStatusCard() {
             className={`relative inline-flex h-3 w-3 rounded-full motion-reduce:animate-pulse ${DOT[tone]}`}
           />
         </span>
-        <h2 className="text-lg font-medium">{label}</h2>
+        <h2 className="text-lg font-semibold">{label}</h2>
       </div>
       {status.state === "up" ? (
-        <dl className="mt-4 grid grid-cols-2 gap-y-2 text-sm text-black/70 dark:text-white/70">
+        <dl className="mt-4 grid grid-cols-2 gap-y-2 text-sm text-fg-muted">
           <dt>API version</dt>
           <dd className="text-right font-mono">{status.health.version}</dd>
           {Object.entries(status.readiness.checks).map(([name, result]) => (
@@ -45,7 +45,7 @@ export async function ApiStatusCard() {
           ))}
         </dl>
       ) : (
-        <p className="mt-4 text-sm text-black/70 dark:text-white/70">
+        <p className="mt-4 text-sm text-fg-muted">
           Could not reach the API ({status.reason}).
         </p>
       )}
@@ -57,7 +57,7 @@ export function ApiStatusSkeleton() {
   return (
     <div
       data-testid="api-status-loading"
-      className="h-[148px] w-full max-w-md rounded-2xl border border-black/10 bg-black/[0.03] motion-safe:animate-pulse dark:border-white/10 dark:bg-white/5"
+      className="h-[148px] w-full max-w-md rounded-lg border border-border bg-surface-2 motion-safe:animate-pulse"
     />
   );
 }
