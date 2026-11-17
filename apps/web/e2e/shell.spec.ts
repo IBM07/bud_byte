@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-const ROUTES = [
-  { path: "/today", name: "Today" },
+const ROUTES: { path: string; name: string; heading?: RegExp }[] = [
+  { path: "/today", name: "Today", heading: /^(Good (morning|afternoon|evening)|Still up), / },
   { path: "/chat", name: "Chat" },
   { path: "/todos", name: "To-dos" },
   { path: "/memory", name: "Memory" },
@@ -16,9 +16,9 @@ test.describe("app shell", () => {
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     page.on("pageerror", (e) => errors.push(String(e)));
 
-    for (const { path, name } of ROUTES) {
+    for (const { path, name, heading } of ROUTES) {
       await page.goto(path);
-      await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: heading ?? name })).toBeVisible();
       const nav = page.getByRole("navigation", { name: "Main" }).first();
       await expect(nav.getByRole("link", { name: new RegExp(`^${name}`) })).toHaveAttribute("aria-current", "page");
     }

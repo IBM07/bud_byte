@@ -26,8 +26,8 @@ Tickets: `.scratch/phase-5-ui/issues/`. Spec: `.scratch/phase-5-ui/spec.md`.
 | 02 UI foundation (deps, primitives, theme, motion) | **done** |
 | 03 App shell and navigation | **done** |
 | 04 Mock data layer | **done** |
-| 05 Today / "Where was I?" (route `/today`) | next |
-| 06 Chat | open |
+| 05 Today / "Where was I?" (route `/today`) | **done** |
+| 06 Chat | next |
 | 07 Memory browser | open |
 | 08 To-dos board (route `/todos`) | open |
 | 09 Approvals inbox | open |

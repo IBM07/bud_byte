@@ -127,3 +127,38 @@
   .sheet-content[data-state="open"] { animation-name: fade-in; }
   .sheet-content[data-state="closed"] { animation-name: fade-out; }
 }
+
+/* Toasts: rise in, drop out faster. */
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.toast[data-state="open"] { animation: toast-in var(--duration-base) var(--ease-out); }
+.toast[data-state="closed"] { animation: fade-out var(--duration-fast) var(--ease-in); }
+.toast[data-swipe="move"] { transform: translateY(var(--radix-toast-swipe-move-y)); }
+.toast[data-swipe="end"] { animation: fade-out var(--duration-fast) var(--ease-in); }
+
+/* Highlighter mark (src/components/ui/highlight.tsx). */
+.highlight {
+  color: inherit;
+  background-color: transparent;
+  background-image: linear-gradient(var(--highlight), var(--highlight));
+  background-repeat: no-repeat;
+  background-position: 0 60%;
+  background-size: 100% 78%;
+  border-radius: 0.3em 0.15em 0.35em 0.2em;
+  padding: 0 0.12em;
+  margin: 0 -0.12em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+@keyframes highlight-swipe {
+  from { background-size: 0% 78%; }
+  to { background-size: 100% 78%; }
+}
+.highlight-animate {
+  animation: highlight-swipe var(--duration-swipe) var(--ease-out) var(--highlight-delay, 0s) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .highlight-animate { animation: fade-in 120ms linear var(--highlight-delay, 0s) both; }
+}
