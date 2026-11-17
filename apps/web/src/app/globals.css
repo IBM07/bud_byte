@@ -162,3 +162,12 @@
 @media (prefers-reduced-motion: reduce) {
   .highlight-animate { animation: fade-in 120ms linear var(--highlight-delay, 0s) both; }
 }
+
+/* Radix popovers: grow from their trigger. */
+@keyframes popover-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+.popover { transform-origin: var(--radix-popover-content-transform-origin); }
+.popover[data-state="open"] { animation: popover-in var(--duration-base) var(--ease-out); }
+.popover[data-state="closed"] { animation: fade-out var(--duration-fast) var(--ease-in); }

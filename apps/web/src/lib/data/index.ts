@@ -8,7 +8,7 @@ import "server-only";
 import { connection } from "next/server";
 
 import { seed } from "./seed";
-import type { ActivityEntry, Approval, ChatMessage, Commitment, HomeData, Memory, SettingsData } from "./types";
+import type { ActivityEntry, Approval, ChatData, Commitment, HomeData, Memory, SettingsData } from "./types";
 
 export * from "./types";
 
@@ -65,8 +65,9 @@ export async function listActivity(): Promise<ActivityEntry[]> {
   return (await load(LATENCY_MS.normal)).activity;
 }
 
-export async function listChat(): Promise<ChatMessage[]> {
-  return (await load(LATENCY_MS.normal)).chat;
+export async function getChat(): Promise<ChatData> {
+  const s = await load(LATENCY_MS.normal);
+  return { now: s.now, timezone: s.user.timezone, messages: s.chat };
 }
 
 export async function getSettings(): Promise<SettingsData> {
