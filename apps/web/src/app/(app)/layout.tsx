@@ -17,7 +17,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
     <div className="flex min-h-dvh flex-1">
       <a
         href="#main"
-        className="fixed left-4 top-4 z-50 -translate-y-20 rounded-md bg-primary px-4 py-2 font-medium text-on-primary focus-visible:translate-y-0"
+        className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:left-4 focus-visible:top-4 focus-visible:z-50 focus-visible:rounded-md focus-visible:bg-primary focus-visible:px-4 focus-visible:py-2 focus-visible:font-medium focus-visible:text-on-primary"
       >
         Skip to content
       </a>

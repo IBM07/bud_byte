@@ -142,6 +142,12 @@ export interface HomeData {
   recentlyRemembered: Memory[];
 }
 
+export interface ChatData {
+  now: number;
+  timezone: string;
+  messages: ChatMessage[];
+}
+
 export interface SettingsData {
   user: User;
   providers: Provider[];
