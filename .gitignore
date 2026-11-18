@@ -1,5 +1,6 @@
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
+.playwright-mcp/
 .playwright/
 playwright-report/
 test-results/
