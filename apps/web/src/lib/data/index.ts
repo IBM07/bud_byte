@@ -8,7 +8,7 @@ import "server-only";
 import { connection } from "next/server";
 
 import { seed } from "./seed";
-import type { ActivityEntry, Approval, ChatData, Commitment, HomeData, Memory, MemoryData, SettingsData, TodosData } from "./types";
+import type { ActivityEntry, Approval, ChatData, Commitment, HomeData, Memory, MemoryData, SettingsData, TodosData, ApprovalsData } from "./types";
 
 export * from "./types";
 
@@ -71,6 +71,12 @@ export async function getTodos(): Promise<TodosData> {
 
 export async function listApprovals(): Promise<Approval[]> {
   return (await load(LATENCY_MS.normal)).approvals;
+}
+
+/** Approvals inbox: pending requests plus the server clock for the expiry countdowns. */
+export async function getApprovals(): Promise<ApprovalsData> {
+  const s = await load(LATENCY_MS.normal);
+  return { now: s.now, approvals: s.approvals };
 }
 
 export async function listActivity(): Promise<ActivityEntry[]> {

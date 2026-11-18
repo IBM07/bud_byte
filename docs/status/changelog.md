@@ -3,6 +3,13 @@
 Newest first. One entry per increment.
 
 ## 2026-11-18
+- **Phase 5 increment 6 (ticket 09, Approvals):** `/approvals` inbox.
+  - Each request: risk tier in words + icon (Low risk / Review carefully), the exact action in mono, what that tier means, which device, and why (your original words).
+  - Live expiry countdown (mm:ss + shrinking bar, red under 2 minutes). Screen readers get a per-minute value, not a per-second announcement.
+  - Approve / Deny; Low-risk requests offer "Always allow this on Desk PC". Approve has no Undo (the action may already be running); Deny has Undo. Expired requests lock and offer "Ask again in Chat" or Dismiss.
+  - Resolved requests animate out and appear under "Decided just now".
+  - New: `lib/tiers.ts` (shared tier wording), `TierBadge`, `getApprovals()`.
+  - Checks: lint, typecheck, build, Playwright 29/29 (suite repeated 58/58; expiry tested with Playwright's fake clock), screenshots `approvals-*` with no console errors.
 - **Phase 5 increment 5 (ticket 08, To-dos):** `/todos` board with Today / Upcoming / Done columns.
   - Drag a card by its grip to another column; the column lights up and the card animates into place (Motion `layoutId`). Dropping on Today keeps the time (or the next full hour if it has passed), on Upcoming moves it to tomorrow, on Done completes it.
   - Keyboard and screen-reader path: each card's calendar button opens a Move menu (Today, Tomorrow, Next week, No date, Mark done; "Not done yet?" from Done). Moves are announced in a live region. Every move has Undo.
