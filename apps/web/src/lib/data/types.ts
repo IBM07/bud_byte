@@ -185,6 +185,12 @@ export interface Profile {
   revisions: ProfileRevision[];
 }
 
+export interface TodosData {
+  now: number;
+  timezone: string;
+  todos: Commitment[];
+}
+
 export interface MemoryData {
   now: number;
   timezone: string;
