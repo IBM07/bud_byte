@@ -29,8 +29,8 @@ Tickets: `.scratch/phase-5-ui/issues/`. Spec: `.scratch/phase-5-ui/spec.md`.
 | 05 Today / "Where was I?" (route `/today`) | **done** |
 | 06 Chat | **done** |
 | 07 Memory browser (route `/memory`) | **done** |
-| 08 To-dos board (route `/todos`) | next |
-| 09 Approvals inbox | open |
+| 08 To-dos board (route `/todos`) | **done** |
+| 09 Approvals inbox | next |
 | 10 Activity log | open |
 | 11 Settings | open |
 | 12 Sign-in and onboarding | open |

@@ -73,7 +73,7 @@ export function TodoRow({
         </p>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.875rem] text-fg-muted">
           {todo.dueAt && (
-            <span className={cn("inline-flex items-center gap-1", overdue && "font-medium text-danger")}>
+            <span className={cn("inline-flex items-center gap-1 whitespace-nowrap", overdue && "font-medium text-danger")}>
               <Clock className="size-3.5" aria-hidden="true" />
               {overdue && <span>Overdue ·</span>}
               {showDay && `${formatDay(todo.dueAt, timeZone, now)}, `}

@@ -38,7 +38,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         <MobileHeader badge={preview} />
         <main id="main" tabIndex={-1} className="flex-1 px-4 pb-28 pt-6 outline-none sm:px-8 md:pb-12 md:pt-10 lg:px-12">
           <ViewTransition default="page">
-            <div className="mx-auto w-full max-w-3xl">{children}</div>
+            <div className="mx-auto w-full max-w-3xl has-[[data-wide]]:max-w-6xl">{children}</div>
           </ViewTransition>
         </main>
       </div>

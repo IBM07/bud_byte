@@ -3,6 +3,13 @@
 Newest first. One entry per increment.
 
 ## 2026-11-18
+- **Phase 5 increment 5 (ticket 08, To-dos):** `/todos` board with Today / Upcoming / Done columns.
+  - Drag a card by its grip to another column; the column lights up and the card animates into place (Motion `layoutId`). Dropping on Today keeps the time (or the next full hour if it has passed), on Upcoming moves it to tomorrow, on Done completes it.
+  - Keyboard and screen-reader path: each card's calendar button opens a Move menu (Today, Tomorrow, Next week, No date, Mark done; "Not done yet?" from Done). Moves are announced in a live region. Every move has Undo.
+  - Snoozed to-dos show a chip. Rules live in `lib/todos.ts` so the board, menu and later Telegram buttons agree.
+  - Board pages can opt into a wider layout (`data-wide`). Three columns from 1280 px; stacked below that.
+  - Fixed: pressing the grip could start a text selection that swallowed the drag (found by a flaky test; now prevented). Time labels no longer break across lines (also on Today).
+  - Checks: lint, typecheck, build, Playwright 25/25 (suite repeated 50/50, board spec 40/40), screenshots `todos-*` with no console errors.
 - **Phase 5 increment 4 (ticket 07, Memory):** `/memory` with two tabs.
   - *Memories:* search (matches marked with the highlighter), filters by kind plus Pinned and Unverified, strength shown as text opacity and a 5-bar meter with a word label, pin / inline edit / forget with Undo, warning chip on unverified memories.
   - *Profile:* BudByte's suggested edit shown as a line diff with Accept / Keep as is (Undo on accept), your own edits go through a "Review changes" diff before saving, and a history of every revision with its diff.

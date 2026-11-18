@@ -8,7 +8,7 @@ import "server-only";
 import { connection } from "next/server";
 
 import { seed } from "./seed";
-import type { ActivityEntry, Approval, ChatData, Commitment, HomeData, Memory, MemoryData, SettingsData } from "./types";
+import type { ActivityEntry, Approval, ChatData, Commitment, HomeData, Memory, MemoryData, SettingsData, TodosData } from "./types";
 
 export * from "./types";
 
@@ -61,6 +61,12 @@ export async function getMemoryData(): Promise<MemoryData> {
 
 export async function listCommitments(): Promise<Commitment[]> {
   return (await load(LATENCY_MS.normal)).commitments;
+}
+
+/** To-dos board: every commitment plus the clock and zone to bucket them by day. */
+export async function getTodos(): Promise<TodosData> {
+  const s = await load(LATENCY_MS.normal);
+  return { now: s.now, timezone: s.user.timezone, todos: s.commitments };
 }
 
 export async function listApprovals(): Promise<Approval[]> {
