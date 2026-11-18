@@ -21,6 +21,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useDeferredValue, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { FilterPills } from "@/components/ui/filter-pills";
 import { Chip } from "@/components/ui/primitives";
 import { EmptyState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
@@ -145,36 +146,15 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
         )}
       </div>
 
-      <div
-        role="radiogroup"
-        aria-label="Filter memories"
-        className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0"
-      >
-        {FILTERS.map((f) => {
-          const count = memories.filter(f.test).length;
-          if (count === 0 && f.value !== "all" && f.value !== filter) return null;
-          const active = filter === f.value;
-          return (
-            <button
-              key={f.value}
-              type="button"
-              role="radio"
-              aria-checked={active}
-              onClick={() => setFilter(f.value)}
-              className={cn(
-                "relative inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[0.9375rem] font-medium transition-colors duration-(--duration-fast)",
-                active ? "border-primary text-on-primary" : "border-border bg-surface text-fg-muted hover:text-fg",
-              )}
-            >
-              {active && (
-                <motion.span layoutId="memory-filter-pill" className="absolute inset-0 rounded-full bg-primary" transition={spring.snappy} />
-              )}
-              <span className="relative">{f.label}</span>
-              <span className={cn("relative tabular-nums", active ? "opacity-80" : "opacity-70")}>{count}</span>
-            </button>
-          );
-        })}
-      </div>
+      <FilterPills
+        label="Filter memories"
+        layoutId="memory-filter-pill"
+        value={filter}
+        onChange={setFilter}
+        options={FILTERS.map((f) => ({ value: f.value, label: f.label, count: memories.filter(f.test).length })).filter(
+          (o) => o.count > 0 || o.value === "all" || o.value === filter,
+        )}
+      />
 
       <p className="text-[0.9375rem] text-fg-muted" aria-live="polite">
         {visible.length === 1 ? "1 memory" : `${visible.length} memories`}

@@ -185,6 +185,12 @@ export interface Profile {
   revisions: ProfileRevision[];
 }
 
+export interface ActivityData {
+  now: number;
+  timezone: string;
+  entries: ActivityEntry[];
+}
+
 export interface ApprovalsData {
   now: number;
   approvals: Approval[];

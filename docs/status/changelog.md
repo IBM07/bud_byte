@@ -3,6 +3,11 @@
 Newest first. One entry per increment.
 
 ## 2026-11-18
+- **Phase 5 increment 7 (ticket 10, Activity):** `/activity` log.
+  - Entries newest first, grouped by day in your time zone (Today, Yesterday, then dates), on a timeline with one icon per type.
+  - Filter by type (Actions, Approvals, Nudges, Memories, Chat) with counts; tier badges on desktop actions; outcome chips (Done, Denied, Snoozed, Expired) and "Waiting for you" on open approvals; channel shown on every entry.
+  - New shared `FilterPills` (radio group with arrow-key navigation and one tab stop); Memory now uses it too, so its filters gained arrow keys.
+  - Checks: lint, typecheck, build, Playwright 32/32 (suite repeated 64/64), screenshots `activity-*` with no console errors.
 - **Phase 5 increment 6 (ticket 09, Approvals):** `/approvals` inbox.
   - Each request: risk tier in words + icon (Low risk / Review carefully), the exact action in mono, what that tier means, which device, and why (your original words).
   - Live expiry countdown (mm:ss + shrinking bar, red under 2 minutes). Screen readers get a per-minute value, not a per-second announcement.
