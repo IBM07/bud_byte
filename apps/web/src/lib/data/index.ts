@@ -8,7 +8,7 @@ import "server-only";
 import { connection } from "next/server";
 
 import { seed } from "./seed";
-import type { ActivityEntry, Approval, ChatData, Commitment, HomeData, Memory, MemoryData, SettingsData, TodosData, ApprovalsData } from "./types";
+import type { ActivityEntry, Approval, ChatData, Commitment, HomeData, Memory, MemoryData, SettingsData, TodosData, ApprovalsData, ActivityData } from "./types";
 
 export * from "./types";
 
@@ -81,6 +81,13 @@ export async function getApprovals(): Promise<ApprovalsData> {
 
 export async function listActivity(): Promise<ActivityEntry[]> {
   return (await load(LATENCY_MS.normal)).activity;
+}
+
+/** Activity log: entries newest first, plus clock and zone for day grouping. */
+export async function getActivity(): Promise<ActivityData> {
+  const s = await load(LATENCY_MS.normal);
+  const entries = [...s.activity].sort((a, b) => b.at.localeCompare(a.at));
+  return { now: s.now, timezone: s.user.timezone, entries };
 }
 
 export async function getChat(): Promise<ChatData> {

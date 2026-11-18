@@ -31,8 +31,8 @@ Tickets: `.scratch/phase-5-ui/issues/`. Spec: `.scratch/phase-5-ui/spec.md`.
 | 07 Memory browser (route `/memory`) | **done** |
 | 08 To-dos board (route `/todos`) | **done** |
 | 09 Approvals inbox (route `/approvals`) | **done** |
-| 10 Activity log | next |
-| 11 Settings | open |
+| 10 Activity log (route `/activity`) | **done** |
+| 11 Settings | next |
 | 12 Sign-in and onboarding | open |
 | 13 Landing page | open |
 | 14 Quality pass (a11y, reduced motion, Lighthouse, screenshots) | open |
