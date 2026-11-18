@@ -2,6 +2,9 @@
 
 Newest first. Architecture decisions with long-term weight also get an ADR in `docs/adr/`.
 
+- **2026-11-18** Memory strength is shown as text opacity floored at 0.6 (keeps 4.5:1 contrast) plus a bar meter and a word (Strong / Steady / Fading), so it never relies on opacity alone.
+- **2026-11-18** BudByte can only *suggest* profile edits; the user accepts or rejects them from a diff. The user's own edits also pass through a diff before saving, so nothing in the profile changes by surprise.
+- **2026-11-18** Local Playwright runs use 4 workers (CI keeps its default) to avoid starving the single Next server.
 - **2026-11-17** The highlighter animates `background-size` (paint-only) instead of a transform, because only a background can follow wrapped lines. This is the single documented exception to the transform/opacity motion rule.
 - **2026-11-17** Data responses carry the server's `now`; screens compute relative times from it, never `Date.now()` during render (React purity rule, no hydration drift).
 - **2026-11-17** Visual direction "the highlighter": sage paper, pine action colour, lime highlighter mark as the single signature element. Fonts: Bricolage Grotesque (display) + Atkinson Hyperlegible Next (body). The first draft (cream + serif + terracotta) was dropped because it is the most common generic AI look. Details: `design-system/budbyte/MASTER.md`.

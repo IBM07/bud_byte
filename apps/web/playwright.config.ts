@@ -6,6 +6,9 @@ const MOCK_API_PORT = Number(process.env.MOCK_API_PORT ?? 8765);
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
+  // 10 browsers (the default on a 20-thread laptop) starve the single Next server and
+  // cause goto timeouts; 4 keeps runs fast and stable. CI uses its own default.
+  workers: process.env.CI ? undefined : 4,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",

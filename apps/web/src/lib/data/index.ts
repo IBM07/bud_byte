@@ -8,7 +8,7 @@ import "server-only";
 import { connection } from "next/server";
 
 import { seed } from "./seed";
-import type { ActivityEntry, Approval, ChatData, Commitment, HomeData, Memory, SettingsData } from "./types";
+import type { ActivityEntry, Approval, ChatData, Commitment, HomeData, Memory, MemoryData, SettingsData } from "./types";
 
 export * from "./types";
 
@@ -51,6 +51,12 @@ export async function getPendingApprovalCount(): Promise<number> {
 
 export async function listMemories(): Promise<Memory[]> {
   return (await load(LATENCY_MS.normal)).memories;
+}
+
+/** Memory screen: every memory plus the profile document and BudByte's pending edit. */
+export async function getMemoryData(): Promise<MemoryData> {
+  const s = await load(LATENCY_MS.normal);
+  return { now: s.now, timezone: s.user.timezone, memories: s.memories, profile: s.profile };
 }
 
 export async function listCommitments(): Promise<Commitment[]> {

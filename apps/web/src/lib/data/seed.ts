@@ -11,6 +11,7 @@ import type {
   Episode,
   Memory,
   NudgePrefs,
+  Profile,
   Provider,
   Quota,
   User,
@@ -111,5 +112,39 @@ export function seed(now: number) {
   const quota: Quota = { usedToday: 37, dailyLimit: 120, mode: "full" };
   const nudges: NudgePrefs = { quietHours: { start: "22:30", end: "08:00" }, tone: "gentle", channel: "telegram", maxPerDay: 8 };
 
-  return { user, memories, commitments, approvals, activity, episode, chat, devices, providers, quota, nudges };
+  const profileV1 = [
+    "## About you",
+    "- Name: Ibrahim",
+    "- Works on: BudByte, a side project",
+    "- Best focus: 10:00 to 13:00",
+    "",
+    "## People",
+    "- Sam: close friend. Birthday 3 December. Likes single-origin coffee.",
+    "- Priya: design. Reviews landing page copy.",
+    "",
+    "## How to nudge you",
+    "- Gentle tone. Nothing after 22:30.",
+    "- Voice notes when you're walking.",
+  ].join("\n");
+  const profileV0 = profileV1
+    .replace("- Priya: design. Reviews landing page copy.\n", "")
+    .replace("- Voice notes when you're walking.", "- Short texts.");
+  const profile: Profile = {
+    markdown: profileV1,
+    updatedAt: at(-1 * DAY),
+    proposal: {
+      id: "pp1",
+      createdAt: at(-40 * MIN),
+      reason: "You told me Priya wants drafts on Thursdays, and you've snoozed the last three evening nudges.",
+      after: profileV1
+        .replace("- Priya: design. Reviews landing page copy.", "- Priya: design. Reviews landing page copy. Send drafts on Thursdays.")
+        .replace("- Gentle tone. Nothing after 22:30.", "- Gentle tone. Nothing after 21:00."),
+    },
+    revisions: [
+      { id: "pr2", at: at(-1 * DAY), author: "budbyte", summary: "Added Priya and your walking preference", before: profileV0, after: profileV1 },
+      { id: "pr1", at: at(-14 * DAY), author: "you", summary: "Wrote your first profile during setup", before: "", after: profileV0 },
+    ],
+  };
+
+  return { user, memories, commitments, approvals, activity, episode, chat, devices, providers, quota, nudges, profile };
 }
