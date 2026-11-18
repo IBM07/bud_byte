@@ -13,4 +13,6 @@
 | Board dates use the browser's clock and zone | Fine in preview (same machine) | Pass the user's zone from the server when accounts exist (Phase 2) |
 | The Approvals nav badge doesn't drop after you decide | Badge still says 2 until the next page load | Shared client state or a revalidate once the real API lands (Phase 6) |
 | The theme switch radios don't support arrow keys yet | Keyboard users tab through all three options | Move it onto the same roving-tabindex pattern as `FilterPills` in ticket 14 |
+| e2e tests can act before React hydrates | A key press or drag right after load hits server HTML with no handler; two tests flaked this way | Those tests retry the gesture now. Ticket 14: a shared "wait until interactive" helper for all specs |
+| Settings changes aren't saved anywhere | Keys, nudge settings and device changes reset on reload | Expected in preview; Phases 2 and 6 wire them |
 | UI shows mock data | Screens look real but nothing is saved | Expected until Phases 2 to 4 |

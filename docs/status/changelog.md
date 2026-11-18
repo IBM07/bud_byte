@@ -3,6 +3,16 @@
 Newest first. One entry per increment.
 
 ## 2026-11-18
+- **Phase 5 increment 8 (ticket 11, Settings):** `/settings` with jump links and six sections.
+  - Account: name, Telegram (connected), email (arrives with Phase 2 accounts), appearance.
+  - Usage today: meter (37 of 120) and the four-step fallback ladder with the current step marked.
+  - AI providers: order, live status in words, "Add your key" dialog (password field, length check with an inline error, "checks then stores encrypted" copy), Remove.
+  - Nudges: tone cards with a sample nudge each, quiet hours, channel, max per day; a save bar appears only when something changed.
+  - Devices: status, last seen, Pause/Resume, Remove with a confirmation, "Pair a new device" showing a `/pair` code for Telegram.
+  - Your data: export, and delete account behind a typed phrase (preview says plainly that nothing was deleted).
+  - New shared `Modal` and `ConfirmDialog` (Radix, Cancel focused first). New `--scrim` token: overlays washed grey in dark mode because they used the text colour; the mobile More sheet had the same bug.
+  - Theme switches now have one sliding pill each (two were sharing one `layoutId`).
+  - Checks: lint, typecheck, build, Playwright 38/38 (suite repeated 75/76; the one failure was a test pressing Enter before hydration, fixed in the test and then 32/32 repeated), screenshots `settings-*` and `settings-confirm-*`, no console errors.
 - **Phase 5 increment 7 (ticket 10, Activity):** `/activity` log.
   - Entries newest first, grouped by day in your time zone (Today, Yesterday, then dates), on a timeline with one icon per type.
   - Filter by type (Actions, Approvals, Nudges, Memories, Chat) with counts; tier badges on desktop actions; outcome chips (Done, Denied, Snoozed, Expired) and "Waiting for you" on open approvals; channel shown on every entry.

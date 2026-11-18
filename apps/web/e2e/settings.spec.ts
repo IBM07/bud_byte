@@ -1,0 +1,69 @@
+import { expect, test } from "@playwright/test";
+
+test.describe("Settings", () => {
+  test("usage shows a meter and where you are on the fallback ladder", async ({ page }) => {
+    await page.goto("/settings");
+    const meter = page.getByRole("meter", { name: "Messages used today" });
+    await expect(meter).toHaveAttribute("aria-valuenow", "37");
+    await expect(page.getByText("37 of 120 messages used")).toBeVisible();
+    await expect(page.locator('[aria-current="step"]')).toContainText("Full speed");
+  });
+
+  test("adding your own provider key validates, saves and can be removed", async ({ page }) => {
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "Add your own Groq key" }).click();
+    const dialog = page.getByRole("dialog", { name: "Use your own Groq key" });
+    const field = dialog.getByLabel("API key");
+    await field.fill("short");
+    await dialog.getByRole("button", { name: "Save key" }).click();
+    await expect(dialog.getByText(/looks too short/)).toBeVisible();
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await field.fill("gsk_test_0123456789abcdefghijklmnop");
+    await dialog.getByRole("button", { name: "Save key" }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Remove your Groq key" }).click();
+    await expect(page.getByRole("button", { name: "Add your own Groq key" })).toBeVisible();
+  });
+
+  test("nudge changes show a save bar and save", async ({ page }) => {
+    await page.goto("/settings");
+    await page.getByRole("radio", { name: "Direct" }).check();
+    await page.getByRole("button", { name: "More nudges" }).click();
+    await expect(page.getByText("You have unsaved changes.")).toBeVisible();
+    await page.getByRole("button", { name: "Save nudge settings" }).click();
+    await expect(page.getByRole("region", { name: /Notifications/ }).getByText("Nudge settings saved")).toBeVisible();
+    await expect(page.getByText("You have unsaved changes.")).toHaveCount(0);
+  });
+
+  test("devices can be paused, and removing one asks first", async ({ page }) => {
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "Pause Desk PC" }).click();
+    await expect(page.getByText("Paused: BudByte won't act on it")).toBeVisible();
+    await page.getByRole("button", { name: "Remove Laptop" }).click();
+    const confirm = page.getByRole("alertdialog", { name: "Remove Laptop?" });
+    await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await confirm.getByRole("button", { name: "Remove device" }).click();
+    await expect(page.getByRole("button", { name: "Remove Laptop" })).toHaveCount(0);
+  });
+
+  test("pairing shows a code to send on Telegram", async ({ page }) => {
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "Pair a new device" }).click();
+    const dialog = page.getByRole("dialog", { name: "Pair a new device" });
+    await expect(dialog.getByText(/^\/pair [A-Z2-9]{3}-[A-Z2-9]{3}$/)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  });
+
+  test("deleting the account needs the typed phrase", async ({ page }) => {
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "Delete account" }).click();
+    const confirm = page.getByRole("alertdialog", { name: "Delete your account?" });
+    const go = confirm.getByRole("button", { name: "Delete forever" });
+    await expect(go).toBeDisabled();
+    await confirm.getByLabel(/Type delete my account to confirm/).fill("delete my account");
+    await expect(go).toBeEnabled();
+    await go.click();
+    await expect(page.getByRole("region", { name: /Notifications/ }).getByText("Preview: nothing was deleted")).toBeVisible();
+  });
+});

@@ -108,7 +108,7 @@ export function BottomNav({ approvalsBadge }: { approvalsBadge: React.ReactNode 
               More
             </Dialog.Trigger>
             <Dialog.Portal>
-              <Dialog.Overlay className="sheet-overlay fixed inset-0 z-50 bg-fg/30" />
+              <Dialog.Overlay className="sheet-overlay fixed inset-0 z-50 bg-(--scrim)" />
               <Dialog.Content className="sheet-content fixed inset-x-0 bottom-0 z-50 rounded-t-xl border-t border-border bg-surface px-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] pt-3 shadow-lg">
                 <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-border" aria-hidden="true" />
                 <Dialog.Title className="sr-only">More</Dialog.Title>

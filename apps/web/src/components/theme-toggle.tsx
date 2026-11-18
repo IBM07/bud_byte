@@ -3,7 +3,7 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import { motion } from "motion/react";
 import { useTheme } from "next-themes";
-import { useSyncExternalStore } from "react";
+import { useId, useSyncExternalStore } from "react";
 
 import { cn } from "@/lib/cn";
 import { spring } from "@/lib/motion";
@@ -22,6 +22,8 @@ export function ThemeToggle({ className }: { className?: string }) {
   // The theme is only known on the client; render a neutral state on the server.
   const mounted = useSyncExternalStore(subscribe, () => true, () => false);
   const current = mounted ? theme : undefined;
+  // Unique per instance: the sidebar and Settings can both show a switch.
+  const pillId = `theme-toggle-pill-${useId()}`;
 
   return (
     <div
@@ -44,7 +46,7 @@ export function ThemeToggle({ className }: { className?: string }) {
           >
             {active && (
               <motion.span
-                layoutId="theme-toggle-pill"
+                layoutId={pillId}
                 className="absolute inset-0 rounded-full bg-surface shadow-sm"
                 transition={spring.snappy}
               />
