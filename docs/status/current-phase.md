@@ -28,8 +28,8 @@ Tickets: `.scratch/phase-5-ui/issues/`. Spec: `.scratch/phase-5-ui/spec.md`.
 | 04 Mock data layer | **done** |
 | 05 Today / "Where was I?" (route `/today`) | **done** |
 | 06 Chat | **done** |
-| 07 Memory browser | next |
-| 08 To-dos board (route `/todos`) | open |
+| 07 Memory browser (route `/memory`) | **done** |
+| 08 To-dos board (route `/todos`) | next |
 | 09 Approvals inbox | open |
 | 10 Activity log | open |
 | 11 Settings | open |

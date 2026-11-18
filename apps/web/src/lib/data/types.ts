@@ -155,3 +155,39 @@ export interface SettingsData {
   nudges: NudgePrefs;
   devices: Device[];
 }
+
+/**
+ * The user's profile: a short markdown document BudByte keeps about them (plan §3
+ * profile_md). BudByte may propose edits; the user reviews them as a diff.
+ */
+export interface ProfileRevision {
+  id: string;
+  at: ISODate;
+  author: "you" | "budbyte";
+  summary: string;
+  before: string;
+  after: string;
+}
+
+export interface ProfileProposal {
+  id: string;
+  createdAt: ISODate;
+  /** Why BudByte wants the change, in plain words. */
+  reason: string;
+  /** The full proposed profile. */
+  after: string;
+}
+
+export interface Profile {
+  markdown: string;
+  updatedAt: ISODate;
+  proposal: ProfileProposal | null;
+  revisions: ProfileRevision[];
+}
+
+export interface MemoryData {
+  now: number;
+  timezone: string;
+  memories: Memory[];
+  profile: Profile;
+}

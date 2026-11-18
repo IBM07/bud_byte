@@ -16,6 +16,8 @@ export const actions = {
   pinMemory: (_id: string, _pinned: boolean) => delay(),
   forgetMemory: (_id: string) => delay(),
   editMemory: (_id: string, _content: string) => delay(),
+  saveProfile: (_markdown: string) => delay(),
+  decideProfileProposal: (_id: string, _decision: "accept" | "reject") => delay(),
   decideApproval: (_id: string, _decision: "approve" | "deny", _alwaysAllow = false) => delay(500),
   sendMessage: (_text: string) => delay(200),
 };
