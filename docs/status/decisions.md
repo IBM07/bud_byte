@@ -2,6 +2,7 @@
 
 Newest first. Architecture decisions with long-term weight also get an ADR in `docs/adr/`.
 
+- **2026-11-18** Approving a desktop action has no Undo (it may already be running); denying does. Low-risk (T1) requests offer "Always allow"; T2 never does, matching plan §6.
 - **2026-11-18** To-dos board drag uses a grip handle (not the whole card) so the page still scrolls on touch and the checkbox stays easy to hit. The Move menu is the keyboard alternative and offers the same moves. Drop targets: Today = today (keep the time), Upcoming = tomorrow, Done = complete.
 - **2026-11-18** Pages can opt into a wider content column with a `data-wide` attribute (used by the board); everything else keeps the 3xl reading width.
 - **2026-11-18** Memory strength is shown as text opacity floored at 0.6 (keeps 4.5:1 contrast) plus a bar meter and a word (Strong / Steady / Fading), so it never relies on opacity alone.
