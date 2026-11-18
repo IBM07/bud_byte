@@ -149,6 +149,7 @@ export interface ChatData {
 }
 
 export interface SettingsData {
+  now: number;
   user: User;
   providers: Provider[];
   quota: Quota;

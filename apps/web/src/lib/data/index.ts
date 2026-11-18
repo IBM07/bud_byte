@@ -97,5 +97,5 @@ export async function getChat(): Promise<ChatData> {
 
 export async function getSettings(): Promise<SettingsData> {
   const s = await load(LATENCY_MS.normal);
-  return { user: s.user, providers: s.providers, quota: s.quota, nudges: s.nudges, devices: s.devices };
+  return { now: s.now, user: s.user, providers: s.providers, quota: s.quota, nudges: s.nudges, devices: s.devices };
 }

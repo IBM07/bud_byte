@@ -4,7 +4,7 @@
  * Phases 2-4: each becomes a fetch to /api/* (same-origin rewrite) with the same signature.
  * Every function returns { ok } so callers can roll back on failure.
  */
-import type { Commitment, CommitmentStatus, ISODate } from "./types";
+import type { Commitment, CommitmentStatus, ISODate, NudgePrefs } from "./types";
 
 export type Result = { ok: true } | { ok: false; error: string };
 
@@ -22,4 +22,12 @@ export const actions = {
   decideProfileProposal: (_id: string, _decision: "accept" | "reject") => delay(),
   decideApproval: (_id: string, _decision: "approve" | "deny", _alwaysAllow = false) => delay(500),
   sendMessage: (_text: string) => delay(200),
+  saveNudgePrefs: (_prefs: NudgePrefs) => delay(),
+  /** BYOK. Phase 2: the server validates the key with the provider, then stores it encrypted. */
+  setProviderKey: (_providerId: string, _key: string) => delay(700),
+  removeProviderKey: (_providerId: string) => delay(),
+  setDevicePaused: (_deviceId: string, _paused: boolean) => delay(),
+  removeDevice: (_deviceId: string) => delay(),
+  requestExport: () => delay(),
+  deleteAccount: () => delay(800),
 };

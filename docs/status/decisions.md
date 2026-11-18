@@ -2,6 +2,7 @@
 
 Newest first. Architecture decisions with long-term weight also get an ADR in `docs/adr/`.
 
+- **2026-11-18** Destructive settings (remove device, delete account) use an alert dialog with Cancel focused; account deletion also needs the typed phrase "delete my account". BYOK keys go in a password field and are never shown again after saving.
 - **2026-11-18** Approving a desktop action has no Undo (it may already be running); denying does. Low-risk (T1) requests offer "Always allow"; T2 never does, matching plan §6.
 - **2026-11-18** To-dos board drag uses a grip handle (not the whole card) so the page still scrolls on touch and the checkbox stays easy to hit. The Move menu is the keyboard alternative and offers the same moves. Drop targets: Today = today (keep the time), Upcoming = tomorrow, Done = complete.
 - **2026-11-18** Pages can opt into a wider content column with a `data-wide` attribute (used by the board); everything else keeps the 3xl reading width.

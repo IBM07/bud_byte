@@ -15,9 +15,12 @@ test.describe("To-dos board", () => {
   test("keyboard: the Move menu reschedules a to-do", async ({ page }) => {
     await page.goto("/todos");
     const trigger = page.getByRole("button", { name: 'Move "Book passport renewal appointment"' });
-    await trigger.focus();
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("menuitem", { name: "Today" })).toBeFocused();
+    // Retry: an Enter that lands before hydration has no handler yet.
+    await expect(async () => {
+      await trigger.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("menuitem", { name: "Today" })).toBeFocused({ timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
     await page.keyboard.press("Enter");
     await expect(column(page, "Today").getByText("Book passport renewal appointment")).toBeVisible();
     await expect(column(page, "Upcoming").getByText("Book passport renewal appointment")).toHaveCount(0);
