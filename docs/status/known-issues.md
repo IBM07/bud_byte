@@ -16,3 +16,4 @@
 | e2e tests can act before React hydrates | A key press or drag right after load hits server HTML with no handler; two tests flaked this way | Those tests retry the gesture now. Ticket 14: a shared "wait until interactive" helper for all specs |
 | Settings changes aren't saved anywhere | Keys, nudge settings and device changes reset on reload | Expected in preview; Phases 2 and 6 wire them |
 | UI shows mock data | Screens look real but nothing is saved | Expected until Phases 2 to 4 |
+| Sign-in is a preview and nothing is guarded | Either button leads to onboarding, and every app page opens without signing in | Phase 2 adds real Telegram/email sign-in, sessions and a route guard |

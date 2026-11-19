@@ -2,6 +2,15 @@
 
 Newest first. One entry per increment.
 
+## 2026-11-19
+- **Phase 5 increment 9 (ticket 12, Sign-in and onboarding):** `/sign-in` and `/onboarding`, in a new `(auth)` route group with its own minimal layout (logo, theme switch, skip link).
+  - Sign-in: "Continue with Telegram" (primary) and an email field with "Email me a sign-in link". The email is checked inline (aria-invalid, error read out); a sent state says where the link went, that it works once and expires in 15 minutes, with "Use a different email". A "Preview" card says plainly that sign-in isn't connected yet.
+  - Onboarding in four steps: Welcome (what it does, plus a required "I understand BudByte stores what I tell it, and free AI providers may use messages" checkbox), Connect Telegram (skippable, preview button pretends the link worked), Nudges (tone cards and quiet hours), All set (summary, then "Open BudByte" goes to Today).
+  - Shared-element progress: one ring (`layoutId`) slides between the step circles, and the connecting lines fill with `scaleX`. "Step 2 of 4: Telegram" is a live region. Steps slide in the direction you're travelling, Back keeps your choices, and focus moves to the step heading.
+  - Tone and channel options moved to `lib/nudge-options.ts` so Settings and onboarding share them.
+  - New actions (still stubs): `signInWithTelegram`, `requestSignInLink`, `completeOnboarding`.
+  - Checks: lint, typecheck, build, Playwright 42/42 (4 new in `onboarding.spec.ts`), screenshots `signin-*` and `onboarding-*` (light/dark, desktop/mobile) with no console errors.
+
 ## 2026-11-18
 - **Phase 5 increment 8 (ticket 11, Settings):** `/settings` with jump links and six sections.
   - Account: name, Telegram (connected), email (arrives with Phase 2 accounts), appearance.

@@ -33,6 +33,6 @@ Tickets: `.scratch/phase-5-ui/issues/`. Spec: `.scratch/phase-5-ui/spec.md`.
 | 09 Approvals inbox (route `/approvals`) | **done** |
 | 10 Activity log (route `/activity`) | **done** |
 | 11 Settings (route `/settings`) | **done** |
-| 12 Sign-in and onboarding | next |
-| 13 Landing page | open |
+| 12 Sign-in and onboarding (routes `/sign-in`, `/onboarding`) | **done** |
+| 13 Landing page | next |
 | 14 Quality pass (a11y, reduced motion, Lighthouse, screenshots) | open |

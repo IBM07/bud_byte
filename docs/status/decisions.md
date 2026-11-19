@@ -23,3 +23,4 @@ Newest first. Architecture decisions with long-term weight also get an ADR in `d
 - **2026-11-15** Blank `.env` values count as unset; tests never read the developer's `.env`.
 - **2026-11-15** Hosting: Northflank + Neon + Vercel (ADR 0001). LLMs only through the gateway (ADR 0002). uv + pnpm + just monorepo (ADR 0003).
 - **2026-11-14** UI stack: shadcn/Radix + Tailwind + Motion; GSAP and Lenis on the landing page only (`docs/agents/ui.md`).
+- **2026-11-19** Onboarding makes the data disclosure a required checkbox (data is stored; free providers may train on messages), matching the plan's privacy stance.
