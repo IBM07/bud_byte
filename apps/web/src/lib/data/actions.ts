@@ -30,4 +30,9 @@ export const actions = {
   removeDevice: (_deviceId: string) => delay(),
   requestExport: () => delay(),
   deleteAccount: () => delay(800),
+  /** Sign-in. Phase 2: Telegram Login widget callback, or a magic-link email sent by the api. */
+  signInWithTelegram: () => delay(1400),
+  requestSignInLink: (_email: string) => delay(900),
+  /** End of onboarding: stores the nudge choices and marks the user as set up. */
+  completeOnboarding: (_prefs: Pick<NudgePrefs, "tone" | "quietHours">) => delay(600),
 };

@@ -13,7 +13,7 @@ Things only you can do: accounts, keys, browser logins. Claude never types crede
 | 7 | Vercel account, import `apps/web` | Live web app | Vercel UI | waiting (deferred) |
 | 8 | Sentry + Langfuse accounts | Error tracking, LLM traces | `.env` | waiting (deferred) |
 | 9 | Free email domain + Brevo | Email magic-link login | `.env` | ~1 week out (user, 2026-11-15) |
-| 10 | Authorize the Context7 MCP (`/mcp`) | Up-to-date library docs for Claude | Claude Code `/mcp` | waiting |
+| 10 | Authorize the Context7 MCP (`/mcp`) | Up-to-date library docs for Claude | Claude Code `/mcp` | done 2026-11-18 |
 
 Already done: GitHub repo `IBM07/bud_byte`, CodeRabbit installed, both Telegram bots created, dev bot token and webhook secrets in `.env`.
 
