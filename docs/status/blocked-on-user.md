@@ -18,3 +18,7 @@ Things only you can do: accounts, keys, browser logins. Claude never types crede
 Already done: GitHub repo `IBM07/bud_byte`, CodeRabbit installed, both Telegram bots created, dev bot token and webhook secrets in `.env`.
 
 Step-by-step guide: `docs/runbooks/deploy.md`.
+
+## .env check (2026-11-21)
+Set: environment, log level, migrations flag, Telegram token + both secrets, web origin, Groq key, Langfuse host, API_BASE_URL. Generated locally (hidden): session secret, encryption key.
+Still empty, waiting on you: DATABASE_URL, REDIS_URL, SENTRY_DSN, GEMINI key, optional provider keys, Langfuse keys, Telegram bot username, admin Telegram id, Brevo key, email sender, test DB/Redis URLs.
