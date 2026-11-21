@@ -5,7 +5,7 @@ Things only you can do: accounts, keys, browser logins. Claude never types crede
 | # | Task | Unblocks | Where to put the value | Status |
 |---|---|---|---|---|
 | 1 | Mark GitGuardian incident as false positive | Green PR #1 | GitGuardian dashboard | waiting |
-| 2 | Neon account, pooled Postgres URL | Live database, Phase 2 | `.env` `BUDBYTE_DATABASE_URL` + Northflank env | waiting (deferred 2026-11-17) |
+| 2 | Neon account, pooled Postgres URL | Live database, Phase 2 | `.env` `BUDBYTE_DATABASE_URL` + Northflank env | **done 2026-11-21** (verified, see docs/services/neon.md) |
 | 3 | Northflank account, connect repo, Redis addon | Live api + worker, Telegram "pong" | Northflank UI | waiting (deferred) |
 | 4 | Groq API key | LLM chat, Phase 2 | `.env` `BUDBYTE_GROQ_API_KEY` | waiting (deferred) |
 | 5 | Google AI Studio (Gemini) key | LLM fallback, Phase 2 | `.env` `BUDBYTE_GEMINI_API_KEY` | waiting (deferred) |

@@ -13,6 +13,7 @@ Each file covers one thing. Claude updates them after every increment, so they a
 | [decisions.md](decisions.md) | Decisions made along the way (with dates) |
 | [known-issues.md](known-issues.md) | Bugs, false positives and rough edges we know about |
 | [changelog.md](changelog.md) | What landed, increment by increment |
+| [../services/](../services/README.md) | One file per external service: what we set up, non-secret details, how we verified it |
 
 Detailed tickets live in `.scratch/<phase>/issues/` (one file each). The feature index is `.scratch/BACKLOG.md`. The full plan is in `docs/` plus the approved plan file (see `CLAUDE.md`).
 
