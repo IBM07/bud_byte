@@ -2,6 +2,9 @@
 
 Newest first. One entry per increment.
 
+## 2026-11-21
+- **Neon set up and verified** (project BudByte, AWS US East 1, Postgres only, pooled URL). Connected with asyncpg; pgvector 0.8.7 and pgcrypto available; server is Postgres 18.7. New `docs/services/` folder: one file per service (neon.md done, the rest stubs).
+
 ## 2026-11-19
 - **Phase 5 increment 9 (ticket 12, Sign-in and onboarding):** `/sign-in` and `/onboarding`, in a new `(auth)` route group with its own minimal layout (logo, theme switch, skip link).
   - Sign-in: "Continue with Telegram" (primary) and an email field with "Email me a sign-in link". The email is checked inline (aria-invalid, error read out); a sent state says where the link went, that it works once and expires in 15 minutes, with "Use a different email". A "Preview" card says plainly that sign-in isn't connected yet.
