@@ -203,7 +203,7 @@ async def test_cancelling_the_wait_does_not_leave_a_hidden_consumer(
     async def slow_dequeue(*_a: object, **_k: object) -> None:
         started.set()
         try:
-            await asyncio.sleep(60)
+            await asyncio.Event().wait()  # parks until cancelled
         except asyncio.CancelledError:
             dequeue_cancelled.set()
             raise
