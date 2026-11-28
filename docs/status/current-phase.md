@@ -1,38 +1,24 @@
 # Current phase
 
-**Now: Phase 5, Design system and app UI (pulled forward).** Branch `feat/phase-5-ui`, started 2026-11-17.
-
-## Why the order changed
-On 2026-11-17 the user was too busy to create accounts or API keys. Phases 2 to 4 (auth, LLM gateway, memory, nudges) need those keys to run for real, so we build the UI first. Every screen runs on **typed mock data** behind one data layer (`apps/web/src/lib/data/`). When the backend phases land, the mocks are swapped for real API calls and the screens stay the same.
+**Now: between phases.** Phase 5 (UI) is merged. **Phase 2 (auth, LLM gateway, chat) is next** and is unblocked: every key it needs is in `.env` and verified. It starts on the user's "start Phase 2".
 
 ## Phase map
 | # | Phase | Status |
 |---|---|---|
-| 1 | Foundations | Code done, CI green on PR #1. Not merged yet. Live deploy waits on accounts. |
-| 2 | Auth, LLM gateway, chat | **Paused.** Needs Groq/Gemini keys, Neon, Northflank. |
+| 1 | Foundations | **Code done and merged** (PR #1, #2). **Live deploy pending** (Render + Vercel accounts). Full audit: [phase-1-audit.md](phase-1-audit.md) |
+| 2 | Auth, LLM gateway, chat | **Next.** All inputs ready (Neon, Upstash Redis, Groq, Gemini, Telegram) |
 | 3 | Memory | Not started (after 2) |
 | 4 | Commitments and nudges | Not started (after 3) |
-| 5 | Design system and app UI | **In progress** (mock data) |
+| 5 | Design system and app UI | **Merged** (PR #4, 2026-11-28) on mock data. Open: ticket 14 quality pass |
 | 6 | Desktop daemon | Not started |
 | 7 | Self-improving loop and hardening | Not started |
 | 8 | Beta and launch | Not started |
 
-## Phase 5 progress
-Tickets: `.scratch/phase-5-ui/issues/`. Spec: `.scratch/phase-5-ui/spec.md`.
+## Why the order changed
+On 2026-11-17 the user had no accounts or keys yet, so Phase 5 (UI on typed mock data in `apps/web/src/lib/data/`) was built before Phases 2-4. The mocks are swapped for real API calls screen by screen as the backend lands.
 
-| Ticket | Status |
-|---|---|
-| 01 Design system and tokens | **done** |
-| 02 UI foundation (deps, primitives, theme, motion) | **done** |
-| 03 App shell and navigation | **done** |
-| 04 Mock data layer | **done** |
-| 05 Today / "Where was I?" (route `/today`) | **done** |
-| 06 Chat | **done** |
-| 07 Memory browser (route `/memory`) | **done** |
-| 08 To-dos board (route `/todos`) | **done** |
-| 09 Approvals inbox (route `/approvals`) | **done** |
-| 10 Activity log (route `/activity`) | **done** |
-| 11 Settings (route `/settings`) | **done** |
-| 12 Sign-in and onboarding (routes `/sign-in`, `/onboarding`) | **done** |
-| 13 Landing page | next |
-| 14 Quality pass (a11y, reduced motion, Lighthouse, screenshots) | open |
+## Phase 5 tickets
+`.scratch/phase-5-ui/issues/`: 01-13 and 15 done; **14 quality pass open** (axe, Lighthouse, Vitest, board auto-scroll, hydration helper). Timing (now or Phase 8) is the user's call.
+
+## Small merges between phases
+- PR #5 (2026-11-29): configurable worker idle wait (`BUDBYTE_WORKER_BLOCK_SECONDS`, default 25) so a 24/7 worker fits Upstash's free tier.

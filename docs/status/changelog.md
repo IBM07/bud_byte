@@ -2,6 +2,11 @@
 
 Newest first. One entry per increment.
 
+## 2026-11-29
+- **Phase 1 audit** written ([phase-1-audit.md](phase-1-audit.md)): code done and merged; live deploy pending (Render, Vercel; Northflank dropped). Verified today: api boots against real Neon (migrations applied) and Upstash; `/healthz` 200; Groq key works. Found and documented: `/readyz` database check times out from the dev PC (network distance, not a code bug).
+- **PR #5 merged** (`3ff16a5`): worker idle wait configurable (default 25 s), plus review fixes (stop interrupts the wait, late jobs go back to the front of the queue, the URL can't override the derived timeout).
+- Status docs refreshed: current phase, urgent, pending, next up, blocked on user, known issues, services.
+
 ## 2026-11-28
 - **Worker idle wait is now configurable** (`BUDBYTE_WORKER_BLOCK_SECONDS`, default 25, allowed (0, 25]). Was a hard-coded 2 s BLPOP, about 1.3M Redis commands a month while idle, over Upstash's 500k free limit; 25 s is about 105k. Jobs are still picked up instantly. The Redis socket timeout is now derived (wait + 10 s) so the two can't drift. Verified: 7 new tests (written first), `just check`, and a live 32 s worker run against Upstash with no timeout errors.
 - **Phase 2 inputs all set and verified:** Gemini key (models API 200), Upstash Redis `budbyte-dev` (us-east-1, free, PING/SET/GET ok), Telegram bot username + admin ID.

@@ -5,6 +5,7 @@ Each file covers one thing. Claude updates them after every increment, so they a
 | File | Answers |
 |---|---|
 | [current-phase.md](current-phase.md) | Which phase are we on, and how far along is it? |
+| [phase-1-audit.md](phase-1-audit.md) | Was every Phase 1 item done? (item by item, with evidence) |
 | [urgent.md](urgent.md) | What needs attention first? |
 | [blocked-on-user.md](blocked-on-user.md) | What only you can do (accounts, keys, clicks)? |
 | [pending.md](pending.md) | What is started but not finished? |
@@ -17,4 +18,4 @@ Each file covers one thing. Claude updates them after every increment, so they a
 
 Detailed tickets live in `.scratch/<phase>/issues/` (one file each). The feature index is `.scratch/BACKLOG.md`. The full plan is in `docs/` plus the approved plan file (see `CLAUDE.md`).
 
-Last updated: 2026-11-28 (impeccable refinement: landing page + app polish, ticket 15)
+Last updated: 2026-11-29 (Phase 1 audit, PR #5, status refresh)
