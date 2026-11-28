@@ -188,6 +188,41 @@ async def test_job_taken_after_shutdown_goes_back_to_the_front() -> None:
     assert queued == ['{"type":"first"}', '{"type":"second"}']  # order kept
 
 
+async def test_cancelling_the_wait_does_not_leave_a_hidden_consumer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # fakeredis keeps a cancelled BLPOP alive server-side, so assert on our side: the pending
+    # dequeue must be cancelled. Real redis-py then drops the connection, which aborts the BLPOP.
+    import asyncio
+
+    from budbyte_api import worker
+
+    started = asyncio.Event()
+    dequeue_cancelled = asyncio.Event()
+
+    async def slow_dequeue(*_a: object, **_k: object) -> None:
+        started.set()
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            dequeue_cancelled.set()
+            raise
+
+    async def never(*_a: object, **_k: object) -> None:
+        raise AssertionError("no job expected")
+
+    monkeypatch.setattr(worker, "dequeue_with_lane", slow_dequeue)
+    r = fakeredis.FakeAsyncRedis(decode_responses=True)
+    task = asyncio.ensure_future(
+        worker.process_one(r, handler=never, block_seconds=25, stop=asyncio.Event())
+    )
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.wait_for(dequeue_cancelled.wait(), 1)
+
+
 async def test_bad_payload_does_not_crash_the_loop() -> None:
     from budbyte_api.worker import process_one
 

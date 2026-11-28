@@ -105,6 +105,16 @@ async def _dequeue_unless_stopped(
     halt = asyncio.ensure_future(stop.wait())
     try:
         await asyncio.wait({take, halt}, return_when=asyncio.FIRST_COMPLETED)
+    except asyncio.CancelledError:
+        # asyncio.wait never cancels its inputs: stop the BLPOP so it can't swallow a job,
+        # and hand back a job it already took. The caller's cancellation still propagates.
+        if take.done() and not take.cancelled() and take.exception() is None:
+            got = take.result()
+            if got is not None:
+                await _return_job(redis, *got)
+        else:
+            take.cancel()
+        raise
     finally:
         halt.cancel()
     if take.done():
