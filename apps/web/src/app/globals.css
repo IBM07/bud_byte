@@ -22,6 +22,12 @@
   --color-danger-soft: var(--danger-soft);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
+  --color-drench: var(--drench);
+  --color-on-drench: var(--on-drench);
+  --color-on-drench-muted: var(--on-drench-muted);
+  --color-drench-line: var(--drench-line);
+  --color-paper: var(--paper);
+  --color-paper-ink: var(--paper-ink);
 
   --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-atkinson), ui-sans-serif, system-ui, sans-serif;
@@ -78,13 +84,40 @@
     background: var(--highlight);
     color: var(--fg);
   }
+
+  /* Browser-drawn surfaces carry the palette too: native checkboxes and radios, the text
+     caret, and scrollbars (thin, pine-tinted thumb on a clear track). */
+  :root {
+    accent-color: var(--primary);
+    caret-color: var(--primary);
+    scrollbar-color: color-mix(in oklab, var(--fg-muted) 45%, transparent) transparent;
+  }
 }
 
-/* Route content crossfade (React <ViewTransition>). */
-::view-transition-old(.page),
+/* Route content (React <ViewTransition default="page">): the old screen steps back fast,
+   the new one rises 6px into place. Exit runs faster than enter (MASTER.md §5). */
+@keyframes page-out {
+  to { opacity: 0; transform: translateY(-4px); }
+}
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+::view-transition-old(.page) {
+  animation: page-out var(--duration-fast) var(--ease-in) both;
+}
 ::view-transition-new(.page) {
-  animation-duration: var(--duration-slow);
-  animation-timing-function: var(--ease-out);
+  animation: page-in var(--duration-base) var(--ease-out) both;
+}
+
+/* Theme switch (components/theme-toggle.tsx): the new theme opens as a circle from the
+   control that was pressed. Only while html.theme-vt is set, so routes are unaffected. */
+@keyframes theme-reveal {
+  from { clip-path: circle(0 at var(--vt-x, 50%) var(--vt-y, 50%)); }
+  to { clip-path: circle(var(--vt-r, 150vmax) at var(--vt-x, 50%) var(--vt-y, 50%)); }
+}
+html.theme-vt::view-transition-old(root) { animation: none; }
+html.theme-vt::view-transition-new(root) {
+  animation: theme-reveal 520ms var(--ease-out);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -100,6 +133,8 @@
   ::view-transition-new(*) {
     animation-duration: 120ms !important;
   }
+  ::view-transition-old(.page) { animation-name: fade-out; }
+  ::view-transition-new(.page) { animation-name: fade-in; }
 }
 
 /* Radix bottom sheet (mobile "More"). Exit runs faster than enter. */
@@ -138,7 +173,9 @@
 .toast[data-swipe="move"] { transform: translateY(var(--radix-toast-swipe-move-y)); }
 .toast[data-swipe="end"] { animation: fade-out var(--duration-fast) var(--ease-in); }
 
-/* Highlighter mark (src/components/ui/highlight.tsx). */
+/* Highlighter mark (src/components/ui/highlight.tsx). In the components layer so a
+   utility (e.g. text-fg on a coloured section) can still set the text colour. */
+@layer components {
 .highlight {
   color: inherit;
   background-color: transparent;
@@ -152,6 +189,7 @@
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
+}
 @keyframes highlight-swipe {
   from { background-size: 0% 78%; }
   to { background-size: 100% 78%; }
@@ -161,6 +199,11 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .highlight-animate { animation: fade-in 120ms linear var(--highlight-delay, 0s) both; }
+}
+/* Not yet in view (landing MarkOnView): mark is drawn at zero width, ready to swipe. */
+.highlight-off { background-size: 0% 78%; }
+@media (prefers-reduced-motion: reduce) {
+  .highlight-off { background-size: 100% 78%; }
 }
 
 /* Radix popovers: grow from their trigger. */
@@ -187,3 +230,39 @@
 .popover { transform-origin: var(--radix-popover-content-transform-origin); }
 .popover[data-state="open"] { animation: popover-in var(--duration-base) var(--ease-out); }
 .popover[data-state="closed"] { animation: fade-out var(--duration-fast) var(--ease-in); }
+
+/* Landing: hero paper scraps settle in, staggered (poster + no-WebGL fallback). */
+@keyframes scrap-in {
+  from { opacity: 0; translate: 0 18px; }
+}
+.scrap { animation: scrap-in 900ms var(--ease-out) calc(var(--i, 0) * 70ms + 150ms) both; }
+@media (prefers-reduced-motion: reduce) {
+  .scrap { animation: fade-in 120ms linear both; }
+}
+
+/* Lenis smooth scroll (landing only). Recommended base styles. */
+html.lenis, html.lenis body { height: auto; }
+.lenis:not(.lenis-autoToggle).lenis-stopped { overflow: clip; }
+.lenis [data-lenis-prevent] { overscroll-behavior: contain; }
+.lenis.lenis-smooth iframe { pointer-events: none; }
+
+/* Sideways-scrolling rows (filter pills, chat suggestions): fade only the edge that has
+   more content past it. CSS scroll-driven animation; without support no mask is applied. */
+@property --fade-l { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes scroll-fade {
+  0% { --fade-l: 0px; --fade-r: 1.75rem; }
+  8%, 92% { --fade-l: 1.75rem; --fade-r: 1.75rem; }
+  100% { --fade-l: 1.75rem; --fade-r: 0px; }
+}
+@utility scroll-fade-x {
+  @supports (animation-timeline: scroll()) {
+    mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
+    animation: scroll-fade linear both;
+    animation-timeline: scroll(self inline);
+    @media (prefers-reduced-motion: reduce) {
+      /* Scroll-linked, not time-based: keep it out of the global 120ms override. */
+      animation-duration: auto !important;
+    }
+  }
+}

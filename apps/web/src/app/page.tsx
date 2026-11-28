@@ -1,20 +1,29 @@
-import { Suspense } from "react";
+import type { Metadata } from "next";
 
-import { ApiStatusCard, ApiStatusSkeleton } from "./api-status";
+import { Closer, Footer } from "@/components/landing/closer";
+import { DayStory } from "@/components/landing/day-story";
+import { Hero } from "@/components/landing/hero";
+import { SmoothScroll } from "@/components/landing/smooth-scroll";
+import { Trust } from "@/components/landing/trust";
 
-// Phase 1 placeholder. The real landing page and design system arrive in Phase 5.
+export const metadata: Metadata = {
+  title: { absolute: "BudByte: the buddy that remembers for you" },
+  description:
+    "Tell BudByte something once. It remembers, nudges you kindly when it's time, and helps get it done, even from your phone. Free and open source.",
+};
+
+// Landing page. Design brief + direction contract: design-system/budbyte/pages/landing.md.
 export default function Home() {
   return (
-    <main className="flex flex-1 flex-col items-center justify-center gap-8 px-4 py-16">
-      <header className="text-center">
-        <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">BudByte</h1>
-        <p className="mt-3 text-base text-fg-muted">
-          Your buddy that remembers, nudges and does. Coming soon.
-        </p>
-      </header>
-      <Suspense fallback={<ApiStatusSkeleton />}>
-        <ApiStatusCard />
-      </Suspense>
-    </main>
+    <>
+      <SmoothScroll />
+      <main id="main" className="flex-1 overflow-x-clip">
+        <Hero />
+        <DayStory />
+        <Trust />
+        <Closer />
+      </main>
+      <Footer />
+    </>
   );
 }
