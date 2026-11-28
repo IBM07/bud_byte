@@ -81,6 +81,10 @@ async def process_one(
         return
     try:
         await handler(job)
+    except asyncio.CancelledError:
+        # Shutdown ran out of grace mid-job: hand the job back instead of dropping it.
+        await asyncio.shield(_return_job(redis, lane, job))
+        raise
     except Exception as exc:
         sentry_sdk.capture_exception(exc)
         attempts = int(job.get("_attempts", 0)) + 1

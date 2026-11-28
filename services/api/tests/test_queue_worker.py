@@ -223,6 +223,30 @@ async def test_cancelling_the_wait_does_not_leave_a_hidden_consumer(
     await asyncio.wait_for(dequeue_cancelled.wait(), 1)
 
 
+async def test_job_cancelled_mid_handler_goes_back_to_the_front() -> None:
+    import asyncio
+
+    from budbyte_api.worker import process_one
+
+    r = fakeredis.FakeAsyncRedis(decode_responses=True)
+    await enqueue(r, Lane.INTERACTIVE, {"type": "slow"})
+    started = asyncio.Event()
+
+    async def slow(*_a: object, **_k: object) -> None:
+        started.set()
+        await asyncio.Event().wait()  # parks until cancelled
+
+    task = asyncio.ensure_future(
+        process_one(r, handler=slow, block_seconds=1, stop=asyncio.Event())
+    )
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    queued = await r.lrange(Lane.INTERACTIVE.key, 0, -1)  # pyright: ignore[reportUnknownMemberType]
+    assert queued == ['{"type":"slow"}']
+
+
 async def test_bad_payload_does_not_crash_the_loop() -> None:
     from budbyte_api.worker import process_one
 

@@ -69,6 +69,76 @@ async def test_injected_redis_is_left_open_for_its_owner(
 ) -> None:
     on = settings.model_copy(update={"inprocess_worker": True, "worker_block_seconds": 1.0})
     app = create_app(on, redis=fake_redis)
+    closed: list[bool] = []
+
+    async def spy_aclose(*_a: object, **_k: object) -> None:
+        closed.append(True)
+
+    fake_redis.aclose = spy_aclose  # type: ignore[method-assign]
     async with LifespanManager(app):
         pass
-    assert await fake_redis.ping()  # pyright: ignore[reportUnknownMemberType]
+    assert closed == []
+
+
+async def test_worker_is_restarted_after_a_crash(
+    settings: Settings, fake_redis: fakeredis.FakeAsyncRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from budbyte_api import main
+
+    runs: list[int] = []
+    second_run = asyncio.Event()
+
+    async def flaky_run_worker(_settings: Settings, stop: asyncio.Event, **_k: object) -> None:
+        runs.append(1)
+        if len(runs) == 1:
+            raise TimeoutError("redis hiccup")  # must not be mistaken for the shutdown deadline
+        second_run.set()
+        await stop.wait()
+
+    monkeypatch.setattr(main, "run_worker", flaky_run_worker)
+    monkeypatch.setattr(main, "WORKER_RESTART_BACKOFF_SECONDS", 0.01)
+    on = settings.model_copy(update={"inprocess_worker": True})
+    app = create_app(on, redis=fake_redis)
+    async with LifespanManager(app, shutdown_timeout=5):
+        await asyncio.wait_for(second_run.wait(), 5)
+    assert len(runs) == 2
+
+
+async def test_readyz_reports_a_down_worker(
+    settings: Settings, fake_redis: fakeredis.FakeAsyncRedis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    from budbyte_api import main
+
+    crashed = asyncio.Event()
+
+    async def broken_run_worker(*_a: object, **_k: object) -> None:
+        crashed.set()
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(main, "run_worker", broken_run_worker)
+    monkeypatch.setattr(main, "WORKER_RESTART_BACKOFF_SECONDS", 60.0)
+    on = settings.model_copy(update={"inprocess_worker": True})
+    app = create_app(on, redis=fake_redis)
+    async with LifespanManager(app, shutdown_timeout=5):
+        await asyncio.wait_for(crashed.wait(), 5)
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+            r = await c.get("/readyz")
+    assert r.status_code == 503
+    assert r.json()["checks"]["worker"] == "error"
+
+
+async def test_readyz_reports_a_running_worker(
+    settings: Settings, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    import httpx
+
+    on = settings.model_copy(update={"inprocess_worker": True, "worker_block_seconds": 1.0})
+    app = create_app(on, redis=fake_redis)
+    async with LifespanManager(app, shutdown_timeout=5):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+            r = await c.get("/readyz")
+    assert r.json()["checks"]["worker"] == "ok"
