@@ -9,9 +9,9 @@ Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each l
 ## Exit criteria
 | Criterion | Status | Evidence / what's missing |
 |---|---|---|
-| Telegram message -> worker replies "pong + DB time" | **Not verified live** | Code path exists and is unit-tested (`test_queue_worker.py`: pong with DB time, pong when DB is down). Needs a public api URL for the Telegram webhook (Northflank). |
+| Telegram message -> worker replies "pong + DB time" | **Not verified live** | Code path exists and is unit-tested (`test_queue_worker.py`: pong with DB time, pong when DB is down). Needs a public api URL for the Telegram webhook (Render). |
 | Vercel page shows api health | **Not done** | `/status` page exists and works locally against the api. Needs Vercel + a deployed api. |
-| Green CI auto-deploys | **Half done** | CI is green on `main` (lint, types, unit + integration tests, Docker build, codegen drift, Playwright smoke, secret scan). Auto-deploy needs Northflank/Vercel connected to the repo. |
+| Green CI auto-deploys | **Half done** | CI is green on `main` (lint, types, unit + integration tests, Docker build, codegen drift, Playwright smoke, secret scan). Auto-deploy needs Render/Vercel connected to the repo, set to deploy only after CI passes. |
 | Playwright smoke passes | **Done** | Passes in CI on every PR and on `main`. |
 
 ## Deliverables
@@ -59,5 +59,6 @@ Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each l
 1. Claude: build the in-process worker flag (Phase 2 ticket 02, pulled forward). User: sign up to Render with GitHub; Claude deploys via the Render CLI once the user has logged it in.
 2. Set the Telegram webhook to the deployed api; send the dev bot a message; get "pong + DB time".
 3. User: create Vercel, import `apps/web`; confirm `/status` shows the deployed api healthy.
-4. Optional: Sentry DSN (send a test error).
+4. Prove "green CI auto-deploys": Render (`autoDeployTrigger: checksPass`) and Vercel wait for CI; push a commit to `main` and record that each deploy started only after CI went green.
+5. Optional: Sentry DSN (send a test error).
 These can happen at any point; the code doesn't change.

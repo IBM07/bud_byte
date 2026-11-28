@@ -10,5 +10,5 @@ First provider in the route/extract and agent chains, and Whisper for voice note
 - Rate limits seen on the free tier (they change; check the console).
 
 ## Rules
-- The key lives in `.env` and later the Northflank secret group. Never in code, logs or docs.
+- The key lives in `.env` and the Render service environment (via `.env.prod`). Never in code, logs or docs.
 - If it leaks: console.groq.com, API Keys, delete and recreate.

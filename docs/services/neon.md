@@ -9,11 +9,11 @@ Neon hosts BudByte's database: users, memories (with vector search), to-dos, app
 |---|---|
 | Account | Created by the owner on neon.tech (free plan) |
 | Project name | `BudByte` |
-| Region | AWS US East 1 (N. Virginia). Chosen to sit near Northflank and Vercel (both US East), not near the user. |
+| Region | AWS US East 1 (N. Virginia). Chosen to sit near the backend (Render, Virginia) and Upstash (us-east-1), not near the user. |
 | Services enabled | Postgres database only. Object storage, Functions, AI gateway, Realtime and Better Auth are **off** on purpose. |
 | Database / role | `neondb` / `neondb_owner` (Neon defaults) |
 | Connection | **Pooled** endpoint (host contains `-pooler`), `sslmode=require` |
-| Where the URL lives | `.env` as `BUDBYTE_DATABASE_URL` (gitignored). Later also the Northflank secret group `budbyte-prod`. Never in code, logs or docs. |
+| Where the URL lives | `.env` as `BUDBYTE_DATABASE_URL` (gitignored). Also `.env.prod` (gitignored) and the Render service environment. Never in code, logs or docs. |
 
 ## Free plan limits to remember
 - 1 GB storage, 10 branches per project, autoscaling up to 2 CU.
@@ -29,13 +29,13 @@ Run by Claude with the same driver the API uses (asyncpg), without printing the 
 - Note: the plan said Postgres 17, but 18 is what Neon's default gave us. Nothing in BudByte depends on a version-17 feature. If a migration ever fails on 18, record it in `docs/status/known-issues.md`.
 
 ## What the API does with it
-On boot the API runs Alembic migrations under an advisory lock (`CREATE EXTENSION vector, pgcrypto`, then tables). First real boot: **2026-11-29, locally** (`migrations.done`), so the baseline tables and extensions now exist in `neondb`.
+On boot the API runs Alembic migrations under an advisory lock (`CREATE EXTENSION vector, pgcrypto`, then tables). First real boot: **2026-11-29, locally** (`migrations.done`). The baseline migration only enables the `vector` and `pgcrypto` extensions and records Alembic's version table; application tables arrive with Phase 2+ migrations.
 
 ## Re-check later
 `uv run --project services/api python <script>` with a one-off asyncpg `select version()`. Or `GET /readyz` on the deployed API, which includes `database: ok`.
 
 ## If something goes wrong
-- Password leaked or pasted somewhere: Neon console, Roles, reset the password, then update `.env` and Northflank.
+- Password leaked or pasted somewhere: Neon console, Roles, reset the password, then update `.env`, `.env.prod` and the Render service's Environment tab.
 - Connection times out the first time: the database was asleep. Retry once.
-- `/readyz` says `database: timeout` when the api runs on the dev PC: expected (network distance; see known-issues). It isn't a database problem.
+- `/readyz` says `database: timeout` when the api runs on the dev PC: usually network distance (see known-issues), but don't assume it. Check with a direct query (Re-check later, above): if that also fails or takes more than ~10 s, look at the Neon console (project suspended, compute limits, outage).
 - `too many connections`: make sure the URL is the pooled one.

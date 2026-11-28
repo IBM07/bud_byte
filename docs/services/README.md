@@ -11,7 +11,7 @@ One file per external service or setup step. Each says what we set up, the non-s
 | Vercel (web) | [vercel.md](vercel.md) | Web app hosting | not started |
 | Groq | [groq.md](groq.md) | Main LLM, speech-to-text | **key verified 2026-11-29** |
 | Gemini | [gemini.md](gemini.md) | First LLM fallback | **key verified 2026-11-28** |
-| Telegram bots | [telegram.md](telegram.md) | Chat, nudges, approvals, login | bots, secrets, username, admin id in `.env`; webhook waits on Northflank |
+| Telegram bots | [telegram.md](telegram.md) | Chat, nudges, approvals, login | bots, secrets, username, admin id in `.env`; webhook waits on the Render api URL |
 | Sentry and Langfuse | [observability.md](observability.md) | Errors and LLM traces | not started (optional) |
 | Email (free domain + Brevo) | [email.md](email.md) | Magic-link sign-in | not started (about a week out) |
 

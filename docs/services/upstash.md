@@ -1,6 +1,6 @@
 # Upstash (Redis)
 
-**Status: done and verified 2026-11-28.** Used for local development. Whether it also serves production (instead of the Northflank Redis addon in ADR 0001) is decided at deploy time.
+**Status: done and verified 2026-11-28.** Used for local development. Production (Render) uses Upstash too, in a **separate** database (`budbyte-prod`), so a local worker never takes production jobs.
 
 Redis holds the job queue (priority lanes the worker drains), Telegram update dedupe and per-chat rate limits. Free plan, no card.
 
@@ -27,6 +27,6 @@ Run by Claude without printing the URL:
 - Confirmed a cancelled BLPOP on real Redis doesn't swallow the next job (2026-11-29).
 
 ## If something goes wrong
-- Password leaked: Upstash console, database, Settings, reset the password; update `.env` (and Northflank if used there).
+- Password leaked: Upstash console, database, Settings, reset the password; update `.env`, and the Render service's Environment tab if production uses that database.
 - Commands running out: check the Usage tab; raise `BUDBYTE_WORKER_BLOCK_SECONDS` (max 25) or stop idle local workers.
 - `TimeoutError` on idle: make sure the URL has no `socket_timeout` option and the code is at or after `3ff16a5`.

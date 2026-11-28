@@ -3,7 +3,7 @@
 Newest first. One entry per increment.
 
 ## 2026-11-29
-- **Phase 1 audit** written ([phase-1-audit.md](phase-1-audit.md)): code done and merged; live deploy pending (Northflank, Vercel). Verified today: api boots against real Neon (migrations applied) and Upstash; `/healthz` 200; Groq key works. Found and documented: `/readyz` database check times out from the dev PC (network distance, not a code bug).
+- **Phase 1 audit** written ([phase-1-audit.md](phase-1-audit.md)): code done and merged; live deploy pending (Render, Vercel; Northflank dropped). Verified today: api boots against real Neon (migrations applied) and Upstash; `/healthz` 200; Groq key works. Found and documented: `/readyz` database check times out from the dev PC (network distance, not a code bug).
 - **PR #5 merged** (`3ff16a5`): worker idle wait configurable (default 25 s), plus review fixes (stop interrupts the wait, late jobs go back to the front of the queue, the URL can't override the derived timeout).
 - Status docs refreshed: current phase, urgent, pending, next up, blocked on user, known issues, services.
 
