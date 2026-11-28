@@ -1,6 +1,20 @@
 # Upstash (Redis)
 
-**Status: done and verified 2026-11-28.** Used for local development. Production (Render) uses Upstash too, in a **separate** database (`budbyte-prod`), so a local worker never takes production jobs.
+**Status: done and verified 2026-11-28.** Used for local development **and, for now, production**.
+
+**Shared for now (decided 2026-11-29):** production (Render) uses this same `budbyte-dev` database. Before real users arrive, create a **new Upstash account** with a new production database and switch Render to it.
+
+### While it is shared
+- **Don't run a local worker** (`budbyte-worker`, or the api with `BUDBYTE_INPROCESS_WORKER=true`) while production is live. Both read the same queue, so the local one can take a real Telegram message and reply with the dev bot token (which fails) or drop it.
+- Local api runs and tests that don't start a worker are fine; they only add a few commands.
+- The 500k commands/month are shared: production's 24/7 worker uses ~105k, plus dev use. Watch the Usage tab.
+- Resetting the password breaks dev and production at once: update `.env`, `.env.prod` and Render together.
+
+### Switching later (before real users)
+1. Sign up for a new Upstash account (free, no card) and create a database (us-east-1, TLS on).
+2. Put its `rediss://` URL in `.env.prod` and in the Render service's Environment tab (`BUDBYTE_REDIS_URL`), then redeploy.
+3. Check `/readyz` shows redis `ok`. Jobs still queued in the old database are not moved, so switch at a quiet moment.
+4. Update this file, `docs/status/decisions.md` and the deploy runbook.
 
 Redis holds the job queue (priority lanes the worker drains), Telegram update dedupe and per-chat rate limits. Free plan, no card.
 
@@ -27,6 +41,6 @@ Run by Claude without printing the URL:
 - Confirmed a cancelled BLPOP on real Redis doesn't swallow the next job (2026-11-29).
 
 ## If something goes wrong
-- Password leaked: Upstash console, database, Settings, reset the password; update `.env`, and the Render service's Environment tab if production uses that database.
+- Password leaked: Upstash console, database, Settings, reset the password; update `.env`, `.env.prod` and the Render service's Environment tab (production shares this database for now).
 - Commands running out: check the Usage tab; raise `BUDBYTE_WORKER_BLOCK_SECONDS` (max 25) or stop idle local workers.
 - `TimeoutError` on idle: make sure the URL has no `socket_timeout` option and the code is at or after `3ff16a5`.

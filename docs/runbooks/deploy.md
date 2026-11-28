@@ -30,7 +30,7 @@ Northflank was dropped on 2026-11-29 (its create-service form requires a card). 
 7. **Cron jobs:** none yet. `budbyte-cron nightly|maint` are still no-ops; when they get real work (Phases 3 and 7) they become scheduled GitHub Actions calling authenticated endpoints.
 8. **Free-plan behaviour:** the service sleeps after 15 min without traffic; the next request wakes it (~30-60 s). Queued jobs wait in Redis and run on wake.
 
-Redis is **Upstash** (`docs/services/upstash.md`). Use a separate Upstash database for production (`budbyte-prod`) so a local worker never takes production jobs.
+Redis is **Upstash** (`docs/services/upstash.md`). **For now production shares the dev database `budbyte-dev`** (decided 2026-11-29), so don't run a local worker while production is live. Before real users: new Upstash account and database, then switch `BUDBYTE_REDIS_URL` on Render (steps in `docs/services/upstash.md`).
 
 ## 4. Point Telegram at the api
 Run this locally with the production values loaded (Claude can run it; the token is read from `.env.prod`, never printed):
