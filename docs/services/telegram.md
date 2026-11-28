@@ -9,7 +9,7 @@ Telegram is a first-class client: chat, nudges, approvals and remote desktop con
 - Set in `.env` (2026-11-28): `BUDBYTE_TELEGRAM_BOT_USERNAME=budbyte_dev_bot` and `BUDBYTE_ADMIN_TELEGRAM_ID`. `.env.prod` uses `prod_budbyte_bot`; its token is pasted there by the owner.
 
 ## To do
-1. ~~Set the prod webhook~~ done 2026-11-29 (`uv run --env-file .env.prod budbyte-set-webhook https://budbyte-api.onrender.com`; prod token verified with `getMe` = prod_budbyte_bot). Open: the owner messages @prod_budbyte_bot and confirms `pong 🏓 DB time: …`.
+1. ~~Set the prod webhook~~ done 2026-11-29 (`uv run --env-file .env.prod budbyte-set-webhook https://budbyte-api.onrender.com`; prod token verified with `getMe` = prod_budbyte_bot). Pong **confirmed 2026-11-29 03:37 IST**: `/start` + 4 messages to @prod_budbyte_bot, 5 `pong 🏓 DB time: …` replies, each within seconds.
    While production is live, don't point the **dev** bot's webhook at a local api (shared Redis; see `upstash.md`).
 2. After Vercel: BotFather `/setdomain` with the Vercel domain (Telegram Login widget).
 

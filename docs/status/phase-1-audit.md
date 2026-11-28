@@ -9,7 +9,7 @@ Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each l
 ## Exit criteria
 | Criterion | Status | Evidence / what's missing |
 |---|---|---|
-| Telegram message -> worker replies "pong + DB time" | **Ready, awaiting owner's test** (api live, `/readyz` worker ok, prod webhook set 2026-11-29) | Code path exists and is unit-tested (`test_queue_worker.py`: pong with DB time, pong when DB is down). Needs a public api URL for the Telegram webhook (Render). |
+| Telegram message -> worker replies "pong + DB time" | **Done** (**confirmed 2026-11-29 03:37 IST**: `/start` + 4 messages to @prod_budbyte_bot, 5 `pong 🏓 DB time: …` replies, each within seconds) | Code path exists and is unit-tested (`test_queue_worker.py`: pong with DB time, pong when DB is down). Needs a public api URL for the Telegram webhook (Render). |
 | Vercel page shows api health | **Not done** | `/status` page exists and works locally against the api. Needs Vercel + a deployed api. |
 | Green CI auto-deploys | **Half done** | CI is green on `main` (lint, types, unit + integration tests, Docker build, codegen drift, Playwright smoke, secret scan). Auto-deploy needs Render/Vercel connected to the repo, set to deploy only after CI passes. |
 | Playwright smoke passes | **Done** | Passes in CI on every PR and on `main`. |
@@ -57,7 +57,7 @@ Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each l
 
 ## What closes Phase 1 for good
 1. ~~In-process worker flag (PR #7); Render sign-up and blueprint~~ **done 2026-11-29.**
-2. ~~Set the Telegram webhook~~ done 2026-11-29 (prod bot). Owner sends @prod_budbyte_bot a message; expect "pong + DB time".
+2. ~~Set the Telegram webhook~~ done 2026-11-29 (prod bot). Pong **confirmed 2026-11-29 03:37 IST**: `/start` + 4 messages to @prod_budbyte_bot, 5 `pong 🏓 DB time: …` replies, each within seconds.
 3. User: create Vercel, import `apps/web`; confirm `/status` shows the deployed api healthy.
 4. Prove "green CI auto-deploys": Render (`autoDeployTrigger: checksPass`) and Vercel wait for CI; push a commit to `main` and record that each deploy started only after CI went green.
 5. Optional: Sentry DSN (send a test error).

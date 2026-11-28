@@ -10,7 +10,7 @@ Things only you can do: accounts, keys, browser logins. Claude never types crede
 | 4 | Redis | Job queue, worker | `.env` `BUDBYTE_REDIS_URL` | **done** 2026-11-28: Upstash free, us-east-1 (`docs/services/upstash.md`). Production shares it for now; new account before real users |
 | 5 | Telegram bot username + your admin id | Telegram control, allowlist | `.env` | **done** 2026-11-28 |
 | 6 | Authorize the Context7 MCP | Library docs for Claude | `/mcp` | done 2026-11-18 (re-authorize if it asks again) |
-| 7 | **Render account** (sign up with GitHub) | Live api (+ in-process worker); Telegram "pong"; closes Phase 1 | Render UI (Blueprint from `infra/render.yaml`) | **done** 2026-11-29: IBM_Space workspace, budbyte-api live, CLI logged in. Open: message @prod_budbyte_bot to confirm the pong |
+| 7 | **Render account** (sign up with GitHub) | Live api (+ in-process worker); Telegram "pong"; closes Phase 1 | Render UI (Blueprint from `infra/render.yaml`) | **done** 2026-11-29: IBM_Space workspace, budbyte-api live, CLI logged in. Pong confirmed |
 | 8 | **Vercel account** (ibrahimaejaz@gmail.com), import `apps/web` | Live web app; closes Phase 1; then `BUDBYTE_WEB_ORIGIN` on Render | Vercel UI, then Render Environment | **waiting** (unblocked: api is live) |
 | 9 | Sentry + Langfuse accounts | Error tracking, LLM traces | `.env`, `.env.prod`, and `BUDBYTE_SENTRY_DSN` on Render | waiting (optional; Langfuse useful in Phase 2) |
 | 10 | Mistral / OpenRouter / NVIDIA NIM / Cloudflare keys | Extra LLM fallbacks | `.env` | optional |

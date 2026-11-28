@@ -3,7 +3,7 @@
 Newest first. One entry per increment.
 
 ## 2026-11-29
-- **Backend live on Render**: budbyte-api (IBM_Space, virginia, free) at https://budbyte-api.onrender.com, deploy of `8d4d872`; `/readyz` database, redis, worker all ok; prod bot webhook set. Full record: [deploy-log-2026-11-29.md](deploy-log-2026-11-29.md). Still to add on Render: `BUDBYTE_WEB_ORIGIN` (Vercel URL) and `BUDBYTE_SENTRY_DSN`.
+- **Backend live on Render**: budbyte-api (IBM_Space, virginia, free) at https://budbyte-api.onrender.com, deploy of `8d4d872`; `/readyz` database, redis, worker all ok; prod bot webhook set; **Telegram pong confirmed** (5/5 replies). Full record: [deploy-log-2026-11-29.md](deploy-log-2026-11-29.md). Still to add on Render: `BUDBYTE_WEB_ORIGIN` (Vercel URL) and `BUDBYTE_SENTRY_DSN`.
 - **PR #8 merged** (`8d4d872`): shared-Redis decision and caveats.
 - **PR #7 merged** (`83df44d`): in-process worker, supervised restart with backoff, `/readyz` worker check, bounded shutdown, job handed back on cancel and logged first, Sentry `include_local_variables=False`.
 - **PR #6 merged** (`ff7d528`): Phase 1 audit, Render runbook.

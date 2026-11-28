@@ -37,7 +37,7 @@ Click-by-click: [../runbooks/deploy.md](../runbooks/deploy.md) section 3. Auto-d
 - Startup logs: `migrations.done`, `api.started environment=production inprocess_worker=true`, `worker.started block_seconds=25.0`, no errors. (`GET /` 404 is normal: the api has no home page.)
 - `/healthz` 200 `{"status":"ok"}`; `/readyz` 200 with **database ok, redis ok, worker ok**.
 - Telegram webhook for **@prod_budbyte_bot** set with `uv run --env-file .env.prod budbyte-set-webhook https://budbyte-api.onrender.com`; `getWebhookInfo`: no errors, 0 pending, `allowed_updates` message + callback_query.
-- **Still to confirm:** the owner messages @prod_budbyte_bot and gets `pong 🏓 DB time: …`.
+- Telegram round trip **confirmed 2026-11-29 03:37 IST**: `/start` + 4 messages to @prod_budbyte_bot, 5 `pong 🏓 DB time: …` replies, each within seconds.
 
 ## Two env vars still to add on Render (open)
 Set them in the Render dashboard: IBM_Space > budbyte-api > **Environment** > edit > Save (Render redeploys by itself). Also update `.env.prod` so the two stay in sync.

@@ -4,11 +4,11 @@ One place for everything done in this stretch, so nothing is forgotten. No secre
 
 ## Where things stand
 - **Backend live:** https://budbyte-api.onrender.com (Render, workspace IBM_Space, service `budbyte-api`, free, Virginia). `/readyz`: database ok, redis ok, worker ok.
-- **Telegram:** @prod_budbyte_bot's webhook points at Render. Waiting for the owner's test message ("pong + DB time").
+- **Telegram:** @prod_budbyte_bot's webhook points at Render; pong **confirmed 2026-11-29 03:37 IST**: `/start` + 4 messages to @prod_budbyte_bot, 5 `pong 🏓 DB time: …` replies, each within seconds.
 - **Web app:** not deployed yet (Vercel next).
 
 ## Still to do (in order)
-1. Owner messages @prod_budbyte_bot; expect `pong 🏓 DB time: …`. If no reply: `render logs --resources srv-dc5m9hs9v7es73b4f8dg`.
+1. ~~Owner messages @prod_budbyte_bot~~ done: pong **confirmed 2026-11-29 03:37 IST**: `/start` + 4 messages to @prod_budbyte_bot, 5 `pong 🏓 DB time: …` replies, each within seconds.
 2. **Vercel**: deploy `apps/web` (account ibrahimaejaz@gmail.com), with `API_BASE_URL=https://budbyte-api.onrender.com`.
 3. **Two env vars on Render** (budbyte-api > Environment), and the same in `.env.prod`:
    - `BUDBYTE_WEB_ORIGIN`: replace the `http://localhost:3000` placeholder with the Vercel URL.
