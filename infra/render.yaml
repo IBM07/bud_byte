@@ -8,10 +8,11 @@ services:
     name: budbyte-api
     runtime: docker
     plan: free
+    region: virginia  # near Neon and Upstash (us-east-1)
     dockerfilePath: ./infra/Dockerfile
     dockerContext: .
     healthCheckPath: /healthz
-    autoDeploy: true
+    autoDeployTrigger: checksPass  # deploy main only after CI is green
     envVars:
       - key: BUDBYTE_ENVIRONMENT
         value: production
@@ -30,4 +31,14 @@ services:
       - key: BUDBYTE_TELEGRAM_PATH_SECRET
         sync: false
       - key: BUDBYTE_SENTRY_DSN
+        sync: false
+      - key: BUDBYTE_TELEGRAM_BOT_USERNAME
+        sync: false
+      - key: BUDBYTE_ADMIN_TELEGRAM_ID
+        sync: false
+      - key: BUDBYTE_GROQ_API_KEY
+        sync: false
+      - key: BUDBYTE_GEMINI_API_KEY
+        sync: false
+      - key: BUDBYTE_WEB_ORIGIN
         sync: false
