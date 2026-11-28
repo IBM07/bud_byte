@@ -31,7 +31,6 @@ The CLI (v61.1.0, already installed and logged in) was used through `vercel api`
 Gotcha: in Git Bash, prefix with `MSYS_NO_PATHCONV=1`, or `/v2/...` paths get rewritten into Windows paths.
 
 ## Still open
-- **Render `BUDBYTE_WEB_ORIGIN`** must be set to `https://budbyte.vercel.app` (owner does it in the Render dashboard; `.env.prod` already has it).
 - **BotFather `/setdomain`** for @prod_budbyte_bot = `budbyte.vercel.app` (Telegram Login widget, Phase 2).
 - **Deploy only after CI:** Vercel deploys every push to `main` immediately; it doesn't wait for GitHub checks. Since `main` only gets squash-merged PRs that already passed CI, the risk is small. If we want a hard gate, Vercel's "Deployment Checks" setting can wait for named GitHub checks.
 

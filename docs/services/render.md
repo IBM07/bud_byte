@@ -39,12 +39,12 @@ Click-by-click: [../runbooks/deploy.md](../runbooks/deploy.md) section 3. Auto-d
 - Telegram webhook for **@prod_budbyte_bot** set with `uv run --env-file .env.prod budbyte-set-webhook https://budbyte-api.onrender.com`; `getWebhookInfo`: no errors, 0 pending, `allowed_updates` message + callback_query.
 - Telegram round trip **confirmed 2026-11-29 03:37 IST**: `/start` + 4 messages to @prod_budbyte_bot, 5 `pong 🏓 DB time: …` replies, each within seconds.
 
-## Two env vars still to add on Render (open)
+## Env vars added after the first deploy
 Set them in the Render dashboard: IBM_Space > budbyte-api > **Environment** > edit > Save (Render redeploys by itself). Also update `.env.prod` so the two stay in sync.
 
 | Variable | Now | Set it to | When |
 |---|---|---|---|
-| `BUDBYTE_WEB_ORIGIN` | `http://localhost:3000` (placeholder) | **`https://budbyte.vercel.app`** (no trailing slash; already in `.env.prod`) | **Now**: Vercel went live 2026-11-29. Low impact meanwhile: browser calls go through Vercel's `/api/*` rewrite, so CORS isn't hit today. Telegram doesn't use it. |
+| `BUDBYTE_WEB_ORIGIN` | **`https://budbyte.vercel.app`** (set by the owner 2026-11-29; redeploy `dep-dc5mj0mi0phs73eao8ug` live) | done | **No code reads it yet** (no CORS middleware: browser calls go through Vercel's `/api/*` rewrite, so they are same-origin). Phase 2 uses it for sign-in links/redirects; add CORS only if a browser ever calls the api directly. |
 | `BUDBYTE_SENTRY_DSN` | not set (Sentry off; the api treats blank as off) | The DSN of a Sentry **Python** project (free Developer plan) | When Sentry is set up (`docs/services/observability.md`). Then trigger a test error and check it arrives with no secrets. |
 
 ## Render CLI (Claude uses it for deploys, logs, health)

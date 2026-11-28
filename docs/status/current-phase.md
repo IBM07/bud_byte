@@ -5,7 +5,7 @@
 ## Phase map
 | # | Phase | Status |
 |---|---|---|
-| 1 | Foundations | **Code done and merged** (PR #1, #2). **api live on Render 2026-11-29** (`/readyz` all ok, prod webhook set). Telegram pong confirmed. **Web live on Vercel** (https://budbyte.vercel.app, `/status` all systems go). Open: `BUDBYTE_WEB_ORIGIN` on Render, auto-deploy proof. Full audit: [phase-1-audit.md](phase-1-audit.md) |
+| 1 | Foundations | **Code done and merged** (PR #1, #2). **api live on Render 2026-11-29** (`/readyz` all ok, prod webhook set). Telegram pong confirmed. **Web live on Vercel** (https://budbyte.vercel.app, `/status` all systems go). `BUDBYTE_WEB_ORIGIN` set. Open: auto-deploy proof. Full audit: [phase-1-audit.md](phase-1-audit.md) |
 | 2 | Auth, LLM gateway, chat | **Next.** All inputs ready (Neon, Upstash Redis, Groq, Gemini, Telegram) |
 | 3 | Memory | Not started (after 2) |
 | 4 | Commitments and nudges | Not started (after 3) |

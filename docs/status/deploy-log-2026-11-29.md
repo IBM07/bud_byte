@@ -11,7 +11,7 @@ One place for everything done in this stretch, so nothing is forgotten. No secre
 1. ~~Owner messages @prod_budbyte_bot~~ done: pong **confirmed 2026-11-29 03:37 IST**: `/start` + 4 messages to @prod_budbyte_bot, 5 `pong 🏓 DB time: …` replies, each within seconds.
 2. ~~Vercel~~ done 2026-11-29 via the Vercel CLI (https://budbyte.vercel.app).
 3. **Two env vars on Render** (budbyte-api > Environment), and the same in `.env.prod`:
-   - `BUDBYTE_WEB_ORIGIN`: replace the `http://localhost:3000` placeholder with `https://budbyte.vercel.app` (`.env.prod` already updated; owner sets it on Render).
+   - ~~`BUDBYTE_WEB_ORIGIN`~~ set to `https://budbyte.vercel.app` by the owner (2026-11-29). No code reads it yet; Phase 2 sign-in will.
    - `BUDBYTE_SENTRY_DSN`: add once a Sentry Python project exists (optional).
 4. Prove "green CI auto-deploys": push to `main`; Render (`checksPass`) must deploy only after CI is green.
 5. Before real users: move production Redis to a **new Upstash account** (`docs/services/upstash.md`). Consider a separate production Neon database too.
