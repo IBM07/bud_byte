@@ -33,6 +33,11 @@ async def enqueue(redis: Redis, lane: Lane, job: Job) -> None:
     await cast(Any, redis.rpush(lane.key, encode_job(job)))
 
 
+async def requeue_front(redis: Redis, lane: Lane, job: Job) -> None:
+    """Put a job back at the head of its lane so it is the next one taken."""
+    await cast(Any, redis.lpush(lane.key, encode_job(job)))
+
+
 _LANE_BY_KEY = {lane.key: lane for lane in Lane}
 
 

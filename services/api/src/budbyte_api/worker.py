@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import signal
 from collections.abc import Awaitable, Callable
 from datetime import datetime
@@ -17,7 +18,7 @@ from budbyte_api.db import db_now as engine_now
 from budbyte_api.db import make_engine
 from budbyte_api.logging import configure_logging
 from budbyte_api.observability import init_sentry
-from budbyte_api.queue import Job, dequeue_with_lane, enqueue
+from budbyte_api.queue import Job, Lane, dequeue_with_lane, enqueue, requeue_front
 from budbyte_api.redis_conn import close, redis_from_url
 from budbyte_api.settings import Settings, secret
 from budbyte_api.telegram.client import TelegramClient
@@ -52,15 +53,19 @@ async def _pong(job: Job, *, tg: TelegramClient, db_now: DbNow) -> None:
     await tg.send_message(int(job["chat_id"]), text)
 
 
-async def process_one(redis: Redis, *, handler: Handler, block_seconds: float) -> None:
+async def process_one(
+    redis: Redis, *, handler: Handler, block_seconds: float, stop: asyncio.Event | None = None
+) -> None:
     """Take one job and run it. Never raises: the worker loop must survive anything.
 
     Failed jobs are re-enqueued on their lane up to ``MAX_ATTEMPTS`` times.
+    ``stop`` ends an idle wait at once, and a job taken after it is set goes back to the
+    front of its lane instead of starting, so a shutdown never strands work mid-handler.
     Known gap (Phase 2): a job in flight during a hard crash is lost; a processing list
     (BLMOVE + reaper) will make delivery at-least-once.
     """
     try:
-        got = await dequeue_with_lane(redis, block_seconds)
+        got = await _dequeue_unless_stopped(redis, block_seconds, stop)
     except ValueError:
         log.error("worker.bad_payload_dropped")
         return
@@ -71,6 +76,9 @@ async def process_one(redis: Redis, *, handler: Handler, block_seconds: float) -
     if got is None:
         return
     lane, job = got
+    if stop is not None and stop.is_set():
+        await _return_job(redis, lane, job)
+        return
     try:
         await handler(job)
     except Exception as exc:
@@ -84,6 +92,35 @@ async def process_one(redis: Redis, *, handler: Handler, block_seconds: float) -
                 log.exception("worker.job_requeue_failed", type=job.get("type"))
         else:
             log.exception("worker.job_dropped", type=job.get("type"), attempts=attempts)
+
+
+async def _dequeue_unless_stopped(
+    redis: Redis, block_seconds: float, stop: asyncio.Event | None
+) -> tuple[Lane, Job] | None:
+    if stop is None:
+        return await dequeue_with_lane(redis, block_seconds)
+    if stop.is_set():
+        return None
+    take = asyncio.ensure_future(dequeue_with_lane(redis, block_seconds))
+    halt = asyncio.ensure_future(stop.wait())
+    try:
+        await asyncio.wait({take, halt}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        halt.cancel()
+    if take.done():
+        return take.result()  # a job that landed with the stop is returned, not dropped
+    take.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await take
+    return None
+
+
+async def _return_job(redis: Redis, lane: Lane, job: Job) -> None:
+    try:
+        await requeue_front(redis, lane, job)
+        log.info("worker.job_returned_on_shutdown", type=job.get("type"))
+    except (RedisError, OSError):
+        log.exception("worker.job_return_failed", type=job.get("type"))
 
 
 async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
@@ -104,7 +141,7 @@ async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
                 await handle_job(job, tg=tg, db_now=db_now)
 
             while not stop.is_set():
-                await process_one(redis, handler=handler, block_seconds=block_seconds)
+                await process_one(redis, handler=handler, block_seconds=block_seconds, stop=stop)
     finally:
         await close(redis)
         if engine is not None:

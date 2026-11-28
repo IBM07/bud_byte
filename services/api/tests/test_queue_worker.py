@@ -1,12 +1,14 @@
 from datetime import UTC, datetime
+from typing import Any
 
 import fakeredis
 import httpx
 import pytest
 import respx
 from pydantic import SecretStr
+from redis.asyncio import Redis
 
-from budbyte_api.queue import Lane, dequeue, enqueue
+from budbyte_api.queue import Job, Lane, dequeue, enqueue
 from budbyte_api.telegram.client import TelegramClient
 from budbyte_api.worker import handle_job
 
@@ -84,36 +86,52 @@ async def test_failed_job_is_requeued_until_max_attempts() -> None:
 
 
 def test_redis_client_has_bounded_socket_timeouts() -> None:
-    from budbyte_api.redis_conn import redis_from_url
+    from budbyte_api.redis_conn import SOCKET_TIMEOUT_MARGIN_SECONDS, redis_from_url
 
     kwargs = redis_from_url("redis://localhost:6379/0").connection_pool.connection_kwargs
     assert kwargs["socket_connect_timeout"] is not None
-    assert kwargs["socket_timeout"] is not None
+    assert kwargs["socket_timeout"] == SOCKET_TIMEOUT_MARGIN_SECONDS > 0
 
 
 def test_socket_timeout_outlasts_the_worker_block_time() -> None:
+    from budbyte_api.redis_conn import SOCKET_TIMEOUT_MARGIN_SECONDS, redis_from_url
+
+    client = redis_from_url("redis://localhost:6379/0", block_seconds=25)
+    # Must outlast an empty BLPOP, or every idle poll would raise TimeoutError.
+    assert client.connection_pool.connection_kwargs["socket_timeout"] == (
+        25 + SOCKET_TIMEOUT_MARGIN_SECONDS
+    )
+
+
+def test_redis_url_cannot_override_the_derived_socket_timeout() -> None:
     from budbyte_api.redis_conn import redis_from_url
 
-    kwargs = redis_from_url(
-        "redis://localhost:6379/0", block_seconds=25
-    ).connection_pool.connection_kwargs
-    # Must outlast an empty BLPOP, or every idle poll would raise TimeoutError.
-    assert kwargs["socket_timeout"] > 25
+    with pytest.raises(ValueError, match="socket_timeout"):
+        redis_from_url("redis://localhost:6379/0?socket_timeout=10", block_seconds=25)
 
 
 async def test_worker_uses_the_configured_block_time(monkeypatch: pytest.MonkeyPatch) -> None:
     import asyncio
 
     from budbyte_api import worker
+    from budbyte_api.redis_conn import redis_from_url
     from budbyte_api.settings import Settings
 
     stop = asyncio.Event()
     seen: list[float] = []
+    client_blocks: list[float] = []
 
-    async def fake_process_one(_redis: object, *, handler: object, block_seconds: float) -> None:
+    def spy_redis_from_url(url: str, *, block_seconds: float = 0.0) -> Redis:
+        client_blocks.append(block_seconds)
+        return redis_from_url(url, block_seconds=block_seconds)
+
+    async def fake_process_one(
+        _redis: object, *, handler: object, block_seconds: float, stop: asyncio.Event
+    ) -> None:
         seen.append(block_seconds)
         stop.set()
 
+    monkeypatch.setattr(worker, "redis_from_url", spy_redis_from_url)
     monkeypatch.setattr(worker, "process_one", fake_process_one)
     settings = Settings(
         environment="test",
@@ -123,6 +141,51 @@ async def test_worker_uses_the_configured_block_time(monkeypatch: pytest.MonkeyP
     )
     await worker.run_worker(settings, stop)
     assert seen == [7]
+    assert client_blocks == [7]  # the socket timeout covers the same wait
+
+
+async def test_shutdown_interrupts_an_idle_wait() -> None:
+    import asyncio
+
+    from budbyte_api.worker import process_one
+
+    r = fakeredis.FakeAsyncRedis(decode_responses=True)
+    stop = asyncio.Event()
+
+    async def never(*_a: object, **_k: object) -> None:
+        raise AssertionError("no job expected")
+
+    loop = asyncio.get_running_loop()
+    loop.call_later(0.05, stop.set)
+    # Without the fix this blocks for the full 25 s wait.
+    await asyncio.wait_for(process_one(r, handler=never, block_seconds=25, stop=stop), 2)
+
+
+async def test_job_taken_after_shutdown_goes_back_to_the_front() -> None:
+    import asyncio
+
+    from budbyte_api.worker import process_one
+
+    stop = asyncio.Event()
+
+    class StopsDuringWait(fakeredis.FakeAsyncRedis):
+        async def blpop(self, *a: Any, **k: Any) -> Any:  # pyright: ignore[reportIncompatibleMethodOverride]
+            got = await super().blpop(*a, **k)  # pyright: ignore[reportUnknownMemberType]
+            stop.set()  # shutdown starts while the job is in flight
+            return got
+
+    r = StopsDuringWait(decode_responses=True)
+    await enqueue(r, Lane.INTERACTIVE, {"type": "first"})
+    await enqueue(r, Lane.INTERACTIVE, {"type": "second"})
+    handled: list[object] = []
+
+    async def handler(job: Job) -> None:
+        handled.append(job)
+
+    await process_one(r, handler=handler, block_seconds=1, stop=stop)
+    assert handled == []
+    queued = await r.lrange(Lane.INTERACTIVE.key, 0, -1)  # pyright: ignore[reportUnknownMemberType]
+    assert queued == ['{"type":"first"}', '{"type":"second"}']  # order kept
 
 
 async def test_bad_payload_does_not_crash_the_loop() -> None:
