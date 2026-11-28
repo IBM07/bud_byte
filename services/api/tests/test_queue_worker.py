@@ -2,7 +2,9 @@ from datetime import UTC, datetime
 
 import fakeredis
 import httpx
+import pytest
 import respx
+from pydantic import SecretStr
 
 from budbyte_api.queue import Lane, dequeue, enqueue
 from budbyte_api.telegram.client import TelegramClient
@@ -82,16 +84,45 @@ async def test_failed_job_is_requeued_until_max_attempts() -> None:
 
 
 def test_redis_client_has_bounded_socket_timeouts() -> None:
-    import inspect
-
     from budbyte_api.redis_conn import redis_from_url
-    from budbyte_api.worker import process_one
 
-    default_block = float(inspect.signature(process_one).parameters["block_seconds"].default)
     kwargs = redis_from_url("redis://localhost:6379/0").connection_pool.connection_kwargs
     assert kwargs["socket_connect_timeout"] is not None
+    assert kwargs["socket_timeout"] is not None
+
+
+def test_socket_timeout_outlasts_the_worker_block_time() -> None:
+    from budbyte_api.redis_conn import redis_from_url
+
+    kwargs = redis_from_url(
+        "redis://localhost:6379/0", block_seconds=25
+    ).connection_pool.connection_kwargs
     # Must outlast an empty BLPOP, or every idle poll would raise TimeoutError.
-    assert kwargs["socket_timeout"] > default_block
+    assert kwargs["socket_timeout"] > 25
+
+
+async def test_worker_uses_the_configured_block_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    from budbyte_api import worker
+    from budbyte_api.settings import Settings
+
+    stop = asyncio.Event()
+    seen: list[float] = []
+
+    async def fake_process_one(_redis: object, *, handler: object, block_seconds: float) -> None:
+        seen.append(block_seconds)
+        stop.set()
+
+    monkeypatch.setattr(worker, "process_one", fake_process_one)
+    settings = Settings(
+        environment="test",
+        telegram_bot_token=SecretStr("123:abc"),
+        worker_block_seconds=7,
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+    )
+    await worker.run_worker(settings, stop)
+    assert seen == [7]
 
 
 async def test_bad_payload_does_not_crash_the_loop() -> None:

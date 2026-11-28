@@ -3,6 +3,8 @@
 Newest first. One entry per increment.
 
 ## 2026-11-28
+- **Worker idle wait is now configurable** (`BUDBYTE_WORKER_BLOCK_SECONDS`, default 25, allowed (0, 25]). Was a hard-coded 2 s BLPOP, about 1.3M Redis commands a month while idle, over Upstash's 500k free limit; 25 s is about 105k. Jobs are still picked up instantly. The Redis socket timeout is now derived (wait + 10 s) so the two can't drift. Verified: 7 new tests (written first), `just check`, and a live 32 s worker run against Upstash with no timeout errors.
+- **Phase 2 inputs all set and verified:** Gemini key (models API 200), Upstash Redis `budbyte-dev` (us-east-1, free, PING/SET/GET ok), Telegram bot username + admin ID.
 - **Impeccable refinement of the whole web UI (ticket 15, absorbs 13).** Skill `impeccable` 4.11.1 installed from upstream after review (`docs/agents/impeccable.md`); `PRODUCT.md` and `DESIGN.md` (+ `.impeccable/design.json`) written.
   - **Landing page** at `/` replaces the Phase 1 placeholder ("One forgetful day"): 3D paper-scrap hero (plain three.js, desktop only, lazy, HTML poster first), GSAP-pinned five-beat story with a rolling clock and a BudByte-in-Telegram phone (stacked below 1024px or under reduced motion), pine "It asks before it acts" tier ladder, close + footer, Lenis smooth scroll. Details: `docs/frontend/landing.md`.
   - API health card moved to `/status`.

@@ -91,3 +91,20 @@ def test_production_rejects_blank_required_secrets() -> None:
 
 def test_tests_do_not_read_the_local_dotenv() -> None:
     assert Settings.model_config.get("env_file") is None
+
+
+def test_worker_block_time_defaults_to_25_seconds() -> None:
+    s = Settings(environment="test", _env_file=None)  # pyright: ignore[reportCallIssue]
+    assert s.worker_block_seconds == 25
+
+
+def test_worker_block_time_can_be_set_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BUDBYTE_WORKER_BLOCK_SECONDS", "10")
+    assert Settings(environment="test", _env_file=None).worker_block_seconds == 10  # pyright: ignore[reportCallIssue]
+
+
+@pytest.mark.parametrize("bad", [0, -1, 26])
+def test_worker_block_time_is_bounded(bad: float) -> None:
+    # Above 25 s a redeploy could outlast the host's ~30 s shutdown grace period.
+    with pytest.raises(ValidationError):
+        Settings(environment="test", worker_block_seconds=bad, _env_file=None)  # pyright: ignore[reportCallIssue]

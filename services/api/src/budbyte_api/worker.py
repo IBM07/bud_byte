@@ -52,7 +52,7 @@ async def _pong(job: Job, *, tg: TelegramClient, db_now: DbNow) -> None:
     await tg.send_message(int(job["chat_id"]), text)
 
 
-async def process_one(redis: Redis, *, handler: Handler, block_seconds: float = 2.0) -> None:
+async def process_one(redis: Redis, *, handler: Handler, block_seconds: float) -> None:
     """Take one job and run it. Never raises: the worker loop must survive anything.
 
     Failed jobs are re-enqueued on their lane up to ``MAX_ATTEMPTS`` times.
@@ -90,12 +90,13 @@ async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
     token = secret(settings.telegram_bot_token)
     if not token:
         raise RuntimeError("BUDBYTE_TELEGRAM_BOT_TOKEN is required for the worker")
-    redis = redis_from_url(secret(settings.redis_url) or "")
+    block_seconds = settings.worker_block_seconds
+    redis = redis_from_url(secret(settings.redis_url) or "", block_seconds=block_seconds)
     db_url = secret(settings.database_url)
     engine = make_engine(db_url) if db_url else None
     db_now = partial(engine_now, engine) if engine is not None else None
 
-    log.info("worker.started")
+    log.info("worker.started", block_seconds=block_seconds)
     try:
         async with TelegramClient(token) as tg:
 
@@ -103,7 +104,7 @@ async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
                 await handle_job(job, tg=tg, db_now=db_now)
 
             while not stop.is_set():
-                await process_one(redis, handler=handler)
+                await process_one(redis, handler=handler, block_seconds=block_seconds)
     finally:
         await close(redis)
         if engine is not None:

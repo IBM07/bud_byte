@@ -2,6 +2,7 @@
 
 Newest first. Architecture decisions with long-term weight also get an ADR in `docs/adr/`.
 
+- **2026-11-28** Dev Redis = Upstash free (us-east-1). The worker waits up to 25 s per idle BLPOP (configurable, max 25 to fit a ~30 s shutdown grace period), which keeps a 24/7 worker under the 500k commands/month free limit; so Upstash may also replace Northflank Redis in production (decide at deploy). Cost: a stop/redeploy can take up to 25 s.
 - **2026-11-28** Landing page = impeccable "Persuade" mode (spectacle allowed); app screens = "Operate" mode (precision polish only, no 3D or decorative motion). User-approved.
 - **2026-11-28** Landing structure "A: One forgetful day"; primary action "Try the preview" (`/sign-in`); proof = labelled scripted demos only (no testimonials or stats). User-chosen.
 - **2026-11-28** Added `gsap`, `lenis`, `three` (+ `@types/three`), landing only and lazy-loaded (user delegated the choice). Tried `@react-three/fiber` + `drei` and `@gsap/react` (unused), removed: R3F pulled all of three plus a reconciler (905 KB raw, 388 ms long task); plain three.js with named imports is 526 KB and no long tasks on a real GPU.
