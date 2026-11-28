@@ -86,6 +86,8 @@ def test_sentry_events_never_carry_local_variables(monkeypatch: pytest.MonkeyPat
         sentry_sdk.flush()
     finally:
         sentry_sdk.get_client().close()
+        # No dsn argument means sentry reads SENTRY_DSN; clear it so the reset stays offline.
+        monkeypatch.delenv("SENTRY_DSN", raising=False)
         real_init()  # back to a disabled client for the other tests
     assert sent, "no event captured"
     assert password not in repr(sent)
