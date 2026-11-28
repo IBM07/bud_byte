@@ -26,7 +26,7 @@ Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each l
 | API client codegen | Done | Ticket 06; drift check in CI |
 | Telegram webhook + worker + Redis lanes | Done (code) | Ticket 03; worker ran live against Upstash 2026-11-28 |
 | Neon Postgres + pgvector | **Done** | `docs/services/neon.md`, verified 2026-11-21; migrations applied 2026-11-29 |
-| Redis | **Done for dev (changed)** | Plan said Northflank Redis addon; dev now uses **Upstash free** (us-east-1), verified PING/SET/GET 2026-11-28. Prod choice (Upstash or Northflank) decided at deploy. `docs/services/upstash.md` |
+| Redis | **Done for dev (changed)** | Plan said Northflank Redis addon; dev now uses **Upstash free** (us-east-1), verified PING/SET/GET 2026-11-28. Production shares this database for now (decided 2026-11-29); a new Upstash account before real users. `docs/services/upstash.md` |
 | Backend hosting (api + worker + 2 crons) | **Not done (host changed)** | Northflank requires a payment method (seen 2026-11-29), so hosting moves to **Render free** (ADR 0001 fallback): one web service with the worker in-process (`BUDBYTE_INPROCESS_WORKER`), crons as scheduled GitHub Actions. `docs/services/render.md` |
 | Vercel web | **Not done** | Account not created (user step). `docs/services/vercel.md` |
 | Sentry | **Code done, account not** | Init + token scrubbing in code and tested; `BUDBYTE_SENTRY_DSN` empty |

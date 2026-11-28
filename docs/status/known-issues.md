@@ -4,7 +4,7 @@
 |---|---|---|
 | `/readyz` reports `database: timeout` when the api runs on the dev PC | Local only. The PC is ~200 ms from Neon US East, a fresh connection takes ~4.6 s, and the 2 s check cancels it every time, so the pool never warms. Migrations and real queries work. On Render (Virginia, same region) a round trip is a few ms. | Ignore locally. If it ever shows up when hosted: warm the pool at startup, or don't cancel an in-progress connect. Found 2026-11-29. |
 | GitGuardian incident 40831949 (old local compose password, commit 67a175c) | Dashboard only; PR #1 is merged | False positive; the user may mark it |
-| Production and dev share one Upstash database (`budbyte-dev`) | A local worker running while production is live can take real Telegram jobs | Don't run one; before real users, move production to a new Upstash account (`docs/services/upstash.md`) |
+| Production and dev share one Upstash database (`budbyte-dev`) | A local worker, or a local api receiving dev-bot updates, can mix jobs with production; dedupe and rate-limit keys are shared too | Nothing local talks to Telegram while production is live. Before real users, move production to a new Upstash account (`docs/services/upstash.md`). If sharing lasts, prefix Redis keys with the environment |
 | Upstash free tier: 500k Redis commands/month | A 24/7 worker uses ~105k at the 25 s idle wait; health probes and later crons add more | Watch the Upstash usage tab after deploy |
 | Shutdown requeue can fail if Redis is down at that moment | The job taken after shutdown is lost | Phase 2 ticket 01 (BLMOVE processing list) |
 | No Docker on the dev PC | Integration tests and the Docker build run only in CI | Accepted; CI covers them |

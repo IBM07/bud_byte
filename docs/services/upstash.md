@@ -6,14 +6,16 @@
 
 ### While it is shared
 - **Don't run a local worker** (`budbyte-worker`, or the api with `BUDBYTE_INPROCESS_WORKER=true`) while production is live. Both read the same queue, so the local one can take a real Telegram message and reply with the dev bot token (which fails) or drop it.
-- Local api runs and tests that don't start a worker are fine; they only add a few commands.
+- **Don't point the dev bot's webhook at a local api** while production is live. The local api puts dev updates on the shared queue, where production's worker picks them up and answers with the production bot (which fails). Dev and production also share the Telegram dedupe keys and the per-chat rate-limit counter (`rl:tg:chat:<id>`), so dev traffic from your own chat can make production drop your messages for a minute.
+- Safe while production is live: unit tests (they use fake Redis) and a local api that receives no Telegram traffic.
+- Proper fix if sharing lasts: prefix every Redis key with the environment (follow-up in `docs/status/known-issues.md`).
 - The 500k commands/month are shared: production's 24/7 worker uses ~105k, plus dev use. Watch the Usage tab.
 - Resetting the password breaks dev and production at once: update `.env`, `.env.prod` and Render together.
 
 ### Switching later (before real users)
 1. Sign up for a new Upstash account (free, no card) and create a database (us-east-1, TLS on).
 2. Put its `rediss://` URL in `.env.prod` and in the Render service's Environment tab (`BUDBYTE_REDIS_URL`), then redeploy.
-3. Check `/readyz` shows redis `ok`. Jobs still queued in the old database are not moved, so switch at a quiet moment.
+3. Check `/readyz` shows redis `ok`. Jobs still queued in the old database are not moved, and the new database has none of the old dedupe keys, so a Telegram retry of a recent message could get a second reply. Switch at a quiet moment.
 4. Update this file, `docs/status/decisions.md` and the deploy runbook.
 
 Redis holds the job queue (priority lanes the worker drains), Telegram update dedupe and per-chat rate limits. Free plan, no card.
