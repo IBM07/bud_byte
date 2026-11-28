@@ -1,0 +1,71 @@
+# Changelog
+
+Newest first. One entry per increment.
+
+## 2026-11-28
+- **Impeccable refinement of the whole web UI (ticket 15, absorbs 13).** Skill `impeccable` 4.11.1 installed from upstream after review (`docs/agents/impeccable.md`); `PRODUCT.md` and `DESIGN.md` (+ `.impeccable/design.json`) written.
+  - **Landing page** at `/` replaces the Phase 1 placeholder ("One forgetful day"): 3D paper-scrap hero (plain three.js, desktop only, lazy, HTML poster first), GSAP-pinned five-beat story with a rolling clock and a BudByte-in-Telegram phone (stacked below 1024px or under reduced motion), pine "It asks before it acts" tier ladder, close + footer, Lenis smooth scroll. Details: `docs/frontend/landing.md`.
+  - API health card moved to `/status`.
+  - **App polish:** themed browser surfaces (accent, caret, scrollbars), edge fades on sideways-scrolling pill rows, theme switch reveals as a circle from the pressed control (View Transitions), faster route transition (exit 120ms, enter 200ms with a 6px rise), `.highlight` moved to `@layer components`.
+  - Verified: typecheck, lint, build, 43/43 e2e; 0 overflow and 0 console errors at 360/768/1024/1440 in light and dark; reduced-motion and keyboard paths; GPU perf probe (landing desktop: 0 long tasks, CLS 0). Screenshots in `docs/screenshots/phase-5/impeccable/`.
+
+## 2026-11-21
+- **Neon set up and verified** (project BudByte, AWS US East 1, Postgres only, pooled URL). Connected with asyncpg; pgvector 0.8.7 and pgcrypto available; server is Postgres 18.7. New `docs/services/` folder: one file per service (neon.md done, the rest stubs).
+
+## 2026-11-19
+- **Phase 5 increment 9 (ticket 12, Sign-in and onboarding):** `/sign-in` and `/onboarding`, in a new `(auth)` route group with its own minimal layout (logo, theme switch, skip link).
+  - Sign-in: "Continue with Telegram" (primary) and an email field with "Email me a sign-in link". The email is checked inline (aria-invalid, error read out); a sent state says where the link went, that it works once and expires in 15 minutes, with "Use a different email". A "Preview" card says plainly that sign-in isn't connected yet.
+  - Onboarding in four steps: Welcome (what it does, plus a required "I understand BudByte stores what I tell it, and free AI providers may use messages" checkbox), Connect Telegram (skippable, preview button pretends the link worked), Nudges (tone cards and quiet hours), All set (summary, then "Open BudByte" goes to Today).
+  - Shared-element progress: one ring (`layoutId`) slides between the step circles, and the connecting lines fill with `scaleX`. "Step 2 of 4: Telegram" is a live region. Steps slide in the direction you're travelling, Back keeps your choices, and focus moves to the step heading.
+  - Tone and channel options moved to `lib/nudge-options.ts` so Settings and onboarding share them.
+  - New actions (still stubs): `signInWithTelegram`, `requestSignInLink`, `completeOnboarding`.
+  - Checks: lint, typecheck, build, Playwright 42/42 (4 new in `onboarding.spec.ts`), screenshots `signin-*` and `onboarding-*` (light/dark, desktop/mobile) with no console errors.
+
+## 2026-11-18
+- **Phase 5 increment 8 (ticket 11, Settings):** `/settings` with jump links and six sections.
+  - Account: name, Telegram (connected), email (arrives with Phase 2 accounts), appearance.
+  - Usage today: meter (37 of 120) and the four-step fallback ladder with the current step marked.
+  - AI providers: order, live status in words, "Add your key" dialog (password field, length check with an inline error, "checks then stores encrypted" copy), Remove.
+  - Nudges: tone cards with a sample nudge each, quiet hours, channel, max per day; a save bar appears only when something changed.
+  - Devices: status, last seen, Pause/Resume, Remove with a confirmation, "Pair a new device" showing a `/pair` code for Telegram.
+  - Your data: export, and delete account behind a typed phrase (preview says plainly that nothing was deleted).
+  - New shared `Modal` and `ConfirmDialog` (Radix, Cancel focused first). New `--scrim` token: overlays washed grey in dark mode because they used the text colour; the mobile More sheet had the same bug.
+  - Theme switches now have one sliding pill each (two were sharing one `layoutId`).
+  - Checks: lint, typecheck, build, Playwright 38/38 (suite repeated 75/76; the one failure was a test pressing Enter before hydration, fixed in the test and then 32/32 repeated), screenshots `settings-*` and `settings-confirm-*`, no console errors.
+- **Phase 5 increment 7 (ticket 10, Activity):** `/activity` log.
+  - Entries newest first, grouped by day in your time zone (Today, Yesterday, then dates), on a timeline with one icon per type.
+  - Filter by type (Actions, Approvals, Nudges, Memories, Chat) with counts; tier badges on desktop actions; outcome chips (Done, Denied, Snoozed, Expired) and "Waiting for you" on open approvals; channel shown on every entry.
+  - New shared `FilterPills` (radio group with arrow-key navigation and one tab stop); Memory now uses it too, so its filters gained arrow keys.
+  - Checks: lint, typecheck, build, Playwright 32/32 (suite repeated 64/64), screenshots `activity-*` with no console errors.
+- **Phase 5 increment 6 (ticket 09, Approvals):** `/approvals` inbox.
+  - Each request: risk tier in words + icon (Low risk / Review carefully), the exact action in mono, what that tier means, which device, and why (your original words).
+  - Live expiry countdown (mm:ss + shrinking bar, red under 2 minutes). Screen readers get a per-minute value, not a per-second announcement.
+  - Approve / Deny; Low-risk requests offer "Always allow this on Desk PC". Approve has no Undo (the action may already be running); Deny has Undo. Expired requests lock and offer "Ask again in Chat" or Dismiss.
+  - Resolved requests animate out and appear under "Decided just now".
+  - New: `lib/tiers.ts` (shared tier wording), `TierBadge`, `getApprovals()`.
+  - Checks: lint, typecheck, build, Playwright 29/29 (suite repeated 58/58; expiry tested with Playwright's fake clock), screenshots `approvals-*` with no console errors.
+- **Phase 5 increment 5 (ticket 08, To-dos):** `/todos` board with Today / Upcoming / Done columns.
+  - Drag a card by its grip to another column; the column lights up and the card animates into place (Motion `layoutId`). Dropping on Today keeps the time (or the next full hour if it has passed), on Upcoming moves it to tomorrow, on Done completes it.
+  - Keyboard and screen-reader path: each card's calendar button opens a Move menu (Today, Tomorrow, Next week, No date, Mark done; "Not done yet?" from Done). Moves are announced in a live region. Every move has Undo.
+  - Snoozed to-dos show a chip. Rules live in `lib/todos.ts` so the board, menu and later Telegram buttons agree.
+  - Board pages can opt into a wider layout (`data-wide`). Three columns from 1280 px; stacked below that.
+  - Fixed: pressing the grip could start a text selection that swallowed the drag (found by a flaky test; now prevented). Time labels no longer break across lines (also on Today).
+  - Checks: lint, typecheck, build, Playwright 25/25 (suite repeated 50/50, board spec 40/40), screenshots `todos-*` with no console errors.
+- **Phase 5 increment 4 (ticket 07, Memory):** `/memory` with two tabs.
+  - *Memories:* search (matches marked with the highlighter), filters by kind plus Pinned and Unverified, strength shown as text opacity and a 5-bar meter with a word label, pin / inline edit / forget with Undo, warning chip on unverified memories.
+  - *Profile:* BudByte's suggested edit shown as a line diff with Accept / Keep as is (Undo on accept), your own edits go through a "Review changes" diff before saving, and a history of every revision with its diff.
+  - New: `lib/diff.ts` (line diff), `components/ui/diff-view.tsx`, `getMemoryData()`, profile types and seed data, `saveProfile` / `decideProfileProposal` actions.
+  - Fixed: Playwright ran 10 browsers on this 20-thread laptop and starved the server (goto timeouts); local runs now use 4 workers.
+  - Checks: lint, typecheck, build, Playwright 21/21 (suite repeated 42/42), screenshots `memory-*` and `memory-profile-*` with no console errors.
+
+## 2026-11-17
+- **Phase 5 increment 3 (ticket 06, Chat):** conversation with day separators and channel labels, instant send, streamed replies, editable "To-do" / "Remembered" chips (corrections will feed the self-improving loop), suggestions. Fixed: mobile chip overflow and composer gap, skip link peeking, a flaky smoke-test locator. Checks: lint, typecheck, build, Playwright 14/14 (smoke repeated 18/18), screenshots updated.
+- **Phase 5 increment 2 (ticket 05, Today):** greeting, approvals callout, "Where you left off" card with the highlighter, today's to-dos with instant check-off, a celebratory tick and Undo, "Just remembered". Added shared Toast, TodoRow, EmptyState, error screen. Fixed: highlighter on wrapped text, preview times in the wrong timezone, lower-cased names. Checks: lint, typecheck, build, Playwright 10/10, screenshots in `docs/screenshots/phase-5/`.
+- **Phase 5 increment 1 (tickets 01-04):** design system (`design-system/budbyte/MASTER.md`), tokens and theme (light/system/dark), motion tokens, core components, app shell with 7 routes and mobile bottom bar, typed preview-data layer. Checks: lint, typecheck, build, Playwright 7/7, screenshots light/dark/desktop/mobile with no console errors.
+- Added `docs/status/` (this folder): one status file per concern.
+- Started Phase 5 (UI) on branch `feat/phase-5-ui`; spec and 14 tickets in `.scratch/phase-5-ui/`.
+
+## 2026-11-15
+- Phase 1 Foundations finished and pushed; PR #1 opened; CI green (33 tests incl. integration, Docker build).
+- Fixes: blank env values, test isolation from `.env`, setup-uv pin, compose password from env.
+- Guardrail hook: normal pushes ask for approval.

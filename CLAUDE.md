@@ -25,6 +25,7 @@ Single-context: `GLOSSARY.md` + `docs/adr/` at the root, created lazily. See `do
 - `apps/web`: Next.js 16 + Cache Components. Read `apps/web/AGENTS.md` and the bundled docs in `node_modules/next/dist/docs/` before writing Next code; uncached reads go inside `<Suspense>`.
 - `packages/api-client`: generated; run `just gen` after any API change (CI fails on drift).
 - `infra/`, `docs/adr/`, `docs/runbooks/deploy.md`, `docs/spikes/`.
+- `PRODUCT.md` (product truth) and `DESIGN.md` (portable mirror of `design-system/budbyte/MASTER.md`, which stays the source of truth). Page briefs: `design-system/budbyte/pages/`. Frontend implementation docs: `docs/frontend/`.
 - Commands: `just check` (all local gates), `just e2e`, `just gen`. Integration tests need `BUDBYTE_TEST_DATABASE_URL` + `BUDBYTE_TEST_REDIS_URL` (run in CI).
 - Git flow: `feat/*` branch -> local gates + /code-review + /security-review -> commit -> USER pushes -> PR -> CI + CodeRabbit (`.coderabbit.yaml`) -> resolve -> squash-merge.
 
@@ -50,11 +51,11 @@ brainstorming -> writing-plans -> executing-plans / subagent-driven-development 
 ## Hard rules
 - AFTER EVERY PHASE: update Claude memory (what was built, decisions, gotchas, next) and this file if rules changed.
 - Ask before installing any plugin/skill/package-manager-global tool; review third-party skills first.
-- Never push, deploy to production, delete data, or type credentials without explicit per-action confirmation. A PreToolUse hook (`.claude/hooks/block-dangerous-git.py`) asks the user before any normal `git push` (approve in the prompt) and blocks force-push, remote branch delete, reset --hard, clean -f, branch -D.
+- Never push, deploy to production, delete data, or type credentials without explicit per-action confirmation. A PreToolUse hook (`.claude/hooks/block-dangerous-git.py`) asks the user before any `git push` (any form, incl. `git -c ... push`) and `gh pr merge` (approve in the prompt) and blocks force-push, remote branch delete, reset --hard, clean -f, branch -D.
 - Deploy: tests + security review pass -> preview -> user confirms -> production -> check logs.
 - Desktop/remote actions: allowlisted Telegram user only; risky actions require explicit approval (inline button / dialog); every action logged.
 - Secrets live in env vars / `.env` (gitignored), never in code or logs.
 
 ## Installed tooling (2026-11-14)
-Plugins (project scope): superpowers, frontend-design, pyright-lsp, context7. Project skills in `.claude/skills/`: Matt Pocock (grill-with-docs, grilling, domain-modeling, codebase-design, improve-codebase-architecture, diagnosing-bugs, matt-code-review, setup-matt-pocock-skills, retro, writing-for-agents), ui-ux-pro-max, playwright-cli, webapp-testing. MCP (`.mcp.json`): playwright, shadcn (browse/add shadcn components; add Aceternity + Magic UI registries to `components.json` when the web app is scaffolded). Built-in: /code-review, /security-review, skill-creator, claude-api.
+Plugins (project scope): superpowers, frontend-design, pyright-lsp, context7. Project skills in `.claude/skills/`: impeccable (design; upstream pbakaus/impeccable 4.11.1, installed 2026-11-28, launcher blocked by auto-mode so it runs in fallback; use it when the user says "use impeccable", see `docs/agents/impeccable.md`), Matt Pocock (grill-with-docs, grilling, domain-modeling, codebase-design, improve-codebase-architecture, diagnosing-bugs, matt-code-review, setup-matt-pocock-skills, retro, writing-for-agents), ui-ux-pro-max, playwright-cli, webapp-testing. MCP (`.mcp.json`): playwright, shadcn (browse/add shadcn components; add Aceternity + Magic UI registries to `components.json` when the web app is scaffolded). Built-in: /code-review, /security-review, skill-creator, claude-api.
 Playwright test runner lives in `apps/web` (mock API in `e2e/`). CodeRabbit reviews PRs (GitHub App, installed by the user). Deferred: deploy skills, to-spec/to-tickets (only if GitHub Issues).

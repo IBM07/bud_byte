@@ -1,5 +1,6 @@
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
+.playwright-mcp/
 .playwright/
 playwright-report/
 test-results/
@@ -40,3 +41,6 @@ Thumbs.db
 
 # Claude Code local-only settings
 .claude/settings.local.json
+
+# impeccable runtime captures (skill review evidence)
+.impeccable/review/

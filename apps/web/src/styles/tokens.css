@@ -1,0 +1,89 @@
+/*
+ * BudByte design tokens. Source of truth: design-system/budbyte/MASTER.md.
+ * Change MASTER.md first, then this file. Components use the Tailwind names
+ * mapped in globals.css (bg-surface, text-fg-muted, ...), never raw hex.
+ */
+
+:root {
+  color-scheme: light;
+
+  --bg: #f2f4f0;
+  --surface: #fbfcfa;
+  --surface-2: #e8ece6;
+  --border: #d9dfd7;
+  --fg: #17201c;
+  --fg-muted: #59655f;
+
+  --primary: #1d5e52;
+  --on-primary: #ffffff;
+  --primary-soft: #dceae5;
+  --highlight: #ddf07e;
+
+  --success: #2f6b3f;
+  --success-soft: #ddebdf;
+  --warning: #8a5a00;
+  --warning-soft: #f4e6c8;
+  --danger: #b3261e;
+  --danger-soft: #f6dcd9;
+  --info: #2c5e8a;
+  --info-soft: #dce6f0;
+
+  --shadow-sm: 0 1px 2px rgb(16 40 32 / 0.06), 0 1px 1px rgb(16 40 32 / 0.04);
+  --shadow-md: 0 6px 20px -6px rgb(16 40 32 / 0.16), 0 2px 6px rgb(16 40 32 / 0.06);
+  --shadow-lg: 0 24px 48px -12px rgb(16 40 32 / 0.24), 0 8px 16px rgb(16 40 32 / 0.08);
+  --scrim: rgb(14 20 18 / 0.45);
+
+  /* Landing only (design-system/budbyte/pages/landing.md): one pine colour field. */
+  --drench: #1d5e52;
+  --on-drench: #ffffff;
+  --on-drench-muted: #cfe3dc;
+  --drench-line: rgb(255 255 255 / 0.16);
+  --paper: #fffef8;
+  --paper-ink: #23302a;
+
+  /* Motion (mirrors src/lib/motion.ts) */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+  --duration-swipe: 420ms;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --bg: #0e1412;
+  --surface: #151d1a;
+  --surface-2: #1e2824;
+  --border: #27332e;
+  --fg: #e9efeb;
+  --fg-muted: #9aa8a1;
+
+  --primary: #7ccfbc;
+  --on-primary: #0e1412;
+  --primary-soft: #18332d;
+  --highlight: #3e4a12;
+
+  --success: #86c79a;
+  --success-soft: #1a2e21;
+  --warning: #e2b54a;
+  --warning-soft: #33290f;
+  --danger: #f28b82;
+  --danger-soft: #3a1c1a;
+  --info: #8dbbe3;
+  --info-soft: #172838;
+
+  /* Dark mode leans on borders + a faint top highlight instead of heavy shadows. */
+  --shadow-sm: inset 0 1px 0 rgb(255 255 255 / 0.03);
+  --shadow-md: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 8px 24px -8px rgb(0 0 0 / 0.5);
+  --shadow-lg: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 24px 48px -12px rgb(0 0 0 / 0.6);
+  --scrim: rgb(0 0 0 / 0.65);
+
+  --drench: #143a32;
+  --on-drench: #e9efeb;
+  --on-drench-muted: #a9c4bb;
+  --drench-line: rgb(255 255 255 / 0.12);
+  --paper: #1c2622;
+  --paper-ink: #dfe7e2;
+}

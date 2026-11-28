@@ -1,0 +1,211 @@
+/**
+ * UI-facing domain types. They mirror the planned data model (plan §3) and will be
+ * replaced by the generated @budbyte/api-client types as Phases 2-4 land.
+ */
+
+export type Channel = "telegram" | "web" | "desktop";
+export type ISODate = string;
+
+export type MemoryKind = "fact" | "preference" | "person" | "place" | "routine";
+
+export interface Memory {
+  id: string;
+  kind: MemoryKind;
+  content: string;
+  source: Channel;
+  /** Untrusted = came from forwarded or web content; never used to authorise actions. */
+  trust: "trusted" | "untrusted";
+  /** 0..1, decays over time unless pinned or recalled. Rendered as opacity. */
+  strength: number;
+  pinned: boolean;
+  createdAt: ISODate;
+  lastRecalledAt: ISODate | null;
+}
+
+export type CommitmentStatus = "open" | "done" | "snoozed";
+
+export interface Commitment {
+  id: string;
+  title: string;
+  /** Who or what it's for, in the user's words ("for Sam", "rent"). */
+  context: string | null;
+  dueAt: ISODate | null;
+  status: CommitmentStatus;
+  source: Channel;
+  /** The message it was extracted from, so the user can check BudByte got it right. */
+  quote: string | null;
+  completedAt: ISODate | null;
+}
+
+/** Desktop action risk tiers (plan §6). */
+export type Tier = 0 | 1 | 2 | 3;
+
+export interface Approval {
+  id: string;
+  /** Plain-language summary of what will happen. */
+  summary: string;
+  /** Exact action, e.g. the app path or URL. */
+  detail: string;
+  tier: Tier;
+  device: string;
+  /** Why BudByte wants to do this (the request it came from). */
+  reason: string;
+  requestedAt: ISODate;
+  expiresAt: ISODate;
+}
+
+export type ActivityKind = "memory" | "nudge" | "action" | "approval" | "chat";
+
+export interface ActivityEntry {
+  id: string;
+  at: ISODate;
+  kind: ActivityKind;
+  title: string;
+  detail: string | null;
+  channel: Channel;
+  tier?: Tier;
+  outcome?: "done" | "denied" | "expired" | "snoozed" | "ignored";
+}
+
+/** "Where was I?" snapshot (plan §4 context_restore). */
+export interface Episode {
+  id: string;
+  title: string;
+  summary: string;
+  startedAt: ISODate;
+  endedAt: ISODate;
+  /** Loose ends BudByte noticed in that session. */
+  openThreads: string[];
+  apps: string[];
+}
+
+export type ChatChip =
+  | { type: "memory"; id: string; label: string }
+  | { type: "commitment"; id: string; label: string; dueAt: ISODate | null };
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "buddy";
+  text: string;
+  at: ISODate;
+  channel: Channel;
+  /** What BudByte captured from this message; editable in the UI. */
+  chips?: ChatChip[];
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  status: "online" | "offline" | "paused";
+  lastSeenAt: ISODate;
+  pairedAt: ISODate;
+}
+
+export interface Provider {
+  id: string;
+  name: string;
+  role: string;
+  status: "healthy" | "cooling-down" | "down";
+  /** True when the user supplied their own key (BYOK). */
+  byok: boolean;
+}
+
+export interface Quota {
+  usedToday: number;
+  dailyLimit: number;
+  /** Degradation ladder tier (plan §5). */
+  mode: "full" | "small-models" | "no-llm" | "queued";
+}
+
+export interface NudgePrefs {
+  quietHours: { start: string; end: string };
+  tone: "gentle" | "direct" | "playful";
+  channel: Channel;
+  maxPerDay: number;
+}
+
+export interface User {
+  id: string;
+  name: string;
+  timezone: string;
+  telegramLinked: boolean;
+  email: string | null;
+}
+
+export interface HomeData {
+  /** Server time the data was generated at (ms). Render relative times from this, not Date.now(). */
+  now: number;
+  user: User;
+  episode: Episode | null;
+  today: Commitment[];
+  pendingApprovals: number;
+  recentlyRemembered: Memory[];
+}
+
+export interface ChatData {
+  now: number;
+  timezone: string;
+  messages: ChatMessage[];
+}
+
+export interface SettingsData {
+  now: number;
+  user: User;
+  providers: Provider[];
+  quota: Quota;
+  nudges: NudgePrefs;
+  devices: Device[];
+}
+
+/**
+ * The user's profile: a short markdown document BudByte keeps about them (plan §3
+ * profile_md). BudByte may propose edits; the user reviews them as a diff.
+ */
+export interface ProfileRevision {
+  id: string;
+  at: ISODate;
+  author: "you" | "budbyte";
+  summary: string;
+  before: string;
+  after: string;
+}
+
+export interface ProfileProposal {
+  id: string;
+  createdAt: ISODate;
+  /** Why BudByte wants the change, in plain words. */
+  reason: string;
+  /** The full proposed profile. */
+  after: string;
+}
+
+export interface Profile {
+  markdown: string;
+  updatedAt: ISODate;
+  proposal: ProfileProposal | null;
+  revisions: ProfileRevision[];
+}
+
+export interface ActivityData {
+  now: number;
+  timezone: string;
+  entries: ActivityEntry[];
+}
+
+export interface ApprovalsData {
+  now: number;
+  approvals: Approval[];
+}
+
+export interface TodosData {
+  now: number;
+  timezone: string;
+  todos: Commitment[];
+}
+
+export interface MemoryData {
+  now: number;
+  timezone: string;
+  memories: Memory[];
+  profile: Profile;
+}

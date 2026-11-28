@@ -109,6 +109,8 @@ def test_destructive_git_is_blocked(command: str) -> None:
         "git -C/cabal push origin main",  # attached option value
         "git --no-pager -C . push",
         "git push --follow-tags origin main",  # starts like --force but is not a prefix of it
+        # Pushing as another account via the gh credential helper still asks (2026-11-28).
+        "git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push -u origin x",
     ],
 )
 def test_normal_push_asks_the_user(command: str) -> None:
@@ -138,4 +140,27 @@ def test_normal_push_asks_the_user(command: str) -> None:
     ],
 )
 def test_safe_git_is_allowed(command: str) -> None:
+    assert _decide(command) == "allow"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh pr merge 3 --squash --delete-branch",
+        "gh pr merge --merge",
+        "gh.exe pr merge 4 --squash",
+        "cd /c/cabal && gh pr merge 4 --squash",
+        "gh -R IBM07/bud_byte pr merge 4",  # repo flag before the subcommand
+    ],
+)
+def test_merging_a_pr_asks_the_user(command: str) -> None:
+    # Merging writes to main on the remote, so it needs the user's approval like a push.
+    assert _decide(command) == "ask"
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["gh pr view 3", "gh pr checks 3 --watch", "gh pr create --title x --body y", "gh auth status"],
+)
+def test_read_only_gh_is_allowed(command: str) -> None:
     assert _decide(command) == "allow"

@@ -1,0 +1,342 @@
+"use client";
+
+import { ArrowUp, Clock, ListChecks, Pencil, Sparkles, Trash2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { Popover } from "radix-ui";
+import { Fragment, useEffect, useRef, useState } from "react";
+
+import { LogoMark } from "@/components/shell/logo";
+import { Button } from "@/components/ui/button";
+import { Highlight } from "@/components/ui/highlight";
+import { useToast } from "@/components/ui/toast";
+import { cn } from "@/lib/cn";
+import { actions } from "@/lib/data/actions";
+import { planReply } from "@/lib/data/mock-reply";
+import type { ChatChip, ChatMessage } from "@/lib/data/types";
+import { formatDay, formatTime } from "@/lib/format";
+import { duration, spring } from "@/lib/motion";
+
+const SUGGESTIONS = ["Remind me to call the dentist", "Where was I?", "Sam prefers tea after 4 pm"];
+const CHANNEL_LABEL = { telegram: "via Telegram", web: "", desktop: "via the desktop app" } as const;
+
+export function ChatThread({ initial, timeZone, now }: { initial: ChatMessage[]; timeZone: string; now: number }) {
+  const [messages, setMessages] = useState(initial);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [freshIds, setFreshIds] = useState<Set<string>>(new Set());
+  const endRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const toast = useToast();
+
+  useEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    endRef.current?.scrollIntoView({ block: "end", behavior: reduce ? "auto" : "smooth" });
+  }, [messages]);
+
+  const send = async (text: string) => {
+    const body = text.trim();
+    if (!body || busy) return;
+    setDraft("");
+    setBusy(true);
+    const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: "user", text: body, at: new Date().toISOString(), channel: "web" };
+    // Optimistic: the message is on screen before the server hears about it.
+    setMessages((m) => [...m, userMsg]);
+    const res = await actions.sendMessage(body);
+    if (!res.ok) {
+      setMessages((m) => m.filter((x) => x.id !== userMsg.id));
+      setDraft(body);
+      setBusy(false);
+      toast({ title: "Message not sent", description: "Check your connection and try again.", tone: "danger" });
+      return;
+    }
+
+    const plan = planReply(body);
+    const replyId = `b-${Date.now()}`;
+    await new Promise((r) => setTimeout(r, 500));
+    setMessages((m) => [...m, { id: replyId, role: "buddy", text: "", at: new Date().toISOString(), channel: "web" }]);
+
+    // Stream word by word (the real API streams tokens the same way).
+    const words = plan.text.split(" ");
+    for (let i = 1; i <= words.length; i++) {
+      await new Promise((r) => setTimeout(r, 28));
+      const partial = words.slice(0, i).join(" ");
+      setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: partial } : x)));
+    }
+    setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, chips: plan.chips } : x)));
+    setFreshIds((s) => new Set(s).add(replyId));
+    setBusy(false);
+    inputRef.current?.focus();
+  };
+
+  const updateChip = (messageId: string, chipId: string, next: ChatChip | null) =>
+    setMessages((m) =>
+      m.map((x) =>
+        x.id === messageId
+          ? { ...x, chips: (x.chips ?? []).flatMap((c) => (c.id === chipId ? (next ? [next] : []) : [c])) }
+          : x,
+      ),
+    );
+
+  const waiting = busy && messages.at(-1)?.role === "user";
+
+  return (
+    <div className="flex flex-col">
+      <div role="log" aria-live="polite" aria-label="Conversation" className="flex flex-col gap-5 pb-6">
+        {messages.length === 0 && (
+          <p className="rounded-lg border border-dashed border-border p-6 text-fg-muted">
+            Nothing here yet. Tell BudByte something you want to remember, or something you need to do.
+          </p>
+        )}
+        {messages.map((msg, i) => {
+          const showDay = i === 0 || formatDay(messages[i - 1].at, timeZone, now) !== formatDay(msg.at, timeZone, now);
+          return (
+            <Fragment key={msg.id}>
+              {showDay && (
+                <div className="my-2 flex items-center gap-3 text-[0.8125rem] text-fg-muted" role="separator">
+                  <span className="h-px flex-1 bg-border" />
+                  {formatDay(msg.at, timeZone, now)}
+                  <span className="h-px flex-1 bg-border" />
+                </div>
+              )}
+              <Message
+                msg={msg}
+                timeZone={timeZone}
+                fresh={freshIds.has(msg.id)}
+                onChipChange={(chipId, next) => updateChip(msg.id, chipId, next)}
+              />
+            </Fragment>
+          );
+        })}
+        <AnimatePresence>
+          {waiting && (
+            <motion.div
+              key="typing"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, transition: { duration: duration.fast } }}
+              className="flex items-center gap-3"
+            >
+              <LogoMark className="size-7" />
+              <span className="flex gap-1" aria-label="BudByte is typing">
+                {[0, 1, 2].map((d) => (
+                  <span
+                    key={d}
+                    className="size-2 rounded-full bg-fg-muted motion-safe:animate-bounce"
+                    style={{ animationDelay: `${d * 120}ms` }}
+                  />
+                ))}
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <div ref={endRef} />
+      </div>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send(draft);
+        }}
+        className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 -mx-1 flex flex-col gap-2 bg-bg px-1 pb-3 pt-2 md:bottom-0 md:pb-6"
+      >
+        {draft === "" && !busy && (
+          <div className="scroll-fade-x flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]" aria-label="Suggestions">
+            {SUGGESTIONS.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => {
+                  setDraft(s);
+                  inputRef.current?.focus();
+                }}
+                className="min-h-9 shrink-0 cursor-pointer rounded-full border border-border bg-surface px-3 text-[0.875rem] text-fg-muted transition-colors duration-(--duration-fast) hover:border-primary hover:text-fg"
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="flex items-end gap-2 rounded-lg border border-border bg-surface p-2 shadow-sm focus-within:border-primary">
+          <label htmlFor="chat-input" className="sr-only">
+            Message BudByte
+          </label>
+          <textarea
+            id="chat-input"
+            ref={inputRef}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void send(draft);
+              }
+            }}
+            rows={1}
+            placeholder="Tell BudByte anything…"
+            className="max-h-40 min-h-11 flex-1 resize-none bg-transparent px-2 py-2.5 outline-none [field-sizing:content] placeholder:text-fg-muted focus-visible:outline-none"
+          />
+          <Button type="submit" size="icon" aria-label="Send" disabled={!draft.trim() || busy} className="rounded-md">
+            <ArrowUp aria-hidden="true" />
+          </Button>
+        </div>
+        <p className="hidden px-1 text-[0.8125rem] text-fg-muted md:block">Enter to send, Shift + Enter for a new line.</p>
+      </form>
+    </div>
+  );
+}
+
+function Message({
+  msg,
+  timeZone,
+  fresh,
+  onChipChange,
+}: {
+  msg: ChatMessage;
+  timeZone: string;
+  fresh: boolean;
+  onChipChange: (chipId: string, next: ChatChip | null) => void;
+}) {
+  const meta = [formatTime(msg.at, timeZone), CHANNEL_LABEL[msg.channel]].filter(Boolean).join(", ");
+
+  if (msg.role === "user") {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={spring.gentle}
+        className="ml-auto flex max-w-[85%] flex-col items-end gap-1"
+      >
+        <p className="rounded-lg rounded-br-sm bg-primary-soft px-4 py-2.5 text-fg">{msg.text}</p>
+        <span className="text-[0.75rem] text-fg-muted">{meta}</span>
+      </motion.div>
+    );
+  }
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={spring.gentle}
+      className="flex max-w-[92%] gap-3"
+    >
+      <LogoMark className="mt-0.5 size-7 shrink-0" />
+      <div className="flex min-w-0 flex-col gap-2">
+        <span className="sr-only">BudByte:</span>
+        <p className="text-[1.0625rem]">{msg.text}</p>
+        {msg.chips && msg.chips.length > 0 && (
+          <ul className="flex flex-wrap gap-2" aria-label="What BudByte captured">
+            {msg.chips.map((chip, i) => (
+              <li key={chip.id} className="min-w-0 max-w-full">
+                <CapturedChip
+                  chip={chip}
+                  timeZone={timeZone}
+                  fresh={fresh}
+                  delay={i * 0.12}
+                  onChange={(next) => onChipChange(chip.id, next)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        <span className="text-[0.75rem] text-fg-muted">{meta}</span>
+      </div>
+    </motion.div>
+  );
+}
+
+/** What BudByte captured. Editable: a correction here is a training signal (plan §8). */
+function CapturedChip({
+  chip,
+  timeZone,
+  fresh,
+  delay,
+  onChange,
+}: {
+  chip: ChatChip;
+  timeZone: string;
+  fresh: boolean;
+  delay: number;
+  onChange: (next: ChatChip | null) => void;
+}) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [label, setLabel] = useState(chip.label);
+  const isTodo = chip.type === "commitment";
+  const Icon = isTodo ? ListChecks : Sparkles;
+  const prefix = isTodo ? "To-do" : "Remembered";
+
+  const save = () => {
+    const trimmed = label.trim();
+    if (!trimmed) return;
+    onChange({ ...chip, label: trimmed });
+    setOpen(false);
+    toast({ title: "Updated", description: "Corrections like this help BudByte get it right next time." });
+  };
+
+  const remove = () => {
+    onChange(null);
+    setOpen(false);
+    toast({
+      title: isTodo ? "To-do removed" : "Forgotten",
+      action: { label: "Undo", onClick: () => onChange(chip) },
+    });
+  };
+
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger
+        className={cn(
+          "group inline-flex min-h-9 max-w-full cursor-pointer items-center gap-2 rounded-full border border-border bg-surface px-3 text-left text-[0.875rem] shadow-sm transition-colors duration-(--duration-fast) hover:border-primary",
+        )}
+        aria-label={`${prefix}: ${chip.label}. Edit`}
+      >
+        <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+        <span className="truncate">
+          <span className="text-fg-muted">{prefix}: </span>
+          {fresh ? <Highlight delay={delay + 0.1}>{chip.label}</Highlight> : chip.label}
+        </span>
+        {isTodo && chip.dueAt && (
+          <span className="inline-flex shrink-0 items-center gap-1 text-fg-muted">
+            <Clock className="size-3.5" aria-hidden="true" />
+            {formatTime(chip.dueAt, timeZone)}
+          </span>
+        )}
+        <Pencil className="size-3.5 shrink-0 text-fg-muted opacity-60 group-hover:opacity-100" aria-hidden="true" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          sideOffset={8}
+          align="start"
+          className="popover z-50 w-[min(22rem,calc(100vw-2rem))] rounded-lg border border-border bg-surface p-4 shadow-lg"
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              save();
+            }}
+            className="flex flex-col gap-3"
+          >
+            <label htmlFor={`chip-${chip.id}`} className="text-[0.875rem] font-semibold">
+              {isTodo ? "Edit to-do" : "Edit memory"}
+            </label>
+            <input
+              id={`chip-${chip.id}`}
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              className="min-h-11 rounded-sm border border-border bg-surface-2 px-3 outline-none focus:border-primary"
+            />
+            <div className="flex items-center justify-between gap-2">
+              <Button type="button" variant="ghost" size="sm" onClick={remove} className="text-danger">
+                <Trash2 aria-hidden="true" />
+                {isTodo ? "Remove" : "Forget"}
+              </Button>
+              <Button type="submit" size="sm">
+                Save
+              </Button>
+            </div>
+          </form>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
