@@ -27,7 +27,7 @@ Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each l
 | Telegram webhook + worker + Redis lanes | Done (code) | Ticket 03; worker ran live against Upstash 2026-11-28 |
 | Neon Postgres + pgvector | **Done** | `docs/services/neon.md`, verified 2026-11-21; migrations applied 2026-11-29 |
 | Redis | **Done for dev (changed)** | Plan said Northflank Redis addon; dev now uses **Upstash free** (us-east-1), verified PING/SET/GET 2026-11-28. Production shares this database for now (decided 2026-11-29); a new Upstash account before real users. `docs/services/upstash.md` |
-| Backend hosting (api + worker + 2 crons) | **Not done (host changed)** | Northflank requires a payment method (seen 2026-11-29), so hosting moves to **Render free** (ADR 0001 fallback): one web service with the worker in-process (`BUDBYTE_INPROCESS_WORKER`), crons as scheduled GitHub Actions. `docs/services/render.md` |
+| Backend hosting (api + worker + 2 crons) | **Done 2026-11-29 on Render** (crons not scheduled yet, still no-ops) | https://budbyte-api.onrender.com, `/readyz` all ok. Background: Northflank requires a payment method (seen 2026-11-29), so hosting moves to **Render free** (ADR 0001 fallback): one web service with the worker in-process (`BUDBYTE_INPROCESS_WORKER`), crons as scheduled GitHub Actions. `docs/services/render.md` |
 | Vercel web | **Not done** | Account not created (user step). `docs/services/vercel.md` |
 | Sentry | **Code done, account not** | Init + token scrubbing in code and tested; `BUDBYTE_SENTRY_DSN` empty |
 | Langfuse | **Deferred to Phase 2** | Wired together with the LLM gateway (Phase 1 retro carry-over) |

@@ -28,6 +28,8 @@
 4. Until the domain exists, email login stays behind a feature flag.
 
 ## 3. Northflank Sandbox: Redis and pgvector
+> **Outdated (2026-11-29):** Northflank's create-service form asked for a card, so we use Render + Upstash instead. Kept for history.
+
 - [Pricing](https://northflank.com/pricing) says, quoted: "2 services, 2 jobs, and 1 database", "Up to $20/mo of resources", "No card needed", "Always on, no sleeping".
 - PostgreSQL, MySQL, MongoDB and Redis are listed as addon types. The Sandbox plan allows 1 addon.
 - **Decision:** use the single addon slot for **Redis**. Postgres stays on **Neon** (pgvector 0.8.x confirmed by the earlier research).
