@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, Self
 
-from pydantic import SecretStr, ValidationInfo, field_validator, model_validator
+from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Environment = Literal["development", "test", "staging", "production"]
@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
     redis_url: SecretStr = SecretStr("redis://localhost:6379/0")
     run_migrations_on_startup: bool = True
+    # How long one idle BLPOP waits. Jobs are delivered instantly either way; this only sets
+    # how often an idle worker re-asks (one billed command each on Upstash). Capped at 25 s so
+    # a redeploy fits inside the host's ~30 s shutdown grace period.
+    worker_block_seconds: float = Field(default=25.0, gt=0, le=25)
 
     telegram_bot_token: SecretStr | None = None
     telegram_webhook_secret: SecretStr | None = None
