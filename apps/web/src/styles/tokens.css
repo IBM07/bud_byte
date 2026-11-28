@@ -33,6 +33,14 @@
   --shadow-lg: 0 24px 48px -12px rgb(16 40 32 / 0.24), 0 8px 16px rgb(16 40 32 / 0.08);
   --scrim: rgb(14 20 18 / 0.45);
 
+  /* Landing only (design-system/budbyte/pages/landing.md): one pine colour field. */
+  --drench: #1d5e52;
+  --on-drench: #ffffff;
+  --on-drench-muted: #cfe3dc;
+  --drench-line: rgb(255 255 255 / 0.16);
+  --paper: #fffef8;
+  --paper-ink: #23302a;
+
   /* Motion (mirrors src/lib/motion.ts) */
   --duration-fast: 120ms;
   --duration-base: 200ms;
@@ -71,4 +79,11 @@
   --shadow-md: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 8px 24px -8px rgb(0 0 0 / 0.5);
   --shadow-lg: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 24px 48px -12px rgb(0 0 0 / 0.6);
   --scrim: rgb(0 0 0 / 0.65);
+
+  --drench: #143a32;
+  --on-drench: #e9efeb;
+  --on-drench-muted: #a9c4bb;
+  --drench-line: rgb(255 255 255 / 0.12);
+  --paper: #1c2622;
+  --paper-ink: #dfe7e2;
 }
