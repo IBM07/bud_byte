@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     # how often an idle worker re-asks (one billed command each on Upstash). Capped at 25 s so
     # a redeploy fits inside the host's ~30 s shutdown grace period.
     worker_block_seconds: float = Field(default=25.0, gt=0, le=25)
+    # Run the worker loop inside the api process. For hosts without background workers
+    # (Render free). Leave off where a separate `budbyte-worker` runs, or jobs are shared.
+    inprocess_worker: bool = False
 
     telegram_bot_token: SecretStr | None = None
     telegram_webhook_secret: SecretStr | None = None
@@ -66,6 +69,12 @@ class Settings(BaseSettings):
             ]
             if missing:
                 raise ValueError(f"missing required settings for {self.environment}: {missing}")
+        return self
+
+    @model_validator(mode="after")
+    def _inprocess_worker_needs_a_token(self) -> Self:
+        if self.inprocess_worker and self.telegram_bot_token is None:
+            raise ValueError("inprocess_worker needs telegram_bot_token")
         return self
 
     @property

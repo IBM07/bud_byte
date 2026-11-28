@@ -81,6 +81,10 @@ async def process_one(
         return
     try:
         await handler(job)
+    except asyncio.CancelledError:
+        # Shutdown ran out of grace mid-job: hand the job back instead of dropping it.
+        await asyncio.shield(_return_job(redis, lane, job))
+        raise
     except Exception as exc:
         sentry_sdk.capture_exception(exc)
         attempts = int(job.get("_attempts", 0)) + 1
@@ -126,6 +130,9 @@ async def _dequeue_unless_stopped(
 
 
 async def _return_job(redis: Redis, lane: Lane, job: Job) -> None:
+    # Logged first: if shutdown abandons this requeue, "returning" without a matching
+    # "returned" names the job whose return is unconfirmed.
+    log.info("worker.job_returning", lane=lane.value, type=job.get("type"))
     try:
         await requeue_front(redis, lane, job)
         log.info("worker.job_returned_on_shutdown", type=job.get("type"))
@@ -133,12 +140,17 @@ async def _return_job(redis: Redis, lane: Lane, job: Job) -> None:
         log.exception("worker.job_return_failed", type=job.get("type"))
 
 
-async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
+async def run_worker(
+    settings: Settings, stop: asyncio.Event, *, redis: Redis | None = None
+) -> None:
+    """Drain job lanes until ``stop`` is set. A passed-in ``redis`` stays open for its owner."""
     token = secret(settings.telegram_bot_token)
     if not token:
         raise RuntimeError("BUDBYTE_TELEGRAM_BOT_TOKEN is required for the worker")
     block_seconds = settings.worker_block_seconds
-    redis = redis_from_url(secret(settings.redis_url) or "", block_seconds=block_seconds)
+    own_redis = redis is None
+    if redis is None:
+        redis = redis_from_url(secret(settings.redis_url) or "", block_seconds=block_seconds)
     db_url = secret(settings.database_url)
     engine = make_engine(db_url) if db_url else None
     db_now = partial(engine_now, engine) if engine is not None else None
@@ -153,7 +165,8 @@ async def run_worker(settings: Settings, stop: asyncio.Event) -> None:
             while not stop.is_set():
                 await process_one(redis, handler=handler, block_seconds=block_seconds, stop=stop)
     finally:
-        await close(redis)
+        if own_redis:
+            await close(redis)
         if engine is not None:
             await engine.dispose()
         log.info("worker.stopped")

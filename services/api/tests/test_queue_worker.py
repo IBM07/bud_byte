@@ -223,6 +223,34 @@ async def test_cancelling_the_wait_does_not_leave_a_hidden_consumer(
     await asyncio.wait_for(dequeue_cancelled.wait(), 1)
 
 
+async def test_job_cancelled_mid_handler_goes_back_to_the_front() -> None:
+    import asyncio
+
+    from budbyte_api.worker import process_one
+
+    r = fakeredis.FakeAsyncRedis(decode_responses=True)
+    await enqueue(r, Lane.INTERACTIVE, {"type": "slow"})
+    started = asyncio.Event()
+
+    async def slow(*_a: object, **_k: object) -> None:
+        started.set()
+        await asyncio.Event().wait()  # parks until cancelled
+
+    task = asyncio.ensure_future(
+        process_one(r, handler=slow, block_seconds=1, stop=asyncio.Event())
+    )
+    await started.wait()
+    await enqueue(r, Lane.INTERACTIVE, {"type": "waiting"})  # must stay behind "slow"
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    first = await dequeue(r, block_seconds=1)
+    second = await dequeue(r, block_seconds=1)
+    assert first is not None
+    assert second is not None
+    assert [first["type"], second["type"]] == ["slow", "waiting"]
+
+
 async def test_bad_payload_does_not_crash_the_loop() -> None:
     from budbyte_api.worker import process_one
 
@@ -233,3 +261,40 @@ async def test_bad_payload_does_not_crash_the_loop() -> None:
         return None
 
     await process_one(r, handler=ok, block_seconds=0.1)  # must not raise
+
+
+async def test_job_being_returned_is_logged_before_the_requeue(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # If shutdown abandons the worker mid-requeue, the log must still name the job.
+    import asyncio
+
+    from structlog.testing import capture_logs
+
+    from budbyte_api import worker
+
+    parked = asyncio.Event()
+
+    async def hanging_requeue(*_a: object, **_k: object) -> None:
+        parked.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(worker, "requeue_front", hanging_requeue)
+    r = fakeredis.FakeAsyncRedis(decode_responses=True)
+    with capture_logs() as logs:
+        task = asyncio.ensure_future(
+            worker._return_job(r, Lane.INTERACTIVE, {"type": "slow"})  # pyright: ignore[reportPrivateUsage]
+        )
+        await parked.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    returning = [e for e in logs if e["event"] == "worker.job_returning"]
+    assert returning == [
+        {
+            "event": "worker.job_returning",
+            "log_level": "info",
+            "lane": "interactive",
+            "type": "slow",
+        }
+    ]
