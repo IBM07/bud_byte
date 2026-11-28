@@ -130,6 +130,9 @@ async def _dequeue_unless_stopped(
 
 
 async def _return_job(redis: Redis, lane: Lane, job: Job) -> None:
+    # Logged first: if shutdown abandons this requeue, "returning" without a matching
+    # "returned" names the job whose return is unconfirmed.
+    log.info("worker.job_returning", lane=lane.value, type=job.get("type"))
     try:
         await requeue_front(redis, lane, job)
         log.info("worker.job_returned_on_shutdown", type=job.get("type"))

@@ -157,7 +157,12 @@ async def _stop_worker(task: asyncio.Task[None], stop: asyncio.Event) -> None:
         # bound holds even if the task ignores the cancel.
         done, _ = await asyncio.wait({task}, timeout=WORKER_CANCEL_GRACE_SECONDS)
         if not done:
-            log.warning("api.inprocess_worker_cleanup_abandoned")
+            # A job being handed back may be lost: it is the worker.job_returning entry
+            # with no worker.job_returned_on_shutdown after it.
+            log.warning(
+                "api.inprocess_worker_cleanup_abandoned",
+                hint="look for worker.job_returning with no worker.job_returned_on_shutdown",
+            )
     elif not task.cancelled() and task.exception() is not None:
         log.error("api.inprocess_worker_failed_on_shutdown")
 
