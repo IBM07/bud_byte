@@ -41,3 +41,6 @@ Thumbs.db
 
 # Claude Code local-only settings
 .claude/settings.local.json
+
+# impeccable runtime captures (skill review evidence)
+.impeccable/review/
