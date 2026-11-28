@@ -3,6 +3,7 @@
 Newest first. One entry per increment.
 
 ## 2026-11-29
+- **Web app live on Vercel** (via the Vercel CLI): https://budbyte.vercel.app, project `budbyte`, root `apps/web`, Node 22, `API_BASE_URL` = Render api; `/status` shows "All systems go"; `/api/readyz` through the rewrite all ok.
 - **Backend live on Render**: budbyte-api (IBM_Space, virginia, free) at https://budbyte-api.onrender.com, deploy of `8d4d872`; `/readyz` database, redis, worker all ok; prod bot webhook set; **Telegram pong confirmed** (5/5 replies). Full record: [deploy-log-2026-11-29.md](deploy-log-2026-11-29.md). Still to add on Render: `BUDBYTE_WEB_ORIGIN` (Vercel URL) and `BUDBYTE_SENTRY_DSN`.
 - **PR #8 merged** (`8d4d872`): shared-Redis decision and caveats.
 - **PR #7 merged** (`83df44d`): in-process worker, supervised restart with backoff, `/readyz` worker check, bounded shutdown, job handed back on cancel and logged first, Sentry `include_local_variables=False`.

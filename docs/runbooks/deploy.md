@@ -48,6 +48,10 @@ Then message the production bot. You should get **`pong 🏓 DB time: …`** (th
 - **Langfuse:** https://cloud.langfuse.com, Hobby (no card). Keys are used from Phase 2, when the LLM gateway lands.
 
 ## 6. Vercel (web) 👤
+**Done 2026-11-29** by Claude with the Vercel CLI (`docs/services/vercel.md` has the exact API calls). Manual steps kept below for reference.
+
+**Done 2026-11-29** by Claude with the Vercel CLI (`docs/services/vercel.md` has the exact API calls). Manual steps kept below for reference.
+
 1. Sign up at https://vercel.com (Hobby) with GitHub and import the repo.
 2. Set **Root Directory** to `apps/web`. Vercel detects the pnpm workspace.
 3. Add env var `API_BASE_URL=https://<api-domain>`.

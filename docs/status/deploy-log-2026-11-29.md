@@ -5,13 +5,13 @@ One place for everything done in this stretch, so nothing is forgotten. No secre
 ## Where things stand
 - **Backend live:** https://budbyte-api.onrender.com (Render, workspace IBM_Space, service `budbyte-api`, free, Virginia). `/readyz`: database ok, redis ok, worker ok.
 - **Telegram:** @prod_budbyte_bot's webhook points at Render; pong **confirmed 2026-11-29 03:37 IST**: `/start` + 4 messages to @prod_budbyte_bot, 5 `pong 🏓 DB time: …` replies, each within seconds.
-- **Web app:** not deployed yet (Vercel next).
+- **Web app live:** https://budbyte.vercel.app (Vercel project `budbyte`, root `apps/web`, Node 22). `/status` shows "All systems go". Details: `docs/services/vercel.md`.
 
 ## Still to do (in order)
 1. ~~Owner messages @prod_budbyte_bot~~ done: pong **confirmed 2026-11-29 03:37 IST**: `/start` + 4 messages to @prod_budbyte_bot, 5 `pong 🏓 DB time: …` replies, each within seconds.
-2. **Vercel**: deploy `apps/web` (account ibrahimaejaz@gmail.com), with `API_BASE_URL=https://budbyte-api.onrender.com`.
+2. ~~Vercel~~ done 2026-11-29 via the Vercel CLI (https://budbyte.vercel.app).
 3. **Two env vars on Render** (budbyte-api > Environment), and the same in `.env.prod`:
-   - `BUDBYTE_WEB_ORIGIN`: replace the `http://localhost:3000` placeholder with the Vercel URL.
+   - `BUDBYTE_WEB_ORIGIN`: replace the `http://localhost:3000` placeholder with `https://budbyte.vercel.app` (`.env.prod` already updated; owner sets it on Render).
    - `BUDBYTE_SENTRY_DSN`: add once a Sentry Python project exists (optional).
 4. Prove "green CI auto-deploys": push to `main`; Render (`checksPass`) must deploy only after CI is green.
 5. Before real users: move production Redis to a **new Upstash account** (`docs/services/upstash.md`). Consider a separate production Neon database too.

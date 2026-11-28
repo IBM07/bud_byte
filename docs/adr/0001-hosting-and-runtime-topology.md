@@ -18,7 +18,7 @@ The whole system has to run on free tiers with no credit card, stay always reach
 | `cron-nightly`, `cron-maint` | Not scheduled yet (no-ops); scheduled GitHub Actions in Phases 3 and 7 |
 | Redis (queues, rate limits, locks, cache) | **Upstash free**, us-east-1 (shared with dev for now; new account before real users) |
 | Postgres 17 + pgvector | Neon Free |
-| Web (Next.js) | Vercel Hobby (not deployed yet) |
+| Web (Next.js) | Vercel Hobby, https://budbyte.vercel.app (`/api/*` rewritten to the api) |
 
 Original plan (2026-11-15): `api` + `worker` as 2 always-on Northflank Sandbox services, 2 Northflank cron jobs, and Redis as the Northflank addon.
 

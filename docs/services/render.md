@@ -44,7 +44,7 @@ Set them in the Render dashboard: IBM_Space > budbyte-api > **Environment** > ed
 
 | Variable | Now | Set it to | When |
 |---|---|---|---|
-| `BUDBYTE_WEB_ORIGIN` | `http://localhost:3000` (placeholder) | The Vercel URL, e.g. `https://<project>.vercel.app` (no trailing slash) | Right after the web app is on Vercel. Until then the deployed web app can't call the api from the browser (CORS). Telegram doesn't use it. |
+| `BUDBYTE_WEB_ORIGIN` | `http://localhost:3000` (placeholder) | **`https://budbyte.vercel.app`** (no trailing slash; already in `.env.prod`) | **Now**: Vercel went live 2026-11-29. Low impact meanwhile: browser calls go through Vercel's `/api/*` rewrite, so CORS isn't hit today. Telegram doesn't use it. |
 | `BUDBYTE_SENTRY_DSN` | not set (Sentry off; the api treats blank as off) | The DSN of a Sentry **Python** project (free Developer plan) | When Sentry is set up (`docs/services/observability.md`). Then trigger a test error and check it arrives with no secrets. |
 
 ## Render CLI (Claude uses it for deploys, logs, health)

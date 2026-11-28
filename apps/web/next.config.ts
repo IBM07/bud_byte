@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-// Server-side base URL of the BudByte API (Northflank in prod, localhost in dev).
+// Server-side base URL of the BudByte API (Render in prod, localhost in dev).
 const API_BASE_URL = (process.env.API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
 const nextConfig: NextConfig = {
