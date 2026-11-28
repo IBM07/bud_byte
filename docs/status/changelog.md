@@ -2,6 +2,13 @@
 
 Newest first. One entry per increment.
 
+## 2026-11-28
+- **Impeccable refinement of the whole web UI (ticket 15, absorbs 13).** Skill `impeccable` 4.11.1 installed from upstream after review (`docs/agents/impeccable.md`); `PRODUCT.md` and `DESIGN.md` (+ `.impeccable/design.json`) written.
+  - **Landing page** at `/` replaces the Phase 1 placeholder ("One forgetful day"): 3D paper-scrap hero (plain three.js, desktop only, lazy, HTML poster first), GSAP-pinned five-beat story with a rolling clock and a BudByte-in-Telegram phone (stacked below 1024px or under reduced motion), pine "It asks before it acts" tier ladder, close + footer, Lenis smooth scroll. Details: `docs/frontend/landing.md`.
+  - API health card moved to `/status`.
+  - **App polish:** themed browser surfaces (accent, caret, scrollbars), edge fades on sideways-scrolling pill rows, theme switch reveals as a circle from the pressed control (View Transitions), faster route transition (exit 120ms, enter 200ms with a 6px rise), `.highlight` moved to `@layer components`.
+  - Verified: typecheck, lint, build, 43/43 e2e; 0 overflow and 0 console errors at 360/768/1024/1440 in light and dark; reduced-motion and keyboard paths; GPU perf probe (landing desktop: 0 long tasks, CLS 0). Screenshots in `docs/screenshots/phase-5/impeccable/`.
+
 ## 2026-11-21
 - **Neon set up and verified** (project BudByte, AWS US East 1, Postgres only, pooled URL). Connected with asyncpg; pgvector 0.8.7 and pgcrypto available; server is Postgres 18.7. New `docs/services/` folder: one file per service (neon.md done, the rest stubs).
 
