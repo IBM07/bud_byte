@@ -7,7 +7,7 @@ Things only you can do: accounts, keys, browser logins. Claude never types crede
 | 1 | Neon account, pooled Postgres URL | Database | `.env` `BUDBYTE_DATABASE_URL` | **done** 2026-11-21; migrations applied 2026-11-29 |
 | 2 | Groq API key | LLM chat, Phase 2 | `.env` `BUDBYTE_GROQ_API_KEY` | **done**, verified 2026-11-29 (models API 200) |
 | 3 | Gemini key (Google AI Studio, free) | LLM fallback, Phase 2 | `.env` `BUDBYTE_GEMINI_API_KEY` | **done**, verified 2026-11-28 |
-| 4 | Redis | Job queue, worker | `.env` `BUDBYTE_REDIS_URL` | **done** 2026-11-28: Upstash free, us-east-1 (`docs/services/upstash.md`) |
+| 4 | Redis | Job queue, worker | `.env` `BUDBYTE_REDIS_URL` | **done** 2026-11-28: Upstash free, us-east-1 (`docs/services/upstash.md`). Production shares it for now; new account before real users |
 | 5 | Telegram bot username + your admin id | Telegram control, allowlist | `.env` | **done** 2026-11-28 |
 | 6 | Authorize the Context7 MCP | Library docs for Claude | `/mcp` | done 2026-11-18 (re-authorize if it asks again) |
 | 7 | **Render account** (sign up with GitHub) | Live api (+ in-process worker); Telegram "pong"; closes Phase 1 | Render UI (Blueprint from `infra/render.yaml`) | **waiting** (Northflank dropped 2026-11-29: requires a card) |

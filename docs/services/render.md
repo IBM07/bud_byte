@@ -16,6 +16,7 @@ Click-by-click: [../runbooks/deploy.md](../runbooks/deploy.md) section 3. Auto-d
 
 ## If something goes wrong
 - Bad deploy: Deploys list, previous deploy, **Rollback**.
+- Redis is the shared `budbyte-dev` Upstash database for now; switching to a new account before real users is in `docs/services/upstash.md`.
 - A secret leaked or rotated (Neon, Upstash, bot token): update it in the Render service's Environment tab, then redeploy.
 
 ## To record here when done
