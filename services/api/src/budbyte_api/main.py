@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
+import sentry_sdk
 import structlog
 from fastapi import FastAPI
 from redis.asyncio import Redis
@@ -19,8 +22,12 @@ from budbyte_api.observability import init_sentry
 from budbyte_api.redis_conn import close, ping, redis_from_url
 from budbyte_api.routes import health, telegram
 from budbyte_api.settings import Settings, secret
+from budbyte_api.worker import run_worker
 
 log = structlog.get_logger()
+
+# Time a running job gets to finish on shutdown before the worker task is cancelled.
+WORKER_SHUTDOWN_GRACE_SECONDS = 20.0
 
 
 def create_app(
@@ -59,10 +66,26 @@ def create_app(
             "database": check_db if eng is not None else None,
             "redis": check_redis,
         }
-        log.info("api.started", environment=settings.environment, version=__version__)
+        worker_stop = asyncio.Event()
+        worker_task: asyncio.Task[None] | None = None
+        if settings.inprocess_worker:
+            # The worker builds its own Redis client (its socket timeout must outlast the
+            # idle wait) unless a test injected one.
+            worker_task = asyncio.create_task(run_worker(settings, worker_stop, redis=redis))
+            worker_task.add_done_callback(_report_worker_exit)
+        app.state.worker_task = worker_task
+
+        log.info(
+            "api.started",
+            environment=settings.environment,
+            version=__version__,
+            inprocess_worker=settings.inprocess_worker,
+        )
         try:
             yield
         finally:
+            if worker_task is not None:
+                await _stop_worker(worker_task, worker_stop)
             if own_redis:
                 await close(r)
             if eng is not None and engine is None:
@@ -78,6 +101,28 @@ def create_app(
     app.include_router(health.router)
     app.include_router(telegram.router)
     return app
+
+
+def _report_worker_exit(task: asyncio.Task[None]) -> None:
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        sentry_sdk.capture_exception(exc)
+        log.error("api.inprocess_worker_crashed", error=type(exc).__name__)
+
+
+async def _stop_worker(task: asyncio.Task[None], stop: asyncio.Event) -> None:
+    stop.set()  # ends an idle wait at once; a running job gets the grace period
+    try:
+        await asyncio.wait_for(asyncio.shield(task), WORKER_SHUTDOWN_GRACE_SECONDS)
+    except TimeoutError:
+        log.warning("api.inprocess_worker_cancelled")
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+    except Exception:  # already reported to Sentry by _report_worker_exit
+        log.debug("api.inprocess_worker_exit_reported")
 
 
 def app_factory() -> FastAPI:

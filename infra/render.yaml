@@ -1,8 +1,8 @@
-# FALLBACK host only (primary is Northflank, see docs/runbooks/deploy.md).
+# Backend host since 2026-11-29 (Northflank needs a card; see docs/services/render.md).
 # Render free: one web service, sleeps after 15 min idle (desktop daemon WebSocket keeps it awake),
 # no free workers/cron, free Postgres deleted after 30 days -> keep using Neon.
-# In fallback mode the worker loop must run in-process (planned flag, Phase 2) and crons
-# move to scheduled GitHub Actions calling authenticated endpoints.
+# The worker loop runs in-process (BUDBYTE_INPROCESS_WORKER=true) and crons move to
+# scheduled GitHub Actions calling authenticated endpoints.
 services:
   - type: web
     name: budbyte-api
@@ -15,6 +15,10 @@ services:
     envVars:
       - key: BUDBYTE_ENVIRONMENT
         value: production
+      - key: BUDBYTE_INPROCESS_WORKER
+        value: "true"
+      - key: BUDBYTE_WORKER_BLOCK_SECONDS
+        value: "25"
       - key: BUDBYTE_DATABASE_URL
         sync: false
       - key: BUDBYTE_REDIS_URL
