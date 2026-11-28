@@ -20,6 +20,8 @@ Everything here is free and needs no card (Northflank turned out to need one and
 3. Nothing else is needed. The api runs migrations on boot, which enables `vector` and `pgcrypto`.
 
 ## 3. Render (api with the in-process worker) 👤 then Claude
+**Done 2026-11-29** (details and the two env vars still to add: `docs/services/render.md`). Notes from doing it: use the top bar **+ New > Blueprint**; approve the Render CLI login for the workspace that holds the service (IBM_Space).
+
 Northflank was dropped on 2026-11-29 (its create-service form requires a card). The api runs on **Render free** from the blueprint `infra/render.yaml`: one Docker web service in Virginia (near Neon and Upstash), with the worker loop in-process (`BUDBYTE_INPROCESS_WORKER=true`, PR #7). Details and limits: `docs/services/render.md`.
 1. Sign up at https://render.com with **GitHub** (Hobby, free). If it asks for a card, stop: same no-card rule.
 2. **New > Blueprint**, pick the repo `IBM07/bud_byte`, branch `main`. Render reads `infra/render.yaml`.
@@ -33,6 +35,8 @@ Northflank was dropped on 2026-11-29 (its create-service form requires a card). 
 Redis is **Upstash** (`docs/services/upstash.md`). **For now production shares the dev database `budbyte-dev`** (decided 2026-11-29), so don't run a local worker while production is live. Before real users: new Upstash account and database, then switch `BUDBYTE_REDIS_URL` on Render (steps in `docs/services/upstash.md`).
 
 ## 4. Point Telegram at the api
+**Done 2026-11-29** for @prod_budbyte_bot.
+
 Run this locally with the production values loaded (Claude can run it; the token is read from `.env.prod`, never printed):
 ```
 uv run --env-file .env.prod budbyte-set-webhook https://<api-domain>

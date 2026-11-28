@@ -1,6 +1,6 @@
 # Vercel (web app)
 
-**Status: not started.** After Render (it needs the api URL).
+**Status: not started.** Render is live, so this is unblocked: the api URL is https://budbyte-api.onrender.com. Account email to use: ibrahimaejaz@gmail.com (owner's choice). After deploying, set `BUDBYTE_WEB_ORIGIN` on Render to the Vercel URL (see `render.md`).
 
 Hosts `apps/web` (landing page and the app) on the Hobby plan. Steps: [../runbooks/deploy.md](../runbooks/deploy.md) section 6.
 

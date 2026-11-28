@@ -7,7 +7,7 @@
 - Backend: HOSTED Python service (FastAPI + LangGraph multi-agent, tool calling, RAG). Local-run mode for users comes after launch.
 - Name: BudByte. Repo: `IBM07/bud_byte` (public). Plan: `C:\Users\Ibrahim Aejaz\.claude\plans\you-are-s-senior-greedy-zebra.md`. Work ONE phase at a time; stop and report after each.
 - LLMs: only via `budbyte_api.llm.gateway` (ADR 0002). Chain: Groq, Gemini, Mistral, OpenRouter :free, NVIDIA NIM, Cloudflare Workers AI. Cerebras (trial only) and GitHub Models (retired) are NOT free. Never hard-code one provider.
-- Hosting: Northflank Sandbox (api, worker, 2 crons, Redis) + Neon Postgres/pgvector + Vercel web (ADR 0001). No Cloudflare Worker.
+- Hosting: **Render free** (api with in-process worker, `infra/render.yaml`, workspace IBM_Space, https://budbyte-api.onrender.com) + Upstash Redis (shared with dev for now) + Neon Postgres/pgvector + Vercel web (ADR 0001; Northflank dropped 2026-11-29, it needs a card). Crons become GitHub Actions. No Cloudflare Worker. Production values live in `.env.prod` (gitignored).
 - Cost: everything FREE, no credit card. Sleeping hosts / paused DBs are acceptable. Flag anything that silently needs a card.
 - Privacy: disclosed upfront (data may be stored); not a design constraint.
 - Open source (MIT) intended. Solo dev.
@@ -57,5 +57,6 @@ brainstorming -> writing-plans -> executing-plans / subagent-driven-development 
 - Secrets live in env vars / `.env` (gitignored), never in code or logs.
 
 ## Installed tooling (2026-11-14)
+CLIs (2026-11-29, owner-approved): Render CLI 2.39.0 (`~/bin/render.exe`, logged in to IBM_Space) and Upstash CLI 1.8.0 (`npm -g @upstash/cli`, not logged in). See `docs/services/render.md`.
 Plugins (project scope): superpowers, frontend-design, pyright-lsp, context7. Project skills in `.claude/skills/`: impeccable (design; upstream pbakaus/impeccable 4.11.1, installed 2026-11-28, launcher blocked by auto-mode so it runs in fallback; use it when the user says "use impeccable", see `docs/agents/impeccable.md`), Matt Pocock (grill-with-docs, grilling, domain-modeling, codebase-design, improve-codebase-architecture, diagnosing-bugs, matt-code-review, setup-matt-pocock-skills, retro, writing-for-agents), ui-ux-pro-max, playwright-cli, webapp-testing. MCP (`.mcp.json`): playwright, shadcn (browse/add shadcn components; add Aceternity + Magic UI registries to `components.json` when the web app is scaffolded). Built-in: /code-review, /security-review, skill-creator, claude-api.
 Playwright test runner lives in `apps/web` (mock API in `e2e/`). CodeRabbit reviews PRs (GitHub App, installed by the user). Deferred: deploy skills, to-spec/to-tickets (only if GitHub Issues).

@@ -4,12 +4,12 @@ Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each l
 
 ## Verdict
 **Code: done and merged** (PR #1 `b7dbeba` 2026-11-15, review fixes PR #2 `01b4bd8` 2026-11-21; CI green on `main`).
-**Live deploy: not done.** Three of the four exit criteria need the app hosted (now **Render** + Vercel; Northflank was dropped 2026-11-29 because it requires a card), and those accounts don't exist yet. Phase 1 is therefore **code-complete, deploy-pending**. Phase 2 can start in parallel: nothing in it depends on hosting until its own exit check.
+**Update 2026-11-29: api live on Render** (see [deploy-log-2026-11-29.md](deploy-log-2026-11-29.md)); Vercel not done. Original note: **Live deploy: not done.** Three of the four exit criteria need the app hosted (now **Render** + Vercel; Northflank was dropped 2026-11-29 because it requires a card), and those accounts don't exist yet. Phase 1 is therefore **code-complete, deploy-pending**. Phase 2 can start in parallel: nothing in it depends on hosting until its own exit check.
 
 ## Exit criteria
 | Criterion | Status | Evidence / what's missing |
 |---|---|---|
-| Telegram message -> worker replies "pong + DB time" | **Not verified live** | Code path exists and is unit-tested (`test_queue_worker.py`: pong with DB time, pong when DB is down). Needs a public api URL for the Telegram webhook (Render). |
+| Telegram message -> worker replies "pong + DB time" | **Ready, awaiting owner's test** (api live, `/readyz` worker ok, prod webhook set 2026-11-29) | Code path exists and is unit-tested (`test_queue_worker.py`: pong with DB time, pong when DB is down). Needs a public api URL for the Telegram webhook (Render). |
 | Vercel page shows api health | **Not done** | `/status` page exists and works locally against the api. Needs Vercel + a deployed api. |
 | Green CI auto-deploys | **Half done** | CI is green on `main` (lint, types, unit + integration tests, Docker build, codegen drift, Playwright smoke, secret scan). Auto-deploy needs Render/Vercel connected to the repo, set to deploy only after CI passes. |
 | Playwright smoke passes | **Done** | Passes in CI on every PR and on `main`. |
@@ -56,8 +56,8 @@ Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each l
 | Sentry DSN, Langfuse keys, Brevo, Render, Vercel | Not set yet |
 
 ## What closes Phase 1 for good
-1. Claude: build the in-process worker flag (Phase 2 ticket 02, pulled forward). User: sign up to Render with GitHub; Claude deploys via the Render CLI once the user has logged it in.
-2. Set the Telegram webhook to the deployed api; send the dev bot a message; get "pong + DB time".
+1. ~~In-process worker flag (PR #7); Render sign-up and blueprint~~ **done 2026-11-29.**
+2. ~~Set the Telegram webhook~~ done 2026-11-29 (prod bot). Owner sends @prod_budbyte_bot a message; expect "pong + DB time".
 3. User: create Vercel, import `apps/web`; confirm `/status` shows the deployed api healthy.
 4. Prove "green CI auto-deploys": Render (`autoDeployTrigger: checksPass`) and Vercel wait for CI; push a commit to `main` and record that each deploy started only after CI went green.
 5. Optional: Sentry DSN (send a test error).

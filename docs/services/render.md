@@ -1,8 +1,8 @@
 # Render (backend hosting)
 
-**Status: not started.** Chosen 2026-11-29 after Northflank turned out to need a card.
+**Status: LIVE since 2026-11-29.** Chosen the same day after Northflank turned out to need a card. Two env vars are still to add (below).
 
-Hosts the FastAPI api as **one free web service** from `infra/render.yaml` (Docker, `infra/Dockerfile`). The worker loop runs inside the api process (`BUDBYTE_INPROCESS_WORKER=true`, added in PR #7; don't deploy before it is merged). The two cron jobs are still no-ops, so there are **no scheduled workflows yet**; they become scheduled GitHub Actions when they get real work (Phases 3 and 7). Redis: Upstash. Database: Neon.
+Hosts the FastAPI api as **one free web service** from `infra/render.yaml` (Docker, `infra/Dockerfile`). The worker loop runs inside the api process (`BUDBYTE_INPROCESS_WORKER=true`, PR #7). The two cron jobs are still no-ops, so there are **no scheduled workflows yet**; they become scheduled GitHub Actions when they get real work (Phases 3 and 7). Redis: Upstash. Database: Neon.
 
 ## Free plan limits to remember
 - Sleeps after 15 min without traffic; the next request wakes it (~30-60 s). Telegram retries webhooks, and the api dedupes updates.
@@ -19,7 +19,36 @@ Click-by-click: [../runbooks/deploy.md](../runbooks/deploy.md) section 3. Auto-d
 - Redis is the shared `budbyte-dev` Upstash database for now; switching to a new account before real users is in `docs/services/upstash.md`.
 - A secret leaked or rotated (Neon, Upstash, bot token): update it in the Render service's Environment tab, then redeploy.
 
-## To record here when done
-- Service name and the `*.onrender.com` URL (not a secret), region.
-- Env var names set (never values).
-- `/readyz` result, Telegram "pong" result.
+## What we set up (2026-11-29, no secrets)
+| Item | Value |
+|---|---|
+| Account | `ibmaz07@gmail.com` (signed up with GitHub) |
+| Workspace | **IBM_Space** (`tea-d4dmm38dl3ps73e7uut0`). Not "IBM's workspace" (`tea-daodou142hec739f33hg`), which holds the owner's unrelated FinTrack service. Never touch other services in either workspace (IBM_Space also has a suspended `finance-tracker-api`). |
+| Blueprint | `budbyte` (`exs-dc5lujui0phs73e8kotg`), repo `IBM07/bud_byte`, branch `main`, path `infra/render.yaml` |
+| Service | `budbyte-api` (`srv-dc5m9hs9v7es73b4f8dg`), web service, Docker, **free**, region **virginia** |
+| URL | https://budbyte-api.onrender.com |
+| Auto-deploy | `checksPass` (deploys only after GitHub CI is green) |
+| First deploy | `dep-dc5m9ic9v7es73b4f9o0`, commit `8d4d872`, live in ~45 s |
+| Env vars from the blueprint | `BUDBYTE_ENVIRONMENT=production`, `BUDBYTE_INPROCESS_WORKER=true`, `BUDBYTE_WORKER_BLOCK_SECONDS=25` |
+| Env vars pasted by the owner from `.env.prod` (names only) | `BUDBYTE_DATABASE_URL`, `BUDBYTE_REDIS_URL`, `BUDBYTE_TELEGRAM_BOT_TOKEN` (prod bot), `BUDBYTE_TELEGRAM_WEBHOOK_SECRET`, `BUDBYTE_TELEGRAM_PATH_SECRET`, `BUDBYTE_TELEGRAM_BOT_USERNAME`, `BUDBYTE_ADMIN_TELEGRAM_ID`, `BUDBYTE_GROQ_API_KEY`, `BUDBYTE_GEMINI_API_KEY`, `BUDBYTE_WEB_ORIGIN` (placeholder) |
+| Not set yet | `BUDBYTE_SENTRY_DSN` |
+
+## Verification (2026-11-29)
+- Startup logs: `migrations.done`, `api.started environment=production inprocess_worker=true`, `worker.started block_seconds=25.0`, no errors. (`GET /` 404 is normal: the api has no home page.)
+- `/healthz` 200 `{"status":"ok"}`; `/readyz` 200 with **database ok, redis ok, worker ok**.
+- Telegram webhook for **@prod_budbyte_bot** set with `uv run --env-file .env.prod budbyte-set-webhook https://budbyte-api.onrender.com`; `getWebhookInfo`: no errors, 0 pending, `allowed_updates` message + callback_query.
+- **Still to confirm:** the owner messages @prod_budbyte_bot and gets `pong 🏓 DB time: …`.
+
+## Two env vars still to add on Render (open)
+Set them in the Render dashboard: IBM_Space > budbyte-api > **Environment** > edit > Save (Render redeploys by itself). Also update `.env.prod` so the two stay in sync.
+
+| Variable | Now | Set it to | When |
+|---|---|---|---|
+| `BUDBYTE_WEB_ORIGIN` | `http://localhost:3000` (placeholder) | The Vercel URL, e.g. `https://<project>.vercel.app` (no trailing slash) | Right after the web app is on Vercel. Until then the deployed web app can't call the api from the browser (CORS). Telegram doesn't use it. |
+| `BUDBYTE_SENTRY_DSN` | not set (Sentry off; the api treats blank as off) | The DSN of a Sentry **Python** project (free Developer plan) | When Sentry is set up (`docs/services/observability.md`). Then trigger a test error and check it arrives with no secrets. |
+
+## Render CLI (Claude uses it for deploys, logs, health)
+- Installed 2026-11-29: v2.39.0 from the official `render-oss/cli` GitHub release, at `~/bin/render.exe` (on PATH).
+- Login is a browser approval by the owner (`render login` prints a device code; Claude never handles credentials). **The approval page authorizes one workspace:** the first login got "IBM's workspace", so the CLI couldn't see budbyte-api. Fix: `render logout`, `render login`, approve with **IBM_Space** chosen, then `render workspace set tea-d4dmm38dl3ps73e7uut0`.
+- The CLI can't create services or blueprints (only `blueprints validate`). The blueprint was created in the dashboard via the top bar **+ New > Blueprint** (a project's "add service" page has no Blueprint card).
+- Useful: `render services -o json`, `render deploys list <srv-id> -o json`, `render logs --resources <srv-id> --limit 50 -o text`, `render blueprints validate infra/render.yaml`.
