@@ -5,7 +5,7 @@
 ## Phase map
 | # | Phase | Status |
 |---|---|---|
-| 1 | Foundations | **Code done and merged** (PR #1, #2). **Live deploy pending** (Northflank + Vercel accounts). Full audit: [phase-1-audit.md](phase-1-audit.md) |
+| 1 | Foundations | **Code done and merged** (PR #1, #2). **Live deploy pending** (Render + Vercel accounts). Full audit: [phase-1-audit.md](phase-1-audit.md) |
 | 2 | Auth, LLM gateway, chat | **Next.** All inputs ready (Neon, Upstash Redis, Groq, Gemini, Telegram) |
 | 3 | Memory | Not started (after 2) |
 | 4 | Commitments and nudges | Not started (after 3) |

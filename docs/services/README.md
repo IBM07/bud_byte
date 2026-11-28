@@ -6,7 +6,8 @@ One file per external service or setup step. Each says what we set up, the non-s
 |---|---|---|---|
 | Neon (Postgres + pgvector) | [neon.md](neon.md) | Database | **done, verified 2026-11-21** |
 | Upstash (Redis) | [upstash.md](upstash.md) | Job queue, dedupe, rate limits | **done, verified 2026-11-28** (dev; prod choice at deploy) |
-| Northflank (api, worker, crons) | [northflank.md](northflank.md) | Backend hosting | not started (closes Phase 1) |
+| Render | [render.md](render.md) | Backend hosting (api + in-process worker) | not started (closes Phase 1) |
+| Northflank | [northflank.md](northflank.md) | (was backend hosting) | **dropped**: requires a card |
 | Vercel (web) | [vercel.md](vercel.md) | Web app hosting | not started |
 | Groq | [groq.md](groq.md) | Main LLM, speech-to-text | **key verified 2026-11-29** |
 | Gemini | [gemini.md](gemini.md) | First LLM fallback | **key verified 2026-11-28** |

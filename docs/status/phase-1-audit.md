@@ -4,7 +4,7 @@ Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each l
 
 ## Verdict
 **Code: done and merged** (PR #1 `b7dbeba` 2026-11-15, review fixes PR #2 `01b4bd8` 2026-11-21; CI green on `main`).
-**Live deploy: not done.** Three of the four exit criteria need the app hosted (Northflank + Vercel), and those accounts don't exist yet. Phase 1 is therefore **code-complete, deploy-pending**. Phase 2 can start in parallel: nothing in it depends on hosting until its own exit check.
+**Live deploy: not done.** Three of the four exit criteria need the app hosted (now **Render** + Vercel; Northflank was dropped 2026-11-29 because it requires a card), and those accounts don't exist yet. Phase 1 is therefore **code-complete, deploy-pending**. Phase 2 can start in parallel: nothing in it depends on hosting until its own exit check.
 
 ## Exit criteria
 | Criterion | Status | Evidence / what's missing |
@@ -27,7 +27,7 @@ Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each l
 | Telegram webhook + worker + Redis lanes | Done (code) | Ticket 03; worker ran live against Upstash 2026-11-28 |
 | Neon Postgres + pgvector | **Done** | `docs/services/neon.md`, verified 2026-11-21; migrations applied 2026-11-29 |
 | Redis | **Done for dev (changed)** | Plan said Northflank Redis addon; dev now uses **Upstash free** (us-east-1), verified PING/SET/GET 2026-11-28. Prod choice (Upstash or Northflank) decided at deploy. `docs/services/upstash.md` |
-| Northflank api + worker + 2 crons | **Not done** | Account not created (user step). `docs/services/northflank.md` |
+| Backend hosting (api + worker + 2 crons) | **Not done (host changed)** | Northflank requires a payment method (seen 2026-11-29), so hosting moves to **Render free** (ADR 0001 fallback): one web service with the worker in-process (`BUDBYTE_INPROCESS_WORKER`), crons as scheduled GitHub Actions. `docs/services/render.md` |
 | Vercel web | **Not done** | Account not created (user step). `docs/services/vercel.md` |
 | Sentry | **Code done, account not** | Init + token scrubbing in code and tested; `BUDBYTE_SENTRY_DSN` empty |
 | Langfuse | **Deferred to Phase 2** | Wired together with the LLM gateway (Phase 1 retro carry-over) |
@@ -41,9 +41,9 @@ Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each l
 |---|---|---|
 | Telegram echo | Code done, live run pending | Same as the "pong" exit criterion: needs a public URL |
 | Tauri + Python sidecar hello | Desk check done | Feasible; the real hello-world build moved to the start of Phase 6 |
-| fastembed RAM | Measured **locally**, not on Northflank | `docs/spikes/phase-1-spikes.md` §1; re-measure on Northflank at deploy |
+| fastembed RAM | Measured **locally**, not on the host | `docs/spikes/phase-1-spikes.md` §1; re-measure on Render (512 MB free instance) before Phase 3 |
 | Free magic-link email path | Done (research) | Brevo free chosen; needs a free domain (user, pending) |
-| Northflank Redis addon | Done (research) | Superseded for dev by Upstash (see Redis row) |
+| Northflank Redis addon | Done (research) | Superseded by Upstash; Northflank dropped (card required) |
 
 ## Keys and accounts checked 2026-11-28/29 (no values recorded)
 | Item | Result |
@@ -53,10 +53,10 @@ Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each l
 | Groq key | Models API HTTP 200 |
 | Gemini key | Models API HTTP 200 |
 | Telegram dev bot token, webhook + path secrets, bot username, admin id | Set in `.env` |
-| Sentry DSN, Langfuse keys, Brevo, Northflank, Vercel | Not set yet |
+| Sentry DSN, Langfuse keys, Brevo, Render, Vercel | Not set yet |
 
 ## What closes Phase 1 for good
-1. User: create Northflank (Sandbox, US East) and connect the repo. Claude configures services from `docs/runbooks/deploy.md` §3.
+1. Claude: build the in-process worker flag (Phase 2 ticket 02, pulled forward). User: sign up to Render with GitHub; Claude deploys via the Render CLI once the user has logged it in.
 2. Set the Telegram webhook to the deployed api; send the dev bot a message; get "pong + DB time".
 3. User: create Vercel, import `apps/web`; confirm `/status` shows the deployed api healthy.
 4. Optional: Sentry DSN (send a test error).
