@@ -2,6 +2,14 @@
 
 Newest first. Architecture decisions with long-term weight also get an ADR in `docs/adr/`.
 
+- **2026-11-28** Landing page = impeccable "Persuade" mode (spectacle allowed); app screens = "Operate" mode (precision polish only, no 3D or decorative motion). User-approved.
+- **2026-11-28** Landing structure "A: One forgetful day"; primary action "Try the preview" (`/sign-in`); proof = labelled scripted demos only (no testimonials or stats). User-chosen.
+- **2026-11-28** Added `gsap`, `lenis`, `three` (+ `@types/three`), landing only and lazy-loaded (user delegated the choice). Tried `@react-three/fiber` + `drei` and `@gsap/react` (unused), removed: R3F pulled all of three plus a reconciler (905 KB raw, 388 ms long task); plain three.js with named imports is 526 KB and no long tasks on a real GPU.
+- **2026-11-28** The 3D hero runs only at >= 1024px with motion allowed; phones/tablets show HTML scraps in a band above the headline (the 3D field collided with copy and nav at 768).
+- **2026-11-28** Landing story never shows a T3 action (sending, deleting, paying are blocked in v1); its PC action is a T2 "Review carefully" form fill.
+- **2026-11-28** One lime highlighter mark per viewport, also on the landing (finish review moved the trust mark from "asks" to the "Review carefully" tier).
+- **2026-11-28** Surface briefs + direction contracts live in `design-system/budbyte/pages/<page>.md` (not `.impeccable/surfaces/`); MASTER.md stays the source of truth and DESIGN.md mirrors it.
+
 - **2026-11-18** Destructive settings (remove device, delete account) use an alert dialog with Cancel focused; account deletion also needs the typed phrase "delete my account". BYOK keys go in a password field and are never shown again after saving.
 - **2026-11-18** Approving a desktop action has no Undo (it may already be running); denying does. Low-risk (T1) requests offer "Always allow"; T2 never does, matching plan §6.
 - **2026-11-18** To-dos board drag uses a grip handle (not the whole card) so the page still scrolls on touch and the checkbox stays easy to hit. The Move menu is the keyboard alternative and offers the same moves. Drop targets: Today = today (keep the time), Upcoming = tomorrow, Done = complete.

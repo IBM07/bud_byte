@@ -17,4 +17,4 @@ Each file covers one thing. Claude updates them after every increment, so they a
 
 Detailed tickets live in `.scratch/<phase>/issues/` (one file each). The feature index is `.scratch/BACKLOG.md`. The full plan is in `docs/` plus the approved plan file (see `CLAUDE.md`).
 
-Last updated: 2026-11-19 (after Phase 5 increment 9, Sign-in and onboarding)
+Last updated: 2026-11-28 (impeccable refinement: landing page + app polish, ticket 15)
