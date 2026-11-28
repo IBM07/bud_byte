@@ -4,8 +4,9 @@ Started as a Python port of mattpocock/skills git-guardrails (original needs jq,
 
 - BLOCKED (exit 2, stderr shown to Claude): destructive or history-rewriting commands,
   including force pushes and remote branch deletion. The user can still run them.
-- ASK (permission prompt shown to the user): a normal `git push`. Runs only if the user
-  approves that specific push in the prompt (user decision 2026-11-15).
+- ASK (permission prompt shown to the user): any normal `git push` (whatever global options
+  come first, e.g. `git -c credential.helper=... push`) and `gh pr merge`. Runs only if the
+  user approves that specific action in the prompt (user decisions 2026-11-15, 2026-11-28).
 
 The command is parsed into shell words (quotes, separators, line continuations), not
 pattern-matched, so quoting cannot hide a flag or a separator. If it cannot be parsed and
@@ -104,6 +105,11 @@ def _classify_words(words: list[str]) -> str:
                 return _classify_git(words[j], words[j + 1 :])
             return ALLOW
         name = re.split(r"[\\/]", word)[-1].lower().removesuffix(".exe")
+        if name == "gh":
+            # `gh pr merge` writes to the remote's main branch: ask like a push (2026-11-28).
+            rest = [w for w in words[i + 1 :] if not w.startswith("-")]
+            merging = any(rest[k : k + 2] == ["pr", "merge"] for k in range(len(rest)))
+            return ASK if merging else ALLOW
         if name in _SHELLS:
             # `bash -c "git push -f"`: the script is one word; classify it as a command.
             return max((classify(w) for w in words[i + 1 :]), key=_RANK.__getitem__, default=ALLOW)
@@ -164,7 +170,7 @@ def main() -> int:
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "ask",
                     "permissionDecisionReason": (
-                        "git guardrail: pushing to the remote needs your approval."
+                        "git guardrail: pushing or merging on the remote needs your approval."
                     ),
                 }
             },
