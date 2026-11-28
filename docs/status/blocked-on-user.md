@@ -4,21 +4,23 @@ Things only you can do: accounts, keys, browser logins. Claude never types crede
 
 | # | Task | Unblocks | Where to put the value | Status |
 |---|---|---|---|---|
-| 1 | Mark GitGuardian incident as false positive | Green PR #1 | GitGuardian dashboard | waiting |
-| 2 | Neon account, pooled Postgres URL | Live database, Phase 2 | `.env` `BUDBYTE_DATABASE_URL` + Northflank env | **done 2026-11-21** (verified, see docs/services/neon.md) |
-| 3 | Northflank account, connect repo, Redis addon | Live api + worker, Telegram "pong" | Northflank UI | waiting (deferred) |
-| 4 | Groq API key | LLM chat, Phase 2 | `.env` `BUDBYTE_GROQ_API_KEY` | waiting (deferred) |
-| 5 | Google AI Studio (Gemini) key | LLM fallback, Phase 2 | `.env` `BUDBYTE_GEMINI_API_KEY` | waiting (deferred) |
-| 6 | Mistral / OpenRouter / NVIDIA NIM / Cloudflare keys | Extra fallbacks (optional) | `.env` | optional |
-| 7 | Vercel account, import `apps/web` | Live web app | Vercel UI | waiting (deferred) |
-| 8 | Sentry + Langfuse accounts | Error tracking, LLM traces | `.env` | waiting (deferred) |
-| 9 | Free email domain + Brevo | Email magic-link login | `.env` | ~1 week out (user, 2026-11-15) |
-| 10 | Authorize the Context7 MCP (`/mcp`) | Up-to-date library docs for Claude | Claude Code `/mcp` | done 2026-11-18 |
+| 1 | Neon account, pooled Postgres URL | Database | `.env` `BUDBYTE_DATABASE_URL` | **done** 2026-11-21; migrations applied 2026-11-29 |
+| 2 | Groq API key | LLM chat, Phase 2 | `.env` `BUDBYTE_GROQ_API_KEY` | **done**, verified 2026-11-29 (models API 200) |
+| 3 | Gemini key (Google AI Studio, free) | LLM fallback, Phase 2 | `.env` `BUDBYTE_GEMINI_API_KEY` | **done**, verified 2026-11-28 |
+| 4 | Redis | Job queue, worker | `.env` `BUDBYTE_REDIS_URL` | **done** 2026-11-28: Upstash free, us-east-1 (`docs/services/upstash.md`) |
+| 5 | Telegram bot username + your admin id | Telegram control, allowlist | `.env` | **done** 2026-11-28 |
+| 6 | Authorize the Context7 MCP | Library docs for Claude | `/mcp` | done 2026-11-18 (re-authorize if it asks again) |
+| 7 | **Northflank account** (Sandbox, US East), connect the repo | Live api + worker; Telegram "pong"; closes Phase 1 | Northflank UI | **waiting** |
+| 8 | **Vercel account**, import `apps/web` | Live web app; closes Phase 1 | Vercel UI | **waiting** |
+| 9 | Sentry + Langfuse accounts | Error tracking, LLM traces | `.env` | waiting (optional; Langfuse useful in Phase 2) |
+| 10 | Mistral / OpenRouter / NVIDIA NIM / Cloudflare keys | Extra LLM fallbacks | `.env` | optional |
+| 11 | Free email domain + Brevo | Email magic-link login | `.env` | waiting (Telegram login works without it) |
+| 12 | GitGuardian incident 40831949 | Tidy dashboard only | GitGuardian | optional: mark false positive (PR #1 is merged; nothing blocked) |
 
 Already done: GitHub repo `IBM07/bud_byte`, CodeRabbit installed, both Telegram bots created, dev bot token and webhook secrets in `.env`.
 
 Step-by-step guide: `docs/runbooks/deploy.md`.
 
-## .env check (2026-11-21)
-Set: environment, log level, migrations flag, Telegram token + both secrets, web origin, Groq key, Langfuse host, API_BASE_URL. Generated locally (hidden): session secret, encryption key.
-Still empty, waiting on you: DATABASE_URL, REDIS_URL, SENTRY_DSN, GEMINI key, optional provider keys, Langfuse keys, Telegram bot username, admin Telegram id, Brevo key, email sender, test DB/Redis URLs.
+## .env check (2026-11-29)
+Set and verified: database, Redis, Groq, Gemini, Telegram token + both secrets + bot username + admin id, worker idle wait, web origin, Langfuse host. Generated locally: session secret, encryption key.
+Still empty: Sentry DSN, Langfuse keys, optional provider keys, Brevo key, email sender, test DB/Redis URLs (CI provides its own).

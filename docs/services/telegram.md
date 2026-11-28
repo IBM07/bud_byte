@@ -1,6 +1,6 @@
 # Telegram bots
 
-**Status: both bots created; tokens and both webhook secrets are in `.env`. Webhook not set yet** (needs the deployed api URL).
+**Status: both bots created; dev token, both webhook secrets, `BUDBYTE_TELEGRAM_BOT_USERNAME=budbyte_dev_bot` and `BUDBYTE_ADMIN_TELEGRAM_ID` (the owner's personal id, not the bot's) are in `.env` (2026-11-28). Webhook not set yet** (needs the deployed api URL).
 
 Telegram is a first-class client: chat, nudges, approvals and remote desktop control all work from the phone.
 

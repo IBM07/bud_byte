@@ -1,0 +1,63 @@
+# Phase 1 Foundations: completion audit
+
+Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each line says done or not, and the evidence.
+
+## Verdict
+**Code: done and merged** (PR #1 `b7dbeba` 2026-11-15, review fixes PR #2 `01b4bd8` 2026-11-21; CI green on `main`).
+**Live deploy: not done.** Three of the four exit criteria need the app hosted (Northflank + Vercel), and those accounts don't exist yet. Phase 1 is therefore **code-complete, deploy-pending**. Phase 2 can start in parallel: nothing in it depends on hosting until its own exit check.
+
+## Exit criteria
+| Criterion | Status | Evidence / what's missing |
+|---|---|---|
+| Telegram message -> worker replies "pong + DB time" | **Not verified live** | Code path exists and is unit-tested (`test_queue_worker.py`: pong with DB time, pong when DB is down). Needs a public api URL for the Telegram webhook (Northflank). |
+| Vercel page shows api health | **Not done** | `/status` page exists and works locally against the api. Needs Vercel + a deployed api. |
+| Green CI auto-deploys | **Half done** | CI is green on `main` (lint, types, unit + integration tests, Docker build, codegen drift, Playwright smoke, secret scan). Auto-deploy needs Northflank/Vercel connected to the repo. |
+| Playwright smoke passes | **Done** | Passes in CI on every PR and on `main`. |
+
+## Deliverables
+| Deliverable | Status | Evidence |
+|---|---|---|
+| Monorepo scaffold, uv / pnpm / just | Done | Tickets 01; `just check` green 2026-11-29 |
+| CI (GitHub Actions) | Done | Ticket 08; green on `main` after PR #5 |
+| `.coderabbit.yaml` | Done | Ticket 09; CodeRabbit reviewed PRs #1-#5 |
+| Dockerfile (+ compose) | Done | Ticket 07; image builds in CI (no Docker on the dev PC) |
+| FastAPI `/healthz` `/readyz` | Done | Ticket 02; run locally 2026-11-29: `/healthz` 200, `/readyz` redis ok (database: see known issue "readyz times out from the dev PC") |
+| Alembic baseline + advisory lock | Done | Ticket 04; **ran against real Neon 2026-11-29** (`migrations.done` on api boot) |
+| API client codegen | Done | Ticket 06; drift check in CI |
+| Telegram webhook + worker + Redis lanes | Done (code) | Ticket 03; worker ran live against Upstash 2026-11-28 |
+| Neon Postgres + pgvector | **Done** | `docs/services/neon.md`, verified 2026-11-21; migrations applied 2026-11-29 |
+| Redis | **Done for dev (changed)** | Plan said Northflank Redis addon; dev now uses **Upstash free** (us-east-1), verified PING/SET/GET 2026-11-28. Prod choice (Upstash or Northflank) decided at deploy. `docs/services/upstash.md` |
+| Northflank api + worker + 2 crons | **Not done** | Account not created (user step). `docs/services/northflank.md` |
+| Vercel web | **Not done** | Account not created (user step). `docs/services/vercel.md` |
+| Sentry | **Code done, account not** | Init + token scrubbing in code and tested; `BUDBYTE_SENTRY_DSN` empty |
+| Langfuse | **Deferred to Phase 2** | Wired together with the LLM gateway (Phase 1 retro carry-over) |
+| ADRs (0001 hosting, 0002 LLM gateway, 0003 monorepo + tooling) | Done | `docs/adr/` |
+| Providers fixed in CLAUDE.md | Done | CLAUDE.md "LLMs" line |
+| Deploy runbook | Done | `docs/runbooks/deploy.md` |
+| Phase 1 retro | Done | `docs/retros/01-phase-1-foundations.md` |
+
+## Spikes
+| Spike | Status | Result |
+|---|---|---|
+| Telegram echo | Code done, live run pending | Same as the "pong" exit criterion: needs a public URL |
+| Tauri + Python sidecar hello | Desk check done | Feasible; the real hello-world build moved to the start of Phase 6 |
+| fastembed RAM | Measured **locally**, not on Northflank | `docs/spikes/phase-1-spikes.md` §1; re-measure on Northflank at deploy |
+| Free magic-link email path | Done (research) | Brevo free chosen; needs a free domain (user, pending) |
+| Northflank Redis addon | Done (research) | Superseded for dev by Upstash (see Redis row) |
+
+## Keys and accounts checked 2026-11-28/29 (no values recorded)
+| Item | Result |
+|---|---|
+| Neon | Connects; migrations applied |
+| Upstash Redis | PING / SET / GET ok |
+| Groq key | Models API HTTP 200 |
+| Gemini key | Models API HTTP 200 |
+| Telegram dev bot token, webhook + path secrets, bot username, admin id | Set in `.env` |
+| Sentry DSN, Langfuse keys, Brevo, Northflank, Vercel | Not set yet |
+
+## What closes Phase 1 for good
+1. User: create Northflank (Sandbox, US East) and connect the repo. Claude configures services from `docs/runbooks/deploy.md` §3.
+2. Set the Telegram webhook to the deployed api; send the dev bot a message; get "pong + DB time".
+3. User: create Vercel, import `apps/web`; confirm `/status` shows the deployed api healthy.
+4. Optional: Sentry DSN (send a test error).
+These can happen at any point; the code doesn't change.

@@ -10,4 +10,4 @@ Hosts `apps/web` (landing page and the app) on the Hobby plan. Steps: [../runboo
 - Then set `BUDBYTE_WEB_ORIGIN` on Northflank to this URL and tell BotFather `/setdomain` for the Telegram Login widget.
 
 ## Note
-The Phase 5 UI is on branch `feat/phase-5-ui`. Until it is merged to `main`, Vercel's production build shows the Phase 1 status page.
+The Phase 5 UI is merged to `main` (PR #4, 2026-11-28), so a production build shows the landing page at `/` and the api health card at `/status`.

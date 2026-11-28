@@ -2,8 +2,10 @@
 
 | Issue | Impact | Plan |
 |---|---|---|
-| GitGuardian flags a local compose password in commit 67a175c | PR #1 shows one red check | False positive: the password is throwaway and local-only, and compose now reads it from `LOCAL_PG_PASSWORD`. The user marks it in the dashboard. |
-| The git guardrail hook scans the whole command text | Commands that only *mention* force-push or reset phrases get blocked | Workaround: `git commit -F <file>`. Retro candidate. |
+| `/readyz` reports `database: timeout` when the api runs on the dev PC | Local only. The PC is ~200 ms from Neon US East, a fresh connection takes ~4.6 s, and the 2 s check cancels it every time, so the pool never warms. Migrations and real queries work. On Northflank (same region) a round trip is ~1 ms. | Ignore locally. If it ever shows up when hosted: warm the pool at startup, or don't cancel an in-progress connect. Found 2026-11-29. |
+| GitGuardian incident 40831949 (old local compose password, commit 67a175c) | Dashboard only; PR #1 is merged | False positive; the user may mark it |
+| Upstash free tier: 500k Redis commands/month | A 24/7 worker uses ~105k at the 25 s idle wait; health probes and later crons add more | Watch the Upstash usage tab after deploy |
+| Shutdown requeue can fail if Redis is down at that moment | The job taken after shutdown is lost | Phase 2 ticket 01 (BLMOVE processing list) |
 | No Docker on the dev PC | Integration tests and the Docker build run only in CI | Accepted; CI covers them |
 | Windows: stopping `pnpm start` can leave the `node` child holding port 3100 | Playwright then reuses the stale server and the smoke test fails | Kill the leftover `node` process on 3100 before running e2e locally |
 | Chat replies in preview are canned (keyword rules in `mock-reply.ts`) | Chat feels real but isn't smart | Phase 2 swaps in the LLM gateway stream |

@@ -5,11 +5,12 @@ One file per external service or setup step. Each says what we set up, the non-s
 | Service | File | Used for | Status |
 |---|---|---|---|
 | Neon (Postgres + pgvector) | [neon.md](neon.md) | Database | **done, verified 2026-11-21** |
-| Northflank (api, worker, crons, Redis) | [northflank.md](northflank.md) | Backend hosting and the Redis queue | not started |
+| Upstash (Redis) | [upstash.md](upstash.md) | Job queue, dedupe, rate limits | **done, verified 2026-11-28** (dev; prod choice at deploy) |
+| Northflank (api, worker, crons) | [northflank.md](northflank.md) | Backend hosting | not started (closes Phase 1) |
 | Vercel (web) | [vercel.md](vercel.md) | Web app hosting | not started |
-| Groq | [groq.md](groq.md) | Main LLM, speech-to-text | key present in `.env`, not tested yet |
-| Gemini | [gemini.md](gemini.md) | First LLM fallback | not started |
-| Telegram bots | [telegram.md](telegram.md) | Chat, nudges, approvals, login | bots + secrets in `.env`; webhook waits on Northflank |
+| Groq | [groq.md](groq.md) | Main LLM, speech-to-text | **key verified 2026-11-29** |
+| Gemini | [gemini.md](gemini.md) | First LLM fallback | **key verified 2026-11-28** |
+| Telegram bots | [telegram.md](telegram.md) | Chat, nudges, approvals, login | bots, secrets, username, admin id in `.env`; webhook waits on Northflank |
 | Sentry and Langfuse | [observability.md](observability.md) | Errors and LLM traces | not started (optional) |
 | Email (free domain + Brevo) | [email.md](email.md) | Magic-link sign-in | not started (about a week out) |
 

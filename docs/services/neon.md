@@ -29,7 +29,7 @@ Run by Claude with the same driver the API uses (asyncpg), without printing the 
 - Note: the plan said Postgres 17, but 18 is what Neon's default gave us. Nothing in BudByte depends on a version-17 feature. If a migration ever fails on 18, record it in `docs/status/known-issues.md`.
 
 ## What the API does with it
-On boot the API runs Alembic migrations under an advisory lock (`CREATE EXTENSION vector, pgcrypto`, then tables). The first real boot against this database happens when the API is deployed on Northflank, or locally with `just` once we choose to run it.
+On boot the API runs Alembic migrations under an advisory lock (`CREATE EXTENSION vector, pgcrypto`, then tables). First real boot: **2026-11-29, locally** (`migrations.done`), so the baseline tables and extensions now exist in `neondb`.
 
 ## Re-check later
 `uv run --project services/api python <script>` with a one-off asyncpg `select version()`. Or `GET /readyz` on the deployed API, which includes `database: ok`.
@@ -37,4 +37,5 @@ On boot the API runs Alembic migrations under an advisory lock (`CREATE EXTENSIO
 ## If something goes wrong
 - Password leaked or pasted somewhere: Neon console, Roles, reset the password, then update `.env` and Northflank.
 - Connection times out the first time: the database was asleep. Retry once.
+- `/readyz` says `database: timeout` when the api runs on the dev PC: expected (network distance; see known-issues). It isn't a database problem.
 - `too many connections`: make sure the URL is the pooled one.

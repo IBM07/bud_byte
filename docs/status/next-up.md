@@ -1,12 +1,9 @@
 # Next up
 
-In order. Each item is one ticket in `.scratch/phase-5-ui/issues/`.
+In order.
 
-Done: 01 design system, 02 UI foundation, 03 app shell, 04 mock data, 05 Today, 06 Chat, 07 Memory, 08 To-dos, 09 Approvals, 10 Activity, 11 Settings, 12 Sign-in and onboarding. All seven app screens plus the sign-in flow are built.
+1. **Phase 2: Auth, LLM gateway, chat** (on the user's "start Phase 2"). Brainstorm, spec, tickets in `.scratch/phase-2-auth-gateway-chat/` (carry-overs 01 at-least-once queue and 02 in-process worker flag are already there), then TDD.
+2. **Phase 1 live half**, whenever the user creates Northflank + Vercel: deploy, set the Telegram webhook, verify "pong + DB time" and the deployed `/status`.
+3. **Phase 5 ticket 14** quality pass (if the user wants it before Phase 8).
 
-Done 2026-11-28: 13 Landing page (via 15, the impeccable refinement).
-
-1. Review + commit ticket 15 on `feat/phase-5-ui` (you push).
-2. 14 Quality pass: axe, Lighthouse (needs the tool or DevTools), mobile 4x-throttle scroll tasks, Vitest, board edge auto-scroll.
-
-After Phase 5: back to Phase 2 (auth, LLM gateway, chat) once the keys are in.
+Then Phases 3 (memory) and 4 (commitments and nudges), one at a time.

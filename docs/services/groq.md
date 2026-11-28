@@ -1,6 +1,6 @@
 # Groq (main LLM and speech-to-text)
 
-**Status: key present in `.env` (`BUDBYTE_GROQ_API_KEY`), not tested yet.**
+**Status: key in `.env` (`BUDBYTE_GROQ_API_KEY`), verified 2026-11-29** (models-list call returned HTTP 200; key not printed).
 
 First provider in the route/extract and agent chains, and Whisper for voice notes (plan §5). Free tier, no card. Calls only ever go through `budbyte_api.llm.gateway` (ADR 0002).
 
