@@ -142,3 +142,29 @@ async def test_readyz_reports_a_running_worker(
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
             r = await c.get("/readyz")
     assert r.json()["checks"]["worker"] == "ok"
+
+
+async def test_shutdown_gives_up_on_a_worker_stuck_in_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # After cancel, the worker's cleanup (closing Redis / the db pool) may hang on a dead
+    # peer. Shutdown must move on after a bounded wait instead of waiting forever.
+    from budbyte_api import main
+
+    monkeypatch.setattr(main, "WORKER_SHUTDOWN_GRACE_SECONDS", 0.01)
+    monkeypatch.setattr(main, "WORKER_CANCEL_GRACE_SECONDS", 0.01)
+    release = asyncio.Event()
+
+    async def stubborn() -> None:
+        while True:
+            try:
+                await release.wait()
+                return
+            except asyncio.CancelledError:
+                continue  # cleanup that won't finish (swallows the cancel)
+
+    task = asyncio.create_task(stubborn())
+    await asyncio.wait_for(main._stop_worker(task, asyncio.Event()), 5)  # pyright: ignore[reportPrivateUsage]
+    assert not task.done()
+    release.set()
+    await task

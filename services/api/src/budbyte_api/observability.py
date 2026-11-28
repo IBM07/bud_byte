@@ -40,6 +40,8 @@ def init_sentry(settings: Settings) -> None:
             release=f"budbyte-api@{__version__}",
             traces_sample_rate=0.05,
             send_default_pii=False,
+            # Frame locals can hold the plain database URL; never ship them.
+            include_local_variables=False,
             before_send=scrub_event,
             # Sampled performance transactions bypass before_send but carry request.url too.
             before_send_transaction=scrub_event,

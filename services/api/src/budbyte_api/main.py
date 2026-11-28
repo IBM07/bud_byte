@@ -28,6 +28,8 @@ log = structlog.get_logger()
 
 # Time a running job gets to finish on shutdown before the worker task is cancelled.
 WORKER_SHUTDOWN_GRACE_SECONDS = 20.0
+# Time the cancelled worker gets for its cleanup (closing Redis / the db pool).
+WORKER_CANCEL_GRACE_SECONDS = 5.0
 # Pause before restarting a crashed in-process worker (doubles per crash, capped).
 WORKER_RESTART_BACKOFF_SECONDS = 1.0
 WORKER_RESTART_BACKOFF_MAX_SECONDS = 30.0
@@ -151,8 +153,11 @@ async def _stop_worker(task: asyncio.Task[None], stop: asyncio.Event) -> None:
     if not done:
         log.warning("api.inprocess_worker_cancelled")
         task.cancel()  # a job mid-handler is handed back to its lane by process_one
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+        # Bounded: cleanup can hang on a dead peer. asyncio.wait (not wait_for) so the
+        # bound holds even if the task ignores the cancel.
+        done, _ = await asyncio.wait({task}, timeout=WORKER_CANCEL_GRACE_SECONDS)
+        if not done:
+            log.warning("api.inprocess_worker_cleanup_abandoned")
     elif not task.cancelled() and task.exception() is not None:
         log.error("api.inprocess_worker_failed_on_shutdown")
 

@@ -53,3 +53,13 @@ def test_scrub_event_removes_webhook_path_secret_from_request_url() -> None:
     event: dict[str, Any] = {"request": {"url": "https://api.example.com/tg/webhook/s3cr3t"}}
     out = scrub_event(event, {})
     assert out["request"]["url"] == "https://api.example.com/tg/webhook/[REDACTED]"
+
+
+def test_init_sentry_never_sends_local_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Frame locals can hold the plain database URL (password included) when a worker crashes.
+    import budbyte_api.observability as obs
+
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(obs.sentry_sdk, "init", lambda **kw: seen.update(kw))  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
+    obs.init_sentry(Settings(environment="test", sentry_dsn=SecretStr("https://k@o0.ingest.io/1")))
+    assert seen["include_local_variables"] is False
