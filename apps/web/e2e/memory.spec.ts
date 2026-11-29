@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test.describe("Memory", () => {
   test("search narrows the list and marks matches", async ({ page }) => {

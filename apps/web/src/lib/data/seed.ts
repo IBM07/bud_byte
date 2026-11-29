@@ -12,8 +12,6 @@ import type {
   Memory,
   NudgePrefs,
   Profile,
-  Provider,
-  Quota,
   User,
 } from "./types";
 
@@ -102,14 +100,6 @@ export function seed(now: number) {
     { id: "d2", name: "Laptop", status: "offline", lastSeenAt: at(-2 * DAY), pairedAt: at(-40 * DAY) },
   ];
 
-  const providers: Provider[] = [
-    { id: "groq", name: "Groq", role: "Chat and routing", status: "healthy", byok: false },
-    { id: "gemini", name: "Google Gemini", role: "Fallback, vision", status: "healthy", byok: false },
-    { id: "mistral", name: "Mistral", role: "Fallback", status: "cooling-down", byok: false },
-    { id: "openrouter", name: "OpenRouter (free models)", role: "Last resort", status: "healthy", byok: false },
-  ];
-
-  const quota: Quota = { usedToday: 37, dailyLimit: 120, mode: "full" };
   const nudges: NudgePrefs = { quietHours: { start: "22:30", end: "08:00" }, tone: "gentle", channel: "telegram", maxPerDay: 8 };
 
   const profileV1 = [
@@ -146,5 +136,5 @@ export function seed(now: number) {
     ],
   };
 
-  return { user, memories, commitments, approvals, activity, episode, chat, devices, providers, quota, nudges, profile };
+  return { user, memories, commitments, approvals, activity, episode, chat, devices, nudges, profile };
 }

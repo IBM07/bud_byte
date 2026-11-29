@@ -65,6 +65,7 @@ export function DevicesSection({ initial, now }: { initial: Device[]; now: numbe
   return (
     <SettingsSection
       id="devices"
+      preview
       title="Devices"
       description="Computers BudByte can act on. It still asks before anything risky, and pausing a device stops all actions on it straight away."
     >

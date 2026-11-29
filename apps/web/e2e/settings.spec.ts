@@ -1,28 +1,78 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test.describe("Settings", () => {
-  test("usage shows a meter and where you are on the fallback ladder", async ({ page }) => {
+  test("account shows the linked Telegram from /me", async ({ page }) => {
     await page.goto("/settings");
-    const meter = page.getByRole("meter", { name: "Messages used today" });
+    const account = page.getByRole("region", { name: "Account" });
+    await expect(account.getByText("Sam", { exact: true })).toBeVisible();
+    await expect(account.getByText("@sam_mock")).toBeVisible();
+    await expect(account.getByText("Connected")).toBeVisible();
+    await expect(account.getByRole("button", { name: "Sign out" })).toBeVisible();
+  });
+
+  test("usage shows credits, the tier badge and where you are on the ladder", async ({ page }) => {
+    await page.goto("/settings");
+    const meter = page.getByRole("meter", { name: "Credits used today" });
     await expect(meter).toHaveAttribute("aria-valuenow", "37");
-    await expect(page.getByText("37 of 120 messages used")).toBeVisible();
+    await expect(page.getByText("37 of 120 credits used")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Usage today" }).getByText("Full speed").first()).toBeVisible();
     await expect(page.locator('[aria-current="step"]')).toContainText("Full speed");
   });
 
-  test("adding your own provider key validates, saves and can be removed", async ({ page }) => {
+  test("a degraded tier shows in usage", async ({ page, mock }) => {
+    await mock.set({ tier: "small" });
+    await page.goto("/settings");
+    await expect(page.locator('[aria-current="step"]')).toContainText("Running lean");
+  });
+
+  test("adding your own provider key validates, shows the last four and can be removed", async ({ page }) => {
     await page.goto("/settings");
     await page.getByRole("button", { name: "Add your own Groq key" }).click();
     const dialog = page.getByRole("dialog", { name: "Use your own Groq key" });
     const field = dialog.getByLabel("API key");
+
     await field.fill("short");
     await dialog.getByRole("button", { name: "Save key" }).click();
     await expect(dialog.getByText(/looks too short/)).toBeVisible();
     await expect(field).toHaveAttribute("aria-invalid", "true");
-    await field.fill("gsk_test_0123456789abcdefghijklmnop");
+
+    await field.fill("gsk_invalid_0123456789abcdefghijkl");
+    await dialog.getByRole("button", { name: "Save key" }).click();
+    await expect(dialog.getByText(/provider rejected that key/)).toBeVisible();
+    await expect(dialog).toBeVisible();
+
+    await field.fill("gsk_test_0123456789abcdefghijWXYZ");
     await dialog.getByRole("button", { name: "Save key" }).click();
     await expect(dialog).toHaveCount(0);
+    await expect(page.getByText("…WXYZ")).toBeVisible();
+
+    // Saved server-side: it survives a reload, and usage notes the key.
+    await page.reload();
+    await expect(page.getByText("…WXYZ")).toBeVisible();
+    await expect(page.getByText(/using your own key, so the daily allowance/)).toBeVisible();
+
     await page.getByRole("button", { name: "Remove your Groq key" }).click();
     await expect(page.getByRole("button", { name: "Add your own Groq key" })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Add your own Groq key" })).toBeVisible();
+  });
+
+  test("a provider that can't be reached says so and keeps the dialog open", async ({ page }) => {
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "Add your own Groq key" }).click();
+    const dialog = page.getByRole("dialog", { name: "Use your own Groq key" });
+    await dialog.getByLabel("API key").fill("gsk_unavailable_0123456789abcdefgh");
+    await dialog.getByRole("button", { name: "Save key" }).click();
+    await expect(dialog.getByText(/isn't answering right now/)).toBeVisible();
+  });
+
+  test("a failed key check is not saved", async ({ page }) => {
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "Add your own Groq key" }).click();
+    const dialog = page.getByRole("dialog", { name: "Use your own Groq key" });
+    await dialog.getByLabel("API key").fill("gsk_flaky_0123456789abcdefghijkl");
+    await dialog.getByRole("button", { name: "Save key" }).click();
+    await expect(dialog.getByText(/couldn't check the key right now/)).toBeVisible();
   });
 
   test("nudge changes show a save bar and save", async ({ page }) => {

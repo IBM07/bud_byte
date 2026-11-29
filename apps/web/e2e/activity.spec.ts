@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test.describe("Activity", () => {
   test("entries are grouped by day, newest first", async ({ page }) => {

@@ -1,4 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+import { expect, test } from "./fixtures";
 
 const column = (page: Page, name: "Today" | "Upcoming" | "Done") =>
   page.getByRole("main").getByRole("region", { name, exact: true });
