@@ -210,7 +210,7 @@ Test rule: a test walks `Base.metadata` and asserts that every table except `use
   - Plain `/start` without a code: a short welcome. `/ping`: health "pong" with DB time (keeps the Phase 1 check).
 - **`GET /auth/telegram/status?code=...`** -> `{status: "pending"|"done"|"expired"|"conflict"}`.
   - When done (login mode): creates the session, sets the cookie, deletes the code (single use), and returns `{status:"done", user: Me}`.
-  - The web polls every 1.5 s, at most 10 min. Rate limit: 120 per IP per 10 min.
+  - The web polls every 1.5 s, at most 10 min. Rate limit: 500 per IP per 10 min (1.5 s polling over 10 min needs ~400).
 - **`GET /me`** -> `Me = {id, display_name, timezone, is_admin, identities: [{kind, username}]}`. 401 without a session.
 - **`POST /auth/logout`** -> revokes the session, clears the cookie, returns 204.
 - **Origin check** (middleware): for POST/PUT/PATCH/DELETE on everything except `/tg/webhook/*` and `/healthz`/`/readyz`, `Origin` must equal `settings.web_origin`. A missing Origin is allowed only when there's no cookie (server-to-server). Otherwise 403.

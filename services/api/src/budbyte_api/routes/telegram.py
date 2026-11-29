@@ -7,7 +7,7 @@ from typing import Any
 
 import structlog
 from fastapi import APIRouter, Header, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from redis.exceptions import WatchError
 
 from budbyte_api.queue import Lane, push_commands
@@ -28,11 +28,19 @@ class TgChat(BaseModel):
     type: str
 
 
+class TgUser(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: int
+    username: str | None = None
+    first_name: str | None = None
+
+
 class TgMessage(BaseModel):
     model_config = ConfigDict(extra="ignore")
     message_id: int
     chat: TgChat
     text: str | None = None
+    from_: TgUser | None = Field(default=None, alias="from")
 
 
 class TgUpdate(BaseModel):
@@ -136,6 +144,9 @@ async def telegram_webhook(
         "chat_id": msg.chat.id,
         "message_id": msg.message_id,
         "text": msg.text or "",
+        "from_id": msg.from_.id if msg.from_ else msg.chat.id,
+        "username": msg.from_.username if msg.from_ else None,
+        "first_name": msg.from_.first_name if msg.from_ else None,
     }
     # Any exception propagates as a 500 with nothing claimed, so Telegram's retry is processed.
     if not await _claim_and_enqueue(redis, keys, dedupe_key, job):
