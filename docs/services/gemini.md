@@ -6,7 +6,7 @@ Fallback after Groq for route/extract, plus vision and audio fallback (plan §5)
 
 ## How the gateway calls it (verified 2026-11-29)
 - The OpenAI-compatible endpoint `https://generativelanguage.googleapis.com/v1beta/openai` needs **`Authorization: Bearer <key>`**. The `x-goog-api-key` header is for Google's native API only.
-- `gemini-2.5-*` models are closed to new users. Use the aliases **`gemini-flash-latest`** (agent, vision, judge) and **`gemini-flash-lite-latest`** (route/extract).
+- `gemini-2.5-*` models are closed to new users. Use **`gemini-3.5-flash`** (agent, vision, judge) and **`gemini-flash-lite-latest`** (route/extract). `gemini-flash-latest` timed out or returned 503 in live tests on 2026-11-29, so it is not in the chains.
 - Replies can include `extra_content.google.thought_signature`; the gateway ignores it.
 
 ## Privacy

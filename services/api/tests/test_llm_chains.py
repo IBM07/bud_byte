@@ -43,7 +43,7 @@ def test_verified_model_ids_and_judge_family() -> None:
     assert agent[0].id == "groq/openai/gpt-oss-120b"
     assert "groq/qwen/qwen3.8-27b" in [s.id for s in agent]
     assert cfg.chain("route", "full")[0].id == "groq/openai/gpt-oss-20b"
-    assert "gemini/gemini-flash-latest" in [s.id for s in agent]
+    assert "gemini/gemini-3.5-flash" in [s.id for s in agent]
     judge_family = cfg.providers[cfg.chain("judge", "full")[0].provider].family
     assert judge_family != cfg.providers[agent[0].provider].family
     assert cfg.chain("judge", "small") == cfg.chain("judge", "full")  # no small: reuse full

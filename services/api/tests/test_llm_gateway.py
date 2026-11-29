@@ -439,7 +439,7 @@ async def test_full_groq_outage_falls_back_to_gemini_with_packaged_chains(
     gw = gateway(http, clock, rkeys, fake_redis, chains=cfg)
     result = await gw.complete(req(task="agent"))
     assert result.provider == "gemini"
-    assert result.model == "gemini-flash-latest"
+    assert result.model == "gemini-3.5-flash"
     assert groq.call_count == 2  # gpt-oss-120b and qwen: both Groq models were tried first
     assert gemini.call_count == 1
 
