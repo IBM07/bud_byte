@@ -7,7 +7,7 @@ Hosts `apps/web` (landing page and the app) on the Hobby plan (free, non-commerc
 ## What we set up (no secrets)
 | Item | Value |
 |---|---|
-| Account | ibrahimaejaz@gmail.com (username `ibrahimaejaz-8485`), team "Ibrahim's projects" (`team_PjRe95BI6lOgk7r5QcBC4x5R`), Hobby |
+| Account | The owner's existing Vercel account (login recorded privately), Hobby team `team_PjRe95BI6lOgk7r5QcBC4x5R` |
 | Project | `budbyte` (`prj_bEysAi8H2Cf9w0AljHRNWlTYNb8P`). The team also holds the owner's other projects: never touch them |
 | Git | Linked to GitHub `IBM07/bud_byte`, production branch `main` (every push to `main` deploys; PR branches get previews) |
 | Root directory | `apps/web` (pnpm workspace; `@budbyte/api-client` comes from `packages/`) |

@@ -11,7 +11,7 @@ Things only you can do: accounts, keys, browser logins. Claude never types crede
 | 5 | Telegram bot username + your admin id | Telegram control, allowlist | `.env` | **done** 2026-11-28 |
 | 6 | Authorize the Context7 MCP | Library docs for Claude | `/mcp` | done 2026-11-18 (re-authorize if it asks again) |
 | 7 | **Render account** (sign up with GitHub) | Live api (+ in-process worker); Telegram "pong"; closes Phase 1 | Render UI (Blueprint from `infra/render.yaml`) | **done** 2026-11-29: IBM_Space workspace, budbyte-api live, CLI logged in. Pong confirmed |
-| 8 | **Vercel** (ibrahimaejaz@gmail.com) | Live web app | Vercel project `budbyte` | **done** 2026-11-29 (Claude, via CLI). `BUDBYTE_WEB_ORIGIN` set on Render by you |
+| 8 | **Vercel** | Live web app | Vercel project `budbyte` | **done** 2026-11-29 (Claude, via CLI). `BUDBYTE_WEB_ORIGIN` set on Render by you |
 | 9 | Sentry + Langfuse accounts | Error tracking, LLM traces | `.env`, `.env.prod`, and `BUDBYTE_SENTRY_DSN` on Render | waiting (optional; Langfuse useful in Phase 2) |
 | 10 | Mistral / OpenRouter / NVIDIA NIM / Cloudflare keys | Extra LLM fallbacks | `.env` | optional |
 | 11 | Free email domain + Brevo | Email magic-link login | `.env` | waiting (Telegram login works without it) |

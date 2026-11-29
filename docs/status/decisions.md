@@ -2,7 +2,7 @@
 
 Newest first. Architecture decisions with long-term weight also get an ADR in `docs/adr/`.
 
-- **2026-11-29** Vercel: project `budbyte` in the owner's existing Hobby team (ibrahimaejaz@gmail.com), created by Claude with the Vercel CLI at the owner's request; Node pinned to 22.x to match CI.
+- **2026-11-29** Vercel: project `budbyte` in the owner's existing Hobby team, created by Claude with the Vercel CLI at the owner's request; Node pinned to 22.x to match CI.
 - **2026-11-29** Render setup: service in the **IBM_Space** workspace; `BUDBYTE_WEB_ORIGIN` starts as a localhost placeholder and `BUDBYTE_SENTRY_DSN` stays unset until Vercel and Sentry exist (owner-approved). Production uses the same Neon database as dev for now.
 - **2026-11-29** Claude says so before running anything against the owner's real Upstash, Neon or Telegram (the owner was surprised by dev Redis usage from verification runs).
 - **2026-11-29** Production Redis **shares the dev Upstash database (`budbyte-dev`) for now**; no separate `budbyte-prod`. Before real users, create a new Upstash account with its own database and switch Render to it. Cost meanwhile: no local worker while production is live (it would take real jobs), and dev and production share the 500k commands/month. User-chosen.

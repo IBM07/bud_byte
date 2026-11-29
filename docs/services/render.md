@@ -22,7 +22,7 @@ Click-by-click: [../runbooks/deploy.md](../runbooks/deploy.md) section 3. Auto-d
 ## What we set up (2026-11-29, no secrets)
 | Item | Value |
 |---|---|
-| Account | `ibmaz07@gmail.com` (signed up with GitHub) |
+| Account | The owner's Render account (signed up with GitHub; which login is recorded privately, not in this public repo) |
 | Workspace | **IBM_Space** (`tea-d4dmm38dl3ps73e7uut0`). Not "IBM's workspace" (`tea-daodou142hec739f33hg`), which holds the owner's unrelated FinTrack service. Never touch other services in either workspace (IBM_Space also has a suspended `finance-tracker-api`). |
 | Blueprint | `budbyte` (`exs-dc5lujui0phs73e8kotg`), repo `IBM07/bud_byte`, branch `main`, path `infra/render.yaml` |
 | Service | `budbyte-api` (`srv-dc5m9hs9v7es73b4f8dg`), web service, Docker, **free**, region **virginia** |
@@ -40,7 +40,7 @@ Click-by-click: [../runbooks/deploy.md](../runbooks/deploy.md) section 3. Auto-d
 - Telegram round trip **confirmed 2026-11-29 03:37 IST**: `/start` + 4 messages to @prod_budbyte_bot, 5 `pong 🏓 DB time: …` replies, each within seconds.
 
 ## Env vars added after the first deploy
-Set them in the Render dashboard: IBM_Space > budbyte-api > **Environment** > edit > Save (Render redeploys by itself). Also update `.env.prod` so the two stay in sync.
+Set them in the Render dashboard: IBM_Space > budbyte-api > **Environment** > edit > **Save, rebuild, and deploy** (not "Save only", which stores the value without applying it until the next deploy). Also update `.env.prod` so the two stay in sync.
 
 | Variable | Now | Set it to | When |
 |---|---|---|---|

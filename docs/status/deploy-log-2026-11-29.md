@@ -7,7 +7,7 @@ One place for everything done in this stretch, so nothing is forgotten. No secre
 - **Telegram:** @prod_budbyte_bot's webhook points at Render; pong **confirmed 2026-11-29 03:37 IST**: `/start` + 4 messages to @prod_budbyte_bot, 5 `pong 🏓 DB time: …` replies, each within seconds.
 - **Web app live:** https://budbyte.vercel.app (Vercel project `budbyte`, root `apps/web`, Node 22). `/status` shows "All systems go". Details: `docs/services/vercel.md`.
 
-## Still to do (in order)
+## Still to do
 1. ~~Owner messages @prod_budbyte_bot~~ done: pong **confirmed 2026-11-29 03:37 IST**: `/start` + 4 messages to @prod_budbyte_bot, 5 `pong 🏓 DB time: …` replies, each within seconds.
 2. ~~Vercel~~ done 2026-11-29 via the Vercel CLI (https://budbyte.vercel.app).
 3. **Two env vars on Render** (budbyte-api > Environment), and the same in `.env.prod`:
@@ -15,7 +15,7 @@ One place for everything done in this stretch, so nothing is forgotten. No secre
    - `BUDBYTE_SENTRY_DSN`: add once a Sentry Python project exists (optional).
 4. Prove "green CI auto-deploys": push to `main`; Render (`checksPass`) must deploy only after CI is green.
 5. Before real users: move production Redis to a **new Upstash account** (`docs/services/upstash.md`). Consider a separate production Neon database too.
-6. Then Phase 2 on the owner's "start Phase 2". Ticket 14 timing is still the owner's call.
+6. Phase 2 starts **only on the owner's explicit go-ahead** ("start Phase 2"). Items 4 and 5 don't block it; item 5 must be done before real users. Ticket 14 timing is still the owner's call.
 
 ## Standing rules learned here
 - **While production is live, nothing BudByte runs on the dev PC against Telegram or the queue:** no local worker, no dev bot webhook to a local api. Dev and production share one Redis.
@@ -31,7 +31,7 @@ One place for everything done in this stretch, so nothing is forgotten. No secre
 | Gemini | API key (`AQ.` format, sent as `x-goog-api-key`) | Models API 200 |
 | Upstash | Database `budbyte-dev` (us-east-1, free, TLS), host `smiling-squid-227590.upstash.io` | PING/SET/GET; live worker run |
 | Telegram | Dev bot `budbyte_dev_bot` (`.env`), prod bot `prod_budbyte_bot` (`.env.prod`), admin id | `getMe` on the prod token = prod_budbyte_bot |
-| Render | Account ibmaz07@gmail.com, workspace IBM_Space | CLI logged in; service live |
+| Render | Owner's account, workspace IBM_Space | CLI logged in; service live |
 
 ## Code merged
 | PR | Commit | What |
