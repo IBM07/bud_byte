@@ -1,4 +1,4 @@
-Status: open
+Status: done
 Type: feature
 Acceptance: `just eval` passes offline from cassettes; a replay miss fails loudly; the split is deterministic; gates.yaml is enforced (exit code 1 on a failed gate); a CI workflow runs on llm/graphs/evals path changes
 

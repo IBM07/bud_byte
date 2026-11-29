@@ -1,0 +1,39 @@
+name: Evals
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "services/api/src/budbyte_api/llm/**"
+      - "services/api/src/budbyte_api/graphs/**"
+      - "evals/**"
+  pull_request:
+    paths:
+      - "services/api/src/budbyte_api/llm/**"
+      - "services/api/src/budbyte_api/graphs/**"
+      - "evals/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.13.8"
+
+jobs:
+  evals:
+    name: Evals (offline replay from cassettes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --all-packages --frozen
+      # Drop --allow-missing once ticket 08 registers the route + injection runners.
+      - run: uv run python -m evals.harness --mode replay --tasks route,injection --allow-missing
