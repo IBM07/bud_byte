@@ -58,6 +58,10 @@ dev-api:
 dev-worker:
     uv run budbyte-worker
 
+# Receive the dev bot's updates by long-polling (no webhook); refuses prod
+dev-poll:
+    uv run budbyte-dev-poll
+
 # Web dev server; API_BASE_URL from apps/web/.env.local (see web-build)
 dev-web:
     pnpm --filter @budbyte/web dev

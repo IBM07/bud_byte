@@ -1,4 +1,4 @@
-Status: open
+Status: done
 Type: feature
 Blocked by: 06, 07, 08
 Acceptance: SSE endpoint test (token events, then done; error events for busy, quota and providers_down); history; the Telegram worker path replies via the graph with the typing action and a 4096-char split; per-user lock; dev-poll refuses the prod prefix; `just gen` refreshes the api-client

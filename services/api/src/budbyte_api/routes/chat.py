@@ -1,0 +1,155 @@
+"""Chat API: stream a turn over SSE, read the conversation history."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from typing import Annotated, Any, Literal
+
+import structlog
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from budbyte_api import repo
+from budbyte_api.auth.deps import current_user
+from budbyte_api.chat.service import ChatService, TurnBusy
+from budbyte_api.deps import get_db
+from budbyte_api.graphs import TurnDelta
+from budbyte_api.llm.quota import RedisQuotaGuard
+from budbyte_api.llm.types import AllProvidersFailed, QuotaExhausted, Tier
+from budbyte_api.models import User
+
+router = APIRouter(tags=["chat"])
+log = structlog.get_logger()
+
+CurrentUser = Annotated[User, Depends(current_user)]
+Db = Annotated[AsyncSession, Depends(get_db)]
+
+ErrorCode = Literal["busy", "quota", "providers_down", "internal"]
+ERROR_MESSAGES: dict[ErrorCode, str] = {
+    "busy": "Still thinking about your last message. Try again in a moment.",
+    "quota": "I'm out of free thinking budget for now. Try again later.",
+    "providers_down": "My language models are unreachable right now. Try again soon.",
+    "internal": "Something went wrong on my side.",
+}
+
+
+class ChatIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class TurnOut(BaseModel):
+    id: str
+    role: Literal["user", "buddy"]
+    text: str
+    at: str
+    channel: str
+
+
+class HistoryOut(BaseModel):
+    messages: list[TurnOut]
+    tier: Tier
+
+
+class TokenEvent(BaseModel):
+    """SSE ``event: token`` data."""
+
+    text: str
+
+
+class DoneEvent(BaseModel):
+    """SSE ``event: done`` data."""
+
+    message_id: str
+    tier: Tier
+    chips: list[str]
+
+
+class ErrorEvent(BaseModel):
+    """SSE ``event: error`` data."""
+
+    code: ErrorCode
+    message: str
+
+
+def _sse(event: str, data: BaseModel) -> str:
+    return f"event: {event}\ndata: {data.model_dump_json()}\n\n"
+
+
+def _error(code: ErrorCode) -> str:
+    return _sse("error", ErrorEvent(code=code, message=ERROR_MESSAGES[code]))
+
+
+async def _stream(chat: ChatService, user_id: str, text: str) -> AsyncIterator[str]:
+    yield ": ok\n\n"  # flushes headers through buffering proxies at once
+    try:
+        async for event in chat.turn(user_id, "web", text):
+            if isinstance(event, TurnDelta):
+                yield _sse("token", TokenEvent(text=event.text))
+            else:
+                yield _sse(
+                    "done", DoneEvent(message_id=event.message_id, tier=event.tier, chips=[])
+                )
+    except TurnBusy:
+        yield _error("busy")
+    except QuotaExhausted:
+        yield _error("quota")
+    except AllProvidersFailed:
+        yield _error("providers_down")
+    except Exception as exc:
+        # Never leak exception text to the client.
+        log.error("chat.turn_failed", error=type(exc).__name__)
+        yield _error("internal")
+
+
+@router.post(
+    "/chat/messages",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "description": "Server-sent events: `token`* then `done`, or `error`.",
+            "content": {
+                "text/event-stream": {
+                    "schema": {"type": "string"},
+                    "examples": {
+                        "turn": {
+                            "value": 'event: token\ndata: {"text":"Hi"}\n\n'
+                            'event: done\ndata: {"message_id":"…","tier":"full","chips":[]}\n\n'
+                        }
+                    },
+                }
+            },
+        }
+    },
+)
+async def post_message(body: ChatIn, request: Request, user: CurrentUser) -> StreamingResponse:
+    chat: ChatService = request.app.state.chat
+    return StreamingResponse(
+        _stream(chat, str(user.id), body.text),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/chat/messages", response_model=HistoryOut)
+async def get_messages(
+    request: Request,
+    user: CurrentUser,
+    db: Db,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> HistoryOut:
+    chat: ChatService = request.app.state.chat
+    turns = await chat.history(str(user.id), limit)
+    tier: Tier = "full"
+    guard: Any = getattr(request.app.state.gateway, "quota", None)
+    if isinstance(guard, RedisQuotaGuard):
+        byok = bool(await repo.list_provider_keys(db, user.id))
+        tier = (await guard.today(str(user.id), byok)).tier
+    return HistoryOut(
+        messages=[
+            TurnOut(id=t["id"], role=t["role"], text=t["text"], at=t["at"], channel=t["channel"])
+            for t in turns
+        ],
+        tier=tier,
+    )
