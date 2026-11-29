@@ -8,6 +8,7 @@
 - Name: BudByte. Repo: `IBM07/bud_byte` (public). Plan: `C:\Users\Ibrahim Aejaz\.claude\plans\you-are-s-senior-greedy-zebra.md`. Work ONE phase at a time; stop and report after each.
 - LLMs: only via `budbyte_api.llm.gateway` (ADR 0002). Chain: Groq, Gemini, Mistral, OpenRouter :free, NVIDIA NIM, Cloudflare Workers AI. Cerebras (trial only) and GitHub Models (retired) are NOT free. Never hard-code one provider.
 - Hosting: **Render free** (api with in-process worker, `infra/render.yaml`, workspace IBM_Space, https://budbyte-api.onrender.com) + Upstash Redis (shared with dev for now) + Neon Postgres/pgvector + Vercel web (https://budbyte.vercel.app, project `budbyte`) (ADR 0001; Northflank dropped 2026-11-29, it needs a card). Crons become GitHub Actions. No Cloudflare Worker. Production values live in `.env.prod` (gitignored).
+- Shared Redis: production uses the dev Upstash database. While production is live, never run a local worker or point the dev bot webhook at a local api; read `docs/services/upstash.md` (safeguards) first.
 - Cost: everything FREE, no credit card. Sleeping hosts / paused DBs are acceptable. Flag anything that silently needs a card.
 - Privacy: disclosed upfront (data may be stored); not a design constraint.
 - Open source (MIT) intended. Solo dev.

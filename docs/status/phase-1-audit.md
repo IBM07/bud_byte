@@ -11,7 +11,7 @@ Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each l
 |---|---|---|
 | Telegram message -> worker replies "pong + DB time" | **Done** (**confirmed 2026-11-29 03:37 IST**: `/start` + 4 messages to @prod_budbyte_bot, 5 `pong 🏓 DB time: …` replies, each within seconds) | Code path exists and is unit-tested (`test_queue_worker.py`: pong with DB time, pong when DB is down). Needs a public api URL for the Telegram webhook (Render). |
 | Vercel page shows api health | **Done** 2026-11-29 | https://budbyte.vercel.app/status shows "All systems go"; `/api/readyz` through the Vercel rewrite returns database, redis, worker ok. |
-| Green CI auto-deploys | **Half done** | CI is green on `main` (lint, types, unit + integration tests, Docker build, codegen drift, Playwright smoke, secret scan). Auto-deploy needs Render/Vercel connected to the repo, set to deploy only after CI passes. |
+| Green CI auto-deploys | **Pending: Render proof** | CI is green on `main`. Completion condition: a push to `main` deploys on Render only after CI went green (`autoDeployTrigger: checksPass`). Vercel is **not** required to wait for CI (accepted exception: it builds every push to `main`, and `main` only receives PRs that passed CI; see known issues). |
 | Playwright smoke passes | **Done** | Passes in CI on every PR and on `main`. |
 
 ## Deliverables
