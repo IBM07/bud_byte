@@ -64,3 +64,11 @@ dev-web:
 
 docker-build:
     docker build -f infra/Dockerfile -t budbyte-api .
+
+# Offline evals from recorded cassettes (no keys). Drop --allow-missing once ticket 08 registers runners.
+eval:
+    uv run python -m evals.harness --mode replay --tasks route,injection --allow-missing
+
+# Re-record cassettes with LIVE provider calls (manual; needs provider keys)
+eval-record:
+    uv run python -m evals.harness --mode record --tasks route,injection
