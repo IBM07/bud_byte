@@ -14,6 +14,24 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  {
+    // Specs get `test`/`expect` from e2e/fixtures.ts, whose page.goto waits for hydration.
+    files: ["e2e/**/*.spec.ts"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@playwright/test",
+              message: "Import test and expect from ./fixtures (page.goto there waits until React has hydrated).",
+              allowTypeImports: true,
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

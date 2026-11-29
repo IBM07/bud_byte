@@ -156,7 +156,7 @@ export function ChatThread({ initial, timeZone, now }: { initial: ChatMessage[];
             ))}
           </div>
         )}
-        <div className="flex items-end gap-2 rounded-lg border border-border bg-surface p-2 shadow-sm focus-within:border-primary">
+        <div className="flex items-end gap-2 rounded-lg border border-border bg-surface p-2 shadow-sm has-[textarea:focus-visible]:border-primary has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-primary">
           <label htmlFor="chat-input" className="sr-only">
             Message BudByte
           </label>
@@ -288,7 +288,6 @@ function CapturedChip({
         className={cn(
           "group inline-flex min-h-9 max-w-full cursor-pointer items-center gap-2 rounded-full border border-border bg-surface px-3 text-left text-[0.875rem] shadow-sm transition-colors duration-(--duration-fast) hover:border-primary",
         )}
-        aria-label={`${prefix}: ${chip.label}. Edit`}
       >
         <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
         <span className="truncate">
@@ -302,6 +301,8 @@ function CapturedChip({
           </span>
         )}
         <Pencil className="size-3.5 shrink-0 text-fg-muted opacity-60 group-hover:opacity-100" aria-hidden="true" />
+        {/* The visible text is the name (WCAG 2.5.3 label in name); this says what pressing does. */}
+        <span className="sr-only">, edit</span>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content

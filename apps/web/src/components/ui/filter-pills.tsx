@@ -32,6 +32,8 @@ export function FilterPills<T extends string>({
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const onKeyDown = (e: React.KeyboardEvent, index: number) => {
+    // Alt/Ctrl/Meta + arrow belong to the browser (Alt+Left is Back).
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     const jump = e.key === "Home" ? 0 : e.key === "End" ? options.length - 1 : null;
     if (!step && jump === null) return;

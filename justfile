@@ -26,9 +26,10 @@ typecheck:
     uv run pyright
     pnpm typecheck
 
-# Python unit tests (integration tests auto-skip without BUDBYTE_TEST_* env)
+# Unit tests: Python (integration tests auto-skip without BUDBYTE_TEST_* env) + web (Vitest)
 test:
     uv run pytest -q
+    pnpm --filter @budbyte/web test
 
 # Python integration tests against real Postgres + Redis
 test-integration:

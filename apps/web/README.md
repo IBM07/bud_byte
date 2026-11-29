@@ -3,6 +3,13 @@
 Next.js 16 web app for BudByte (landing page + app). See the root `README.md`.
 
 - `pnpm dev`: local dev server (expects the API at `API_BASE_URL`, default `http://localhost:8000`). Set it in `apps/web/.env.local`: Next.js does not read the repo-root `.env`.
-- `pnpm test:e2e`: Playwright smoke test (starts a mock API)
+- `pnpm test`: Vitest unit tests for pure logic (`src/lib/*.test.ts`).
+- `pnpm test:e2e`: Playwright (builds the app, starts a mock API).
 
-UI rules: `docs/agents/ui.md`. Phase 1 page is a placeholder; the design system lands in Phase 5.
+## Tests
+- **e2e specs import `test` and `expect` from `e2e/fixtures.ts`**, never from `@playwright/test` (ESLint enforces it). Its `page.goto` waits until React has hydrated and committed every control and no View Transition is running (one swallows every click while it plays: hit-tests land on `<html>`), so specs need no retry loops. Mark non-button controls a test drags or presses with a `data-testid` and add it to `CONTROLS` there. Give phone or reduced-motion tests `test.use({ viewport })` / `test.use({ reducedMotion })` instead of a new browser context, so they keep the fixture.
+- `e2e/a11y.spec.ts`: axe, WCAG 2.2 AA, every page in light and dark. Add new pages to its `PAGES` list (and to `keyboard.spec.ts`).
+- `e2e/keyboard.spec.ts`: tabs through each page in normal and reduced motion; every stop must be on screen and look different while focused. Don't put `outline-none` on anything focusable without another focus style.
+- Before a local e2e run, make sure nothing stale holds port 3100 (see `docs/status/known-issues.md`).
+
+UI rules: `docs/agents/ui.md`.

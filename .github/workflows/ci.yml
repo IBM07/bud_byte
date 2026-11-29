@@ -55,7 +55,7 @@ jobs:
         run: uv run pytest -q --cov=budbyte_api --cov-report=term-missing
 
   web:
-    name: Web (lint, types, build, Playwright smoke)
+    name: Web (lint, types, unit, build, Playwright)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -68,6 +68,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
+      - name: Unit tests (Vitest)
+        run: pnpm --filter @budbyte/web test
       - run: pnpm --filter @budbyte/web exec playwright install --with-deps chromium
       - name: Playwright smoke (builds the app, uses a mock API)
         run: pnpm --filter @budbyte/web test:e2e

@@ -6,6 +6,7 @@ import { DropdownMenu } from "radix-ui";
 import { useRef, useState } from "react";
 
 import { TodoRow } from "@/components/todos/todo-row";
+import { useEdgeScroll } from "@/components/todos/use-edge-scroll";
 import { useTodos } from "@/components/todos/use-todos";
 import { Chip } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
@@ -33,8 +34,9 @@ function columnAt(point: { x: number; y: number }): Column | null {
 
 /**
  * Today / Upcoming / Done. Drag a card by its grip to another column to reschedule it
- * (Motion layoutId animates it into place); every card also has a "Move" menu, which
- * is the keyboard and screen-reader path to the same moves.
+ * (Motion layoutId animates it into place); holding it near the top or bottom of the
+ * window scrolls the page, so stacked columns on phones are reachable. Every card also
+ * has a "Move" menu, which is the keyboard and screen-reader path to the same moves.
  */
 export function TodoBoard({ initial, timeZone, now }: { initial: Commitment[]; timeZone: string; now: number }) {
   const { todos, setTodos, toggle } = useTodos(initial);
@@ -151,6 +153,9 @@ function BoardCard({
   const controls = useDragControls();
   const lastOver = useRef<Column | null>(null);
 
+  const edgeScroll = useEdgeScroll();
+
+  // Motion also calls this while edge auto-scroll moves the page under a still pointer.
   const onDrag = (_: unknown, info: PanInfo) => {
     const c = columnAt(info.point);
     // Only re-render the board when the hovered column actually changes.
@@ -158,6 +163,7 @@ function BoardCard({
       lastOver.current = c;
       onDragOver(c);
     }
+    edgeScroll.update(info.point);
   };
 
   return (
@@ -171,6 +177,7 @@ function BoardCard({
       dragMomentum={false}
       onDrag={onDrag}
       onDragEnd={(_, info) => {
+        edgeScroll.stop();
         lastOver.current = null;
         onDrop(todo, columnAt(info.point));
       }}
@@ -185,6 +192,7 @@ function BoardCard({
       <div
         aria-hidden="true"
         title="Drag to move"
+        data-testid="drag-handle"
         onPointerDown={(e) => {
           // Stop the browser starting a text selection (or a native drag of selected
           // text), which would cancel the pointer stream and swallow the drag.

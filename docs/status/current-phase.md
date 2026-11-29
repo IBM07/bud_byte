@@ -9,7 +9,7 @@
 | 2 | Auth, LLM gateway, chat | **Next**, waiting for the go-ahead. Inputs ready: [blocked-on-user.md](blocked-on-user.md) |
 | 3 | Memory | Not started (after 2) |
 | 4 | Commitments and nudges | Not started (after 3) |
-| 5 | Design system and app UI | **Merged** (PR #4, 2026-11-28) on mock data. Open: ticket 14 quality pass |
+| 5 | Design system and app UI | **Merged** (PR #4, 2026-11-28) on mock data. Ticket 14 quality pass done 2026-11-29 except Lighthouse |
 | 6 | Desktop daemon | Not started |
 | 7 | Self-improving loop and hardening | Not started |
 | 8 | Beta and launch | Not started |
@@ -20,4 +20,4 @@ Where things run: [../services/README.md](../services/README.md). What landed wh
 On 2026-11-17 the user had no accounts or keys yet, so Phase 5 (UI on typed mock data in `apps/web/src/lib/data/`) was built before Phases 2-4. The mocks are swapped for real API calls screen by screen as the backend lands.
 
 ## Phase 5 tickets
-`.scratch/phase-5-ui/issues/`: 01-13 and 15 done; **14 quality pass open** (axe, Lighthouse, Vitest, board auto-scroll, hydration helper). Timing (now or Phase 8) is the user's call.
+`.scratch/phase-5-ui/issues/`: all done; 14 (quality pass) is done except Lighthouse, which needs the owner (see the ticket).

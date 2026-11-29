@@ -124,13 +124,16 @@ function PinnedStory() {
                   <li
                     key={b.id}
                     aria-current={i === beat ? "step" : undefined}
-                    className={cn(
-                      "flex items-baseline gap-4 transition-opacity duration-(--duration-base)",
-                      i === beat ? "opacity-100" : "opacity-40",
-                    )}
+                    className="flex items-baseline gap-4"
                   >
                     <span className="w-12 shrink-0 text-[0.9375rem] tabular-nums text-fg-muted">{b.time}</span>
-                    <h3 className="text-[1.4375rem] font-bold">
+                    {/* Past and future beats recede to the muted ink, which still passes 4.5:1 (axe). */}
+                    <h3
+                      className={cn(
+                        "text-[1.4375rem] font-bold transition-colors duration-(--duration-base)",
+                        i === beat ? "text-fg" : "text-fg-muted",
+                      )}
+                    >
                       {i === beat ? <MarkedText key={b.id} text={b.title} mark={b.mark} delay={0.1} active /> : b.title}
                     </h3>
                   </li>

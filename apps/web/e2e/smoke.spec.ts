@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("status page shows API status", async ({ page }) => {
   const errors: string[] = [];
@@ -18,12 +18,13 @@ test("status page shows API status", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("respects reduced motion", async ({ browser }) => {
-  const context = await browser.newContext({ reducedMotion: "reduce" });
-  const page = await context.newPage();
-  await page.goto("/status");
-  await expect(page.getByRole("main").getByTestId("api-status")).toBeVisible();
-  await context.close();
+test.describe("reduced motion", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  test("status still renders", async ({ page }) => {
+    await page.goto("/status");
+    await expect(page.getByRole("main").getByTestId("api-status")).toBeVisible();
+  });
 });
 
 test("landing page: headline, primary action and no console errors", async ({ page }) => {

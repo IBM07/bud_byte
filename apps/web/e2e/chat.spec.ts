@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test.describe("Chat", () => {
   test("shows the existing conversation with captured chips", async ({ page }) => {

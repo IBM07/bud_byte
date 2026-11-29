@@ -52,10 +52,10 @@ export function MemoryView({ memories, profile, now }: { memories: Memory[]; pro
       </Tabs.List>
 
       {/* forceMount keeps each panel's state (search, drafts) when switching tabs. */}
-      <Tabs.Content value="memories" forceMount className="outline-none data-[state=inactive]:hidden">
+      <Tabs.Content value="memories" forceMount className="data-[state=inactive]:hidden">
         <MemoryList initial={memories} now={now} />
       </Tabs.Content>
-      <Tabs.Content value="profile" forceMount className="outline-none data-[state=inactive]:hidden">
+      <Tabs.Content value="profile" forceMount className="data-[state=inactive]:hidden">
         <ProfilePanel initial={profile} now={now} onProposalChange={setHasProposal} />
       </Tabs.Content>
     </Tabs.Root>

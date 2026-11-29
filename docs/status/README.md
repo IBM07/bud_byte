@@ -32,4 +32,4 @@ Dated records (`deploy-log-*.md`, `docs/retros/`) are snapshots: they are not up
 
 Detailed tickets live in `.scratch/<phase>/issues/` (one file each). The feature index is `.scratch/BACKLOG.md`. The full plan is in `docs/` plus the approved plan file (see `CLAUDE.md`).
 
-Last updated: 2026-11-29 (Phase 1 closed; retro fixes)
+Last updated: 2026-11-29 (ticket 14 quality pass)
