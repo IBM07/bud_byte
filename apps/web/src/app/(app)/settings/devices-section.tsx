@@ -128,8 +128,10 @@ export function DevicesSection({ initial, now }: { initial: Device[]; now: numbe
         title="Pair a new device"
         description="Install the BudByte desktop app on the computer, then send this code to BudByte on Telegram. The code works for 5 minutes."
       >
-        <p className="rounded-md bg-surface-2 py-4 text-center font-mono text-[2rem] font-semibold tracking-[0.15em]" aria-label={`Pairing code ${pairCode?.split("").join(" ")}`}>
-          {pairCode}
+        <p className="rounded-md bg-surface-2 py-4 text-center font-mono text-[2rem] font-semibold tracking-[0.15em]">
+          <span aria-hidden="true">{pairCode}</span>
+          {/* Spaced out so a screen reader reads the code one character at a time. */}
+          <span className="sr-only">Pairing code {pairCode?.split("").join(" ")}</span>
         </p>
         <p className="mt-3 text-[0.9375rem] text-fg-muted">
           On Telegram, send <span className="font-mono text-fg">/pair {pairCode}</span>. The desktop app shows the same code so you can

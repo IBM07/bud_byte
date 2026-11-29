@@ -1,13 +1,11 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test.describe("Sign-in", () => {
   test("email is validated, then a link is 'sent'", async ({ page }) => {
     await page.goto("/sign-in");
     const field = page.getByLabel("Email");
-    await expect(async () => {
-      await page.getByRole("button", { name: "Email me a sign-in link" }).click();
-      await expect(page.getByText("Enter an email like name@example.com.")).toBeVisible();
-    }).toPass();
+    await page.getByRole("button", { name: "Email me a sign-in link" }).click();
+    await expect(page.getByText("Enter an email like name@example.com.")).toBeVisible();
     await expect(field).toHaveAttribute("aria-invalid", "true");
     await field.fill("sam@example.com");
     await page.getByRole("button", { name: "Email me a sign-in link" }).click();
@@ -19,10 +17,8 @@ test.describe("Sign-in", () => {
 
   test("Telegram sign-in moves on to set-up", async ({ page }) => {
     await page.goto("/sign-in");
-    await expect(async () => {
-      await page.getByRole("button", { name: "Continue with Telegram" }).click();
-      await expect(page.getByText("Waiting for Telegram")).toBeVisible({ timeout: 1000 });
-    }).toPass();
+    await page.getByRole("button", { name: "Continue with Telegram" }).click();
+    await expect(page.getByText("Waiting for Telegram")).toBeVisible();
     await expect(page).toHaveURL(/\/onboarding$/);
   });
 });

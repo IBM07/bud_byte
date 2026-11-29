@@ -66,7 +66,7 @@ export function ProvidersSection({ initial }: { initial: Provider[] }) {
                 </Button>
               </div>
             ) : (
-              <Button variant="secondary" size="sm" onClick={() => setEditing(p)} aria-label={`Add your own ${p.name} key`}>
+              <Button variant="secondary" size="sm" onClick={() => setEditing(p)} aria-label={`Add your key for ${p.name}`}>
                 <KeyRound aria-hidden="true" />
                 Add your key
               </Button>

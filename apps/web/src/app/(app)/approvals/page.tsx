@@ -30,7 +30,7 @@ async function ApprovalsContent() {
 
 function ApprovalsSkeleton() {
   return (
-    <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading approvals">
+    <div className="flex flex-col gap-4" role="status" aria-busy="true" aria-label="Loading approvals">
       <Skeleton className="h-7 w-48" />
       <Skeleton className="h-72 w-full rounded-lg" />
       <Skeleton className="h-72 w-full rounded-lg" />

@@ -3,7 +3,7 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import { motion } from "motion/react";
 import { useTheme } from "next-themes";
-import { useId, useSyncExternalStore } from "react";
+import { useId, useRef, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 
 import { cn } from "@/lib/cn";
@@ -48,7 +48,10 @@ function switchTheme(setTheme: (t: string) => void, value: string, from: HTMLEle
   });
 }
 
-/** Three-way theme switch (light / system / dark) as an accessible radio group. */
+/**
+ * Three-way theme switch (light / system / dark) as an ARIA radio group: one tab stop,
+ * arrow keys (and Home / End) move and select, like `FilterPills`.
+ */
 export function ThemeToggle({ className }: { className?: string }) {
   const { theme, setTheme } = useTheme();
   // The theme is only known on the client; render a neutral state on the server.
@@ -56,6 +59,23 @@ export function ThemeToggle({ className }: { className?: string }) {
   const current = mounted ? theme : undefined;
   // Unique per instance: the sidebar and Settings can both show a switch.
   const pillId = `theme-toggle-pill-${useId()}`;
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  // The checked option is the tab stop; before the theme is known, the first one is.
+  const tabStop = Math.max(0, OPTIONS.findIndex((o) => o.value === current));
+
+  const onKeyDown = (e: React.KeyboardEvent, index: number) => {
+    // Alt/Ctrl/Meta + arrow belong to the browser (Alt+Left is Back).
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    const jump = e.key === "Home" ? 0 : e.key === "End" ? OPTIONS.length - 1 : null;
+    if (!step && jump === null) return;
+    e.preventDefault();
+    const next = jump ?? (index + step + OPTIONS.length) % OPTIONS.length;
+    const el = refs.current[next];
+    if (!el) return;
+    el.focus();
+    if (OPTIONS[next].value !== current) switchTheme(setTheme, OPTIONS[next].value, el);
+  };
 
   return (
     <div
@@ -63,16 +83,21 @@ export function ThemeToggle({ className }: { className?: string }) {
       aria-label="Theme"
       className={cn("inline-flex rounded-full border border-border bg-surface-2 p-1", className)}
     >
-      {OPTIONS.map(({ value, label, Icon }) => {
+      {OPTIONS.map(({ value, label, Icon }, i) => {
         const active = current === value;
         return (
           <button
             key={value}
+            ref={(el) => {
+              refs.current[i] = el;
+            }}
             type="button"
             role="radio"
             aria-checked={active}
             aria-label={label}
             title={label}
+            tabIndex={i === tabStop ? 0 : -1}
+            onKeyDown={(e) => onKeyDown(e, i)}
             onClick={(e) => value !== current && switchTheme(setTheme, value, e.currentTarget)}
             className="relative grid size-9 cursor-pointer place-items-center rounded-full text-fg-muted transition-colors duration-(--duration-fast) hover:text-fg aria-checked:text-fg"
           >

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test.describe("Settings", () => {
   test("usage shows a meter and where you are on the fallback ladder", async ({ page }) => {
@@ -11,7 +11,7 @@ test.describe("Settings", () => {
 
   test("adding your own provider key validates, saves and can be removed", async ({ page }) => {
     await page.goto("/settings");
-    await page.getByRole("button", { name: "Add your own Groq key" }).click();
+    await page.getByRole("button", { name: "Add your key for Groq" }).click();
     const dialog = page.getByRole("dialog", { name: "Use your own Groq key" });
     const field = dialog.getByLabel("API key");
     await field.fill("short");
@@ -22,7 +22,7 @@ test.describe("Settings", () => {
     await dialog.getByRole("button", { name: "Save key" }).click();
     await expect(dialog).toHaveCount(0);
     await page.getByRole("button", { name: "Remove your Groq key" }).click();
-    await expect(page.getByRole("button", { name: "Add your own Groq key" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add your key for Groq" })).toBeVisible();
   });
 
   test("nudge changes show a save bar and save", async ({ page }) => {

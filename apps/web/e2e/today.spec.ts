@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test.describe("Today", () => {
   test("shows the greeting, where-you-left-off card and today's to-dos", async ({ page }) => {

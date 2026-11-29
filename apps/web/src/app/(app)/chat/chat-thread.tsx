@@ -117,7 +117,7 @@ export function ChatThread({ initial, timeZone, now }: { initial: ChatMessage[];
               className="flex items-center gap-3"
             >
               <LogoMark className="size-7" />
-              <span className="flex gap-1" aria-label="BudByte is typing">
+              <span className="flex gap-1" role="status" aria-label="BudByte is typing">
                 {[0, 1, 2].map((d) => (
                   <span
                     key={d}
@@ -140,7 +140,7 @@ export function ChatThread({ initial, timeZone, now }: { initial: ChatMessage[];
         className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 -mx-1 flex flex-col gap-2 bg-bg px-1 pb-3 pt-2 md:bottom-0 md:pb-6"
       >
         {draft === "" && !busy && (
-          <div className="scroll-fade-x flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]" aria-label="Suggestions">
+          <div className="scroll-fade-x flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]" role="group" aria-label="Suggestions">
             {SUGGESTIONS.map((s) => (
               <button
                 key={s}
@@ -156,7 +156,7 @@ export function ChatThread({ initial, timeZone, now }: { initial: ChatMessage[];
             ))}
           </div>
         )}
-        <div className="flex items-end gap-2 rounded-lg border border-border bg-surface p-2 shadow-sm focus-within:border-primary">
+        <div className="flex items-end gap-2 rounded-lg border border-border bg-surface p-2 shadow-sm has-[textarea:focus-visible]:border-primary has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-primary">
           <label htmlFor="chat-input" className="sr-only">
             Message BudByte
           </label>
@@ -288,7 +288,6 @@ function CapturedChip({
         className={cn(
           "group inline-flex min-h-9 max-w-full cursor-pointer items-center gap-2 rounded-full border border-border bg-surface px-3 text-left text-[0.875rem] shadow-sm transition-colors duration-(--duration-fast) hover:border-primary",
         )}
-        aria-label={`${prefix}: ${chip.label}. Edit`}
       >
         <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
         <span className="truncate">
@@ -302,6 +301,8 @@ function CapturedChip({
           </span>
         )}
         <Pencil className="size-3.5 shrink-0 text-fg-muted opacity-60 group-hover:opacity-100" aria-hidden="true" />
+        {/* The visible text is the name (WCAG 2.5.3 label in name); this says what pressing does. */}
+        <span className="sr-only">, edit</span>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
