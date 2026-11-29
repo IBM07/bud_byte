@@ -1,8 +1,7 @@
 # Pending (started, not finished)
 
-| Item | State | Next step |
+| Item | State | Details |
 |---|---|---|
-| Phase 1 live deploy | **Render + Vercel live** 2026-11-29 | Pong confirmed; `/status` all systems go. Left: auto-deploy proof. Checklist in [phase-1-audit.md](phase-1-audit.md) |
-| Render env vars | 1 still to add | `BUDBYTE_WEB_ORIGIN` done 2026-11-29; `BUDBYTE_SENTRY_DSN` after Sentry. Steps in [../services/render.md](../services/render.md) |
-| Separate production Redis | Shared with dev for now | New Upstash account + database before real users ([../services/upstash.md](../services/upstash.md)) |
-| Phase 5 ticket 14 (quality pass) | Open | User picks timing: now or Phase 8 |
+| Sentry on production | Not set up (optional) | [../services/render.md](../services/render.md), [../services/observability.md](../services/observability.md) |
+| Separate production Redis | Must be done before real users | [../services/upstash.md](../services/upstash.md) |
+| Phase 5 ticket 14 (quality pass) | Open | Owner picks timing: now or Phase 8 |

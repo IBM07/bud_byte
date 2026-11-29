@@ -55,6 +55,14 @@ reviews:
         loading/empty/error states for every async view.
     - path: "**/tests/**"
       instructions: "Tests should assert behaviour, not implementation. No sleeps; no real network."
+    - path: "{docs/**,CLAUDE.md,README.md}"
+      instructions: |
+        One home per fact (docs/status/README.md). Flag service details (URLs, IDs, regions, env var
+        values, statuses with dates) restated outside docs/services/<service>.md, and phase status
+        restated outside the phase audit: other files should link instead. Flag personal email
+        addresses (the repo is public). Dated logs in docs/status/deploy-log-*.md and docs/retros/
+        are snapshots: don't ask to update them. Dates are the owner's real dates; don't flag them
+        as future-dated.
     - path: ".github/workflows/**"
       instructions: "Least-privilege permissions, pinned major versions, no secrets echoed."
   tools:

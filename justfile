@@ -13,6 +13,7 @@ setup:
 check: lint typecheck test web-build gen-check
 
 lint:
+    uv run python -m tools.check_personal_emails
     uv run ruff check .
     uv run ruff format --check .
     pnpm lint

@@ -43,3 +43,26 @@ Not yet verified (need the user's accounts):
 - Email domain (finding 8, user).
 - Langfuse wiring with the LLM gateway.
 - Bake the embedding model into the image (Phase 3).
+
+---
+
+# Retro: Phase 1 live-deploy half (2026-11-28 to 2026-11-29)
+
+## Outcome
+Phase 1 closed 2026-11-29. The api runs on Render (worker in-process), Redis on Upstash, the web app on Vercel. All four exit criteria were verified live: Telegram pong, `/status` "All systems go", Render deploying only after CI, Playwright smoke. PRs #5-#9.
+
+## Findings and the durable fix for each
+| # | Finding | Fix | Status |
+|---|---|---|---|
+| 1 | The owner's email addresses were written into public docs; only a review bot noticed, after the push (they remain in PR #9's commit history) | `tools/check_personal_emails.py` in `just lint` and CI, with tests; CodeRabbit docs rule also flags them | **applied** |
+| 2 | The same facts (host, URLs, statuses) were copied into ~10 docs, so PRs #6, #8 and #9 each took 2-4 review rounds of "doc A still says X" | "One home per fact" table in `docs/status/README.md`; status pages and CLAUDE.md now link; CodeRabbit path rule for `docs/**` | **applied** |
+| 3 | Production checks (`/readyz`, masked webhook info, latest deploy) and PR waiting were rebuilt as ad-hoc scripts many times | Candidate: `just prod-status` and `just pr-wait <n>` | not applied (owner's choice) |
+| 4 | `just check` left `schema.d.ts` modified on Windows (CRLF), needing a manual `git checkout` each run | `.gitattributes`: `*.ts`, `*.tsx`, `*.mjs`, `*.yaml`, `*.yml` forced to LF | **applied** |
+| 5 | Long inline scripts in Git Bash failed ("unexpected EOF") and once half-applied | Write long scripts to a scratch file first (Claude's private tooling memory) | memory note |
+| 6 | Review bots flagged real dates as "future-dated" (their clock runs a day behind) | CodeRabbit docs rule says dates are real | **applied** (Sourcery may still comment) |
+
+## Already handled during the session
+- Say so before touching the owner's real Upstash, Neon or Telegram (`decisions.md`).
+- The Render CLI login authorizes one workspace: approve it for IBM_Space (`docs/services/render.md`).
+- Git Bash rewrites `/v2/...` paths for `vercel api`: use `MSYS_NO_PATHCONV=1` (CLAUDE.md, `docs/services/vercel.md`).
+- Shared-Redis safeguards (CLAUDE.md points to `docs/services/upstash.md`).

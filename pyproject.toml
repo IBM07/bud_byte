@@ -39,7 +39,7 @@ known-first-party = ["budbyte_api"]
 "**/alembic/**" = ["N999"]
 
 [tool.pyright]
-include = ["services/api/src", "services/api/tests"]
+include = ["services/api/src", "services/api/tests", "tools"]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
 reportMissingTypeStubs = false
@@ -49,5 +49,5 @@ venv = ".venv"
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["services/api/tests"]
+testpaths = ["services/api/tests", "tools/tests"]
 markers = ["integration: needs real Postgres + Redis (DATABASE_URL / REDIS_URL)"]
