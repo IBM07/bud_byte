@@ -34,8 +34,44 @@ class Settings(BaseSettings):
     telegram_webhook_secret: SecretStr | None = None
     telegram_path_secret: SecretStr | None = None
 
+    # Prefix on EVERY Redis key (queues, dedupe, rate limits, quota, login codes). Dev and prod
+    # share one Upstash database for now, so local runs must use a different prefix than prod.
+    redis_key_prefix: str = Field(default="dev:", pattern=r"^[a-z0-9_-]+:$")
+
+    telegram_bot_username: str | None = None
+    admin_telegram_id: int | None = None
+
     sentry_dsn: SecretStr | None = None
     web_origin: str = "http://localhost:3000"
+
+    # --- Auth (Phase 2) ---
+    session_secret: SecretStr | None = None
+    session_ttl_days: int = Field(default=30, gt=0, le=365)
+    login_code_ttl_seconds: int = Field(default=600, gt=0, le=3600)
+    # Email magic links stay off until a sending domain exists (docs/services/email.md).
+    email_login_enabled: bool = False
+    brevo_api_key: SecretStr | None = None
+    email_from: str | None = None
+
+    # --- BYOK (Phase 2): Fernet key that encrypts users' own provider keys ---
+    encryption_key: SecretStr | None = None
+
+    # --- LLM providers (Phase 2). Only the gateway (budbyte_api.llm) reads these. ---
+    groq_api_key: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+    mistral_api_key: SecretStr | None = None
+    openrouter_api_key: SecretStr | None = None
+    nvidia_nim_api_key: SecretStr | None = None
+    cloudflare_account_id: str | None = None
+    cloudflare_api_token: SecretStr | None = None
+    llm_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
+    # Per-user daily credits on the shared (non-BYOK) budget. 1 credit ~ one LLM call.
+    user_daily_credits: int = Field(default=150, ge=0)
+
+    # --- Tracing (Langfuse). No keys -> tracing is a no-op. ---
+    langfuse_public_key: SecretStr | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_host: str = "https://cloud.langfuse.com"
 
     @field_validator(
         "database_url",
@@ -44,6 +80,21 @@ class Settings(BaseSettings):
         "telegram_webhook_secret",
         "telegram_path_secret",
         "sentry_dsn",
+        "telegram_bot_username",
+        "admin_telegram_id",
+        "session_secret",
+        "brevo_api_key",
+        "email_from",
+        "encryption_key",
+        "groq_api_key",
+        "gemini_api_key",
+        "mistral_api_key",
+        "openrouter_api_key",
+        "nvidia_nim_api_key",
+        "cloudflare_account_id",
+        "cloudflare_api_token",
+        "langfuse_public_key",
+        "langfuse_secret_key",
         mode="before",
     )
     @classmethod
@@ -64,11 +115,20 @@ class Settings(BaseSettings):
                     "telegram_bot_token",
                     "telegram_webhook_secret",
                     "telegram_path_secret",
+                    "telegram_bot_username",
+                    "session_secret",
+                    "encryption_key",
                 )
                 if getattr(self, name) is None
             ]
             if missing:
                 raise ValueError(f"missing required settings for {self.environment}: {missing}")
+        return self
+
+    @model_validator(mode="after")
+    def _prod_never_uses_the_dev_prefix(self) -> Self:
+        if self.environment == "production" and self.redis_key_prefix == "dev:":
+            raise ValueError("production must set BUDBYTE_REDIS_KEY_PREFIX (e.g. prod:)")
         return self
 
     @model_validator(mode="after")

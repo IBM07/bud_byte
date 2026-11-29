@@ -108,3 +108,46 @@ def test_worker_block_time_is_bounded(bad: float) -> None:
     # Above 25 s a redeploy could outlast the host's ~30 s shutdown grace period.
     with pytest.raises(ValidationError):
         Settings(environment="test", worker_block_seconds=bad, _env_file=None)  # pyright: ignore[reportCallIssue]
+
+
+def _prod_kwargs(**over: object) -> dict[str, object]:
+    base: dict[str, object] = {
+        "environment": "production",
+        "database_url": SecretStr("postgresql://u:p@h/db"),
+        "telegram_bot_token": SecretStr("1:a"),
+        "telegram_webhook_secret": SecretStr("w"),
+        "telegram_path_secret": SecretStr("p"),
+        "telegram_bot_username": "budbyte_bot",
+        "session_secret": SecretStr("s"),
+        "encryption_key": SecretStr("k"),
+        "redis_key_prefix": "prod:",
+    }
+    base.update(over)
+    return base
+
+
+def test_full_production_settings_validate() -> None:
+    assert Settings(**_prod_kwargs()).redis_key_prefix == "prod:"  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("missing", ["session_secret", "encryption_key", "telegram_bot_username"])
+def test_production_requires_phase_2_secrets(missing: str) -> None:
+    with pytest.raises(ValueError, match=missing):
+        Settings(**_prod_kwargs(**{missing: None}))  # type: ignore[arg-type]
+
+
+def test_production_refuses_the_dev_redis_prefix() -> None:
+    with pytest.raises(ValueError, match="REDIS_KEY_PREFIX"):
+        Settings(**_prod_kwargs(redis_key_prefix="dev:"))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("bad", ["", "prod", "Prod:", "a b:"])
+def test_redis_prefix_must_be_lowercase_and_end_with_colon(bad: str) -> None:
+    with pytest.raises(ValueError, match="redis_key_prefix"):
+        Settings(redis_key_prefix=bad)
+
+
+def test_provider_keys_blank_means_unset() -> None:
+    s = Settings(groq_api_key=SecretStr(""), cloudflare_account_id="  ")
+    assert s.groq_api_key is None
+    assert s.cloudflare_account_id is None
