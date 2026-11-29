@@ -13,11 +13,14 @@ _SECTION = re.compile(r"^## @(\w+)\s*$", re.MULTILINE)
 
 @cache
 def _bytes(name: str) -> bytes:
-    return (PROMPTS_DIR / f"{name}.md").read_bytes()
+    # Normalise line endings: a Windows checkout (CRLF) must produce the same prompt, version
+    # and eval-cassette digests as CI (LF).
+    raw = (PROMPTS_DIR / f"{name}.md").read_bytes()
+    return raw.replace(b"\r\n", b"\n")
 
 
 def prompt_version(name: str) -> str:
-    """sha256 of the prompt file bytes, first 12 hex chars."""
+    """sha256 of the prompt file bytes (LF-normalised), first 12 hex chars."""
     return hashlib.sha256(_bytes(name)).hexdigest()[:12]
 
 

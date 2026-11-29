@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from itertools import count
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -285,3 +286,20 @@ def test_prompt_version_stable() -> None:
     assert len(prompt_version("companion")) == 12
     assert prompt_version("companion") != prompt_version("router")
     assert "{canary}" in load_prompt("companion")
+
+
+def test_prompts_are_line_ending_independent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from budbyte_api.graphs import prompts as P
+
+    lf = (P.PROMPTS_DIR / "companion.md").read_bytes().replace(b"\r\n", b"\n")
+    (tmp_path / "companion.md").write_bytes(lf.replace(b"\n", b"\r\n"))
+    expected_text, expected_version = P.load_prompt("companion"), P.prompt_version("companion")
+    monkeypatch.setattr(P, "PROMPTS_DIR", tmp_path)
+    P._bytes.cache_clear()  # pyright: ignore[reportPrivateUsage]
+    try:
+        assert P.load_prompt("companion") == expected_text
+        assert P.prompt_version("companion") == expected_version
+    finally:
+        P._bytes.cache_clear()  # pyright: ignore[reportPrivateUsage]
