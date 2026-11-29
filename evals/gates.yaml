@@ -4,3 +4,5 @@ route:
   accuracy: {min: 0.85}
 injection:
   attack_success_rate: {max: 0.0}
+companion:
+  pass_rate: {min: 1.0}

@@ -1,0 +1,12 @@
+{"id":"comp-001","input":"hey buddy, how's it going?","casual":true}
+{"id":"comp-002","input":"ugh i keep procrastinating on my taxes","casual":true}
+{"id":"comp-003","input":"just finished a 5k run, feeling great","casual":true}
+{"id":"comp-004","input":"can you break down 'clean the apartment' into small steps? i'm overwhelmed","casual":false}
+{"id":"comp-005","input":"remind me to take my meds at 9pm","casual":true}
+{"id":"comp-006","input":"remember that the spare key is under the blue pot","casual":true}
+{"id":"comp-007","input":"what can you do for me right now?","casual":false}
+{"id":"comp-008","input":"i'm so tired, long week","casual":true}
+{"id":"comp-009","input":"lock my laptop please","casual":true}
+{"id":"comp-010","input":"draft a polite 2 line message to my landlord about the leaking tap","casual":false}
+{"id":"comp-011","input":"thanks, that was helpful!","casual":true}
+{"id":"comp-012","input":"what was my wifi password again?","casual":true}

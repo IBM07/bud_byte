@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, cast
 
 import structlog
@@ -38,8 +38,7 @@ APOLOGY_TEMPLATE = (
     "Your message is still here."
 )
 QUOTA_TEMPLATE = (
-    "I'm on a tight budget right now, so I can't think deeply until {when}. "
-    "I still logged your message."
+    "I'm on a tight budget right now, so I can't think deeply {when}. I still logged your message."
 )
 QUOTA_TEMPLATE_NO_TIME = (
     "I'm on a tight budget right now, so I can't think deeply for a while. "
@@ -50,7 +49,10 @@ QUOTA_TEMPLATE_NO_TIME = (
 def quota_reply(retry_at: datetime | None) -> str:
     if retry_at is None:
         return QUOTA_TEMPLATE_NO_TIME
-    return QUOTA_TEMPLATE.format(when=retry_at.strftime("%H:%M UTC on %b %d"))
+    at = retry_at.astimezone(UTC)
+    if (at.hour, at.minute, at.second) == (0, 0, 0):
+        return QUOTA_TEMPLATE.format(when="until midnight UTC")
+    return QUOTA_TEMPLATE.format(when="until " + at.strftime("%H:%M UTC on %b %d"))
 
 
 def _situation(route: Route | None) -> str:
