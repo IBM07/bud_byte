@@ -1,0 +1,80 @@
+# LLM provider chains (ADR 0002, spec D6: model ids live ONLY in this file).
+# A step is "provider/model", split on the FIRST "/". Order = preference; the gateway falls
+# through on 429 / 5xx / timeout / invalid JSON. BYOK steps are prepended per user.
+# `# unverified` = model id not yet confirmed by a live "list models" call (ticket 14 verifies).
+
+providers:
+  groq: {base_url: "https://api.groq.com/openai/v1", key: groq_api_key, family: openai-oss}
+  gemini: {base_url: "https://generativelanguage.googleapis.com/v1beta/openai", key: gemini_api_key, family: gemini}
+  mistral: {base_url: "https://api.mistral.ai/v1", key: mistral_api_key, family: mistral}
+  openrouter: {base_url: "https://openrouter.ai/api/v1", key: openrouter_api_key, family: mixed}
+  nvidia: {base_url: "https://integrate.api.nvidia.com/v1", key: nvidia_nim_api_key, family: mixed}
+  cloudflare: {base_url: "https://api.cloudflare.com/client/v4/accounts/{cloudflare_account_id}/ai/v1", key: cloudflare_api_token, family: mixed}
+
+chains:
+  route:
+    full:
+      - "groq/openai/gpt-oss-20b"
+      - "gemini/gemini-flash-lite-latest"
+      - "mistral/mistral-small-latest"  # unverified
+      - "openrouter/openai/gpt-oss-20b:free"  # unverified
+      - "cloudflare/@cf/openai/gpt-oss-20b"  # unverified
+    small:
+      - "groq/openai/gpt-oss-20b"
+      - "gemini/gemini-flash-lite-latest"
+      - "mistral/ministral-8b-latest"  # unverified
+      - "cloudflare/@cf/meta/llama-3.1-8b-instruct"  # unverified
+  extract:
+    full:
+      - "groq/openai/gpt-oss-20b"
+      - "gemini/gemini-flash-lite-latest"
+      - "mistral/mistral-small-latest"  # unverified
+      - "openrouter/openai/gpt-oss-20b:free"  # unverified
+      - "cloudflare/@cf/openai/gpt-oss-20b"  # unverified
+    small:
+      - "groq/openai/gpt-oss-20b"
+      - "gemini/gemini-flash-lite-latest"
+      - "mistral/ministral-8b-latest"  # unverified
+      - "cloudflare/@cf/meta/llama-3.1-8b-instruct"  # unverified
+  agent:
+    full:
+      - "groq/openai/gpt-oss-120b"
+      - "groq/qwen/qwen3.8-27b"
+      - "nvidia/openai/gpt-oss-120b"  # unverified
+      - "mistral/mistral-medium-latest"  # unverified
+      - "gemini/gemini-flash-latest"
+      - "openrouter/openai/gpt-oss-120b:free"  # unverified
+      - "cloudflare/@cf/openai/gpt-oss-120b"  # unverified
+    small:
+      - "groq/openai/gpt-oss-20b"
+      - "gemini/gemini-flash-lite-latest"
+      - "mistral/mistral-small-latest"  # unverified
+      - "cloudflare/@cf/openai/gpt-oss-20b"  # unverified
+  # Judge: a different model family from the agent's first step (openai-oss). No small tier:
+  # the gateway reuses `full` when a task has no `small` chain.
+  judge:
+    full:
+      - "gemini/gemini-flash-latest"
+      - "mistral/mistral-large-latest"  # unverified
+      - "openrouter/meta-llama/llama-3.3-70b-instruct:free"  # unverified
+
+# Requests/day per (provider, model) on the free tier; the quota guard (ticket 07) computes
+# headroom from these. ALL VALUES ARE CONSERVATIVE GUESSES, to be tuned against the real
+# dashboards (ticket 14). Every step above must have an entry (validated on load).
+daily_limits:
+  "groq/openai/gpt-oss-120b": 1000
+  "groq/openai/gpt-oss-20b": 1000
+  "groq/qwen/qwen3.8-27b": 1000
+  "gemini/gemini-flash-latest": 250
+  "gemini/gemini-flash-lite-latest": 1000
+  "mistral/mistral-small-latest": 500
+  "mistral/ministral-8b-latest": 500
+  "mistral/mistral-medium-latest": 300
+  "mistral/mistral-large-latest": 300
+  "nvidia/openai/gpt-oss-120b": 1000
+  "openrouter/openai/gpt-oss-20b:free": 50
+  "openrouter/openai/gpt-oss-120b:free": 50
+  "openrouter/meta-llama/llama-3.3-70b-instruct:free": 50
+  "cloudflare/@cf/openai/gpt-oss-20b": 500
+  "cloudflare/@cf/openai/gpt-oss-120b": 300
+  "cloudflare/@cf/meta/llama-3.1-8b-instruct": 1000
