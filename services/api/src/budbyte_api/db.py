@@ -9,7 +9,12 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import uuid4
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 # libpq-only query params that asyncpg rejects
 _LIBPQ_ONLY = {"sslmode", "sslrootcert", "channel_binding", "options", "target_session_attrs"}
@@ -74,6 +79,10 @@ def make_engine(database_url: str) -> AsyncEngine:
         pool_pre_ping=True,
         pool_recycle=300,
     )
+
+
+def session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    return async_sessionmaker(engine, expire_on_commit=False)
 
 
 async def db_now(engine: AsyncEngine) -> datetime:
