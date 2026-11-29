@@ -1,6 +1,6 @@
 """Fail when a tracked file contains a personal email address (the repo is public).
 
-Usage: `python -m tools.check_personal_emails` (scans `git ls-files`) or pass file paths.
+Usage: `python -m tools.check_personal_emails` (scans tracked and new files) or pass paths.
 Run by `just lint` locally and by CI, so a slip is caught before it is pushed.
 """
 
@@ -27,14 +27,8 @@ _EXAMPLE_LOCAL_PARTS = {
     "you",
     "yourname",
     "your.name",
-    "name",
     "example",
     "test",
-    "foo",
-    "bar",
-    "jane",
-    "john",
-    "me",
 }
 
 
@@ -47,13 +41,14 @@ def find_personal_emails(text: str) -> list[str]:
 
 
 def _tracked_files() -> list[str]:
+    # Tracked plus new not-yet-staged files (gitignored ones skipped); -z keeps names verbatim.
     out = subprocess.run(
-        ["git", "ls-files"],  # noqa: S607 - git on PATH is a dev/CI prerequisite
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],  # noqa: S607
         check=True,
         capture_output=True,
-        text=True,
+        encoding="utf-8",  # git emits UTF-8 names; Windows' default codepage would mangle them
     )
-    return out.stdout.splitlines()
+    return [name for name in out.stdout.split("\0") if name]
 
 
 def main(paths: list[str] | None = None) -> int:

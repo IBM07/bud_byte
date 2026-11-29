@@ -39,7 +39,7 @@ Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each l
 ## Spikes
 | Spike | Status | Result |
 |---|---|---|
-| Telegram echo | Code done, live run pending | Same as the "pong" exit criterion: needs a public URL |
+| Telegram echo | Done | Verified live with the "pong" exit criterion (above) |
 | Tauri + Python sidecar hello | Desk check done | Feasible; the real hello-world build moved to the start of Phase 6 |
 | fastembed RAM | Measured **locally**, not on the host | `docs/spikes/phase-1-spikes.md` §1; re-measure on Render (512 MB free instance) before Phase 3 |
 | Free magic-link email path | Done (research) | Brevo free chosen; needs a free domain (user, pending) |

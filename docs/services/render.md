@@ -1,6 +1,6 @@
 # Render (backend hosting)
 
-**Status: LIVE since 2026-11-29.** Chosen the same day after Northflank turned out to need a card. Two env vars are still to add (below).
+**Status: LIVE since 2026-11-29.** Chosen the same day after Northflank turned out to need a card. One env var is still to add: `BUDBYTE_SENTRY_DSN` (below).
 
 Hosts the FastAPI api as **one free web service** from `infra/render.yaml` (Docker, `infra/Dockerfile`). The worker loop runs inside the api process (`BUDBYTE_INPROCESS_WORKER=true`, PR #7). The two cron jobs are still no-ops, so there are **no scheduled workflows yet**; they become scheduled GitHub Actions when they get real work (Phases 3 and 7). Redis: Upstash. Database: Neon.
 

@@ -2,7 +2,7 @@
 
 Ordered: most urgent first.
 
-Nothing is broken, and nothing is urgent. Phase 2 waits for the owner's go-ahead.
+Nothing is broken, and nothing is urgent. Phase status: [current-phase.md](current-phase.md).
 
 Worth doing soon (not blocking):
 1. **Decide ticket 14 timing** (UI quality pass now, or in Phase 8).

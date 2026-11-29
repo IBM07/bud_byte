@@ -3,7 +3,7 @@
 Newest first. One entry per increment.
 
 ## 2026-11-29
-- **Phase 1 closed.** Last exit criterion verified: Render deployed `cb6bcfe` only after CI on `main` passed. Retro added to [../retros/01-phase-1-foundations.md](../retros/01-phase-1-foundations.md).
+- **Phase 1 close-out:** audit updated ([phase-1-audit.md](phase-1-audit.md)); retro added to [../retros/01-phase-1-foundations.md](../retros/01-phase-1-foundations.md).
 - **Retro fixes:** `tools/check_personal_emails.py` runs in `just lint` and CI (blocks personal emails in this public repo); TypeScript/YAML files forced to LF in `.gitattributes` (no more `schema.d.ts` noise after `just check`); docs follow "one home per fact" (`docs/status/README.md`), enforced by a CodeRabbit path rule.
 - **Web app live on Vercel** (via the Vercel CLI): https://budbyte.vercel.app, project `budbyte`, root `apps/web`, Node 22, `API_BASE_URL` = Render api; `/status` shows "All systems go"; `/api/readyz` through the rewrite all ok.
 - **Backend live on Render**: budbyte-api (IBM_Space, virginia, free) at https://budbyte-api.onrender.com, deploy of `8d4d872`; `/readyz` database, redis, worker all ok; prod bot webhook set; **Telegram pong confirmed** (5/5 replies). Full record: [deploy-log-2026-11-29.md](deploy-log-2026-11-29.md). Still to add on Render: `BUDBYTE_WEB_ORIGIN` (Vercel URL) and `BUDBYTE_SENTRY_DSN`.
