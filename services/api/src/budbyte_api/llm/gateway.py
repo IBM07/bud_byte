@@ -134,6 +134,14 @@ class Gateway:
         self._tracer: Tracer = tracer or build_tracer(settings)
         self._clock = clock
 
+    @property
+    def chains(self) -> ChainConfig:
+        return self._chains
+
+    @property
+    def quota(self) -> QuotaGuard:
+        return self._quota
+
     async def aclose(self) -> None:
         self._tracer.flush()
         if self._owns_http:
