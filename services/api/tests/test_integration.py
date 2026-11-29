@@ -8,18 +8,22 @@ from __future__ import annotations
 
 import asyncio
 import os
+import uuid
+from typing import Any, cast
 
 import httpx
 import pytest
 from asgi_lifespan import LifespanManager
 from pydantic import SecretStr
+from redis.asyncio import Redis
 from sqlalchemy import text
 
 from budbyte_api.db import db_now, make_engine
 from budbyte_api.main import create_app
 from budbyte_api.migrate import run_migrations
-from budbyte_api.queue import Lane, dequeue, enqueue
+from budbyte_api.queue import Consumer, Lane, enqueue, reap
 from budbyte_api.redis_conn import close, redis_from_url
+from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
 
 DB_URL = os.environ.get("BUDBYTE_TEST_DATABASE_URL")
@@ -68,18 +72,60 @@ async def test_readyz_is_ok_with_real_dependencies() -> None:
     assert r.json()["checks"] == {"database": "ok", "redis": "ok"}
 
 
+def _random_keys() -> RedisKeys:
+    return RedisKeys(f"it{uuid.uuid4().hex[:8]}:")
+
+
+async def _cleanup(r: Redis, keys: RedisKeys) -> None:
+    found: list[str] = await cast(Any, r).keys(f"{keys.prefix}*")
+    if found:
+        await r.delete(*found)
+
+
 async def test_real_redis_queue_roundtrip() -> None:
     assert REDIS_URL
     r = redis_from_url(REDIS_URL)
+    keys = _random_keys()
     try:
-        await r.delete(*(f"queue:{lane.value}" for lane in Lane))
-        await enqueue(r, Lane.INGEST, {"type": "b"})
-        await enqueue(r, Lane.INTERACTIVE, {"type": "a"})
-        first = await dequeue(r, block_seconds=1)
-        second = await dequeue(r, block_seconds=1)
-        assert first == {"type": "a"}
-        assert second == {"type": "b"}
+        await enqueue(r, keys, Lane.INGEST, {"type": "b"})
+        await enqueue(r, keys, Lane.INTERACTIVE, {"type": "a"})
+        c = Consumer(r, keys, "w1")
+        first = await c.next(1)
+        second = await c.next(1)
+        assert first is not None
+        assert second is not None
+        assert first.job == {"type": "a"}
+        assert second.job == {"type": "b"}
+        assert await c.next(1) is None
     finally:
+        await _cleanup(r, keys)
+        await close(r)
+
+
+async def test_real_redis_crashed_workers_job_is_redelivered() -> None:
+    assert REDIS_URL
+    r = redis_from_url(REDIS_URL)
+    keys = _random_keys()
+    now = [1_000.0]
+    try:
+        crashed = Consumer(r, keys, "crashed", now=lambda: now[0])
+        await crashed.heartbeat()
+        await enqueue(r, keys, Lane.NUDGE, {"type": "important"})
+        assert await crashed.next(1) is not None  # claimed, never acked: the worker "dies"
+        assert await r.llen(keys.queue("nudge")) == 0
+
+        now[0] += 91
+        assert await reap(r, keys, now=lambda: now[0]) == 1
+
+        survivor = Consumer(r, keys, "survivor", now=lambda: now[0])
+        got = await survivor.next(1)
+        assert got is not None
+        assert got.job == {"type": "important"}
+        assert got.lane is Lane.NUDGE
+        await survivor.ack(got)
+        assert await r.llen(keys.processing("survivor")) == 0
+    finally:
+        await _cleanup(r, keys)
         await close(r)
 
 
@@ -92,12 +138,14 @@ async def test_real_redis_rate_limiter_sets_ttl_once_per_window() -> None:
 
     assert REDIS_URL
     r = redis_from_url(REDIS_URL)
-    key = "rl:tg:chat:-999"
+    keys = _random_keys()
+    key = keys.tg_chat_rate(-999)
     try:
-        await r.delete(key)
-        results = [await _within_rate_limit(r, -999) for _ in range(CHAT_RATE_LIMIT_PER_MINUTE + 1)]
+        results = [
+            await _within_rate_limit(r, keys, -999) for _ in range(CHAT_RATE_LIMIT_PER_MINUTE + 1)
+        ]
         assert results == [True] * CHAT_RATE_LIMIT_PER_MINUTE + [False]
         assert 0 < await r.ttl(key) <= 60
     finally:
-        await r.delete(key)
+        await _cleanup(r, keys)
         await close(r)

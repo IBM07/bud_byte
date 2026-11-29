@@ -10,7 +10,8 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, ValidationError
 from redis.exceptions import WatchError
 
-from budbyte_api.queue import Lane, encode_job
+from budbyte_api.queue import Lane, push_commands
+from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings, secret
 
 router = APIRouter(tags=["telegram"])
@@ -48,9 +49,9 @@ def _eq(a: str | None, b: str | None) -> bool:
     return a is not None and b is not None and hmac.compare_digest(a.encode(), b.encode())
 
 
-async def _within_rate_limit(redis: Any, chat_id: int) -> bool:
+async def _within_rate_limit(redis: Any, keys: RedisKeys, chat_id: int) -> bool:
     """Fixed-window limiter per chat. Protects free-tier quotas from a single noisy chat."""
-    key = f"rl:tg:chat:{chat_id}"
+    key = keys.tg_chat_rate(chat_id)
     # One MULTI: create the window with its TTL (SET NX EX) and count in it, so a new counter
     # never exists without a TTL and concurrent requests cannot shift the window.
     async with redis.pipeline(transaction=True) as pipe:
@@ -64,7 +65,9 @@ async def _within_rate_limit(redis: Any, chat_id: int) -> bool:
     return int(count) <= CHAT_RATE_LIMIT_PER_MINUTE
 
 
-async def _claim_and_enqueue(redis: Any, dedupe_key: str, job: dict[str, Any]) -> bool:
+async def _claim_and_enqueue(
+    redis: Any, keys: RedisKeys, dedupe_key: str, job: dict[str, Any]
+) -> bool:
     """Mark the update seen AND queue its job in one transaction. False if already seen.
 
     Both writes land together or not at all, so a failure (or a lost reply) can never leave
@@ -77,7 +80,7 @@ async def _claim_and_enqueue(redis: Any, dedupe_key: str, job: dict[str, Any]) -
                 return False
             pipe.multi()
             pipe.set(dedupe_key, "1", ex=DEDUPE_TTL_SECONDS)
-            pipe.rpush(Lane.INTERACTIVE.key, encode_job(job))
+            push_commands(pipe, keys, Lane.INTERACTIVE, job)
             await pipe.execute()
         except WatchError:
             # Usually a concurrent delivery of the same update claimed it first, but redis-py
@@ -116,13 +119,14 @@ async def telegram_webhook(
         return Ack(ok=True)
 
     redis = request.app.state.redis
-    dedupe_key = f"tg:update:{update.update_id}"
+    keys: RedisKeys = request.app.state.keys
+    dedupe_key = keys.tg_update(update.update_id)
     # Cheap early exit so Telegram retries of a queued update don't spend the chat's quota.
     # Not the source of truth: _claim_and_enqueue re-checks atomically.
     if await redis.exists(dedupe_key):
         log.info("tg.update.duplicate", update_id=update.update_id)
         return Ack(ok=True)
-    if not await _within_rate_limit(redis, msg.chat.id):
+    if not await _within_rate_limit(redis, keys, msg.chat.id):
         log.warning("tg.update.rate_limited", chat_id=msg.chat.id)
         return Ack(ok=True)
 
@@ -134,7 +138,7 @@ async def telegram_webhook(
         "text": msg.text or "",
     }
     # Any exception propagates as a 500 with nothing claimed, so Telegram's retry is processed.
-    if not await _claim_and_enqueue(redis, dedupe_key, job):
+    if not await _claim_and_enqueue(redis, keys, dedupe_key, job):
         log.info("tg.update.duplicate", update_id=update.update_id)
         return Ack(ok=True)
     log.info("tg.update.enqueued", update_id=update.update_id)
