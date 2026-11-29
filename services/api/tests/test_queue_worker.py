@@ -22,7 +22,9 @@ from budbyte_api.queue import (
     reap,
 )
 from budbyte_api.redis_keys import RedisKeys
+from budbyte_api.settings import Settings
 from budbyte_api.telegram.client import TelegramClient
+from budbyte_api.telegram.commands import CommandContext
 from budbyte_api.worker import MAX_ATTEMPTS, handle_job, process_one
 
 from .conftest import stored_keys
@@ -130,8 +132,14 @@ async def test_rescan_finds_a_job_whose_wake_token_was_lost(
     assert got.lane is Lane.NUDGE
 
 
+def _ctx(tg: TelegramClient, db_now: Any, keys: RedisKeys) -> CommandContext:
+    return CommandContext(
+        tg=tg, redis=None, keys=keys, settings=Settings(environment="test"), db_now=db_now
+    )
+
+
 @respx.mock
-async def test_tg_message_job_replies_pong_with_db_time() -> None:
+async def test_ping_job_replies_pong_with_db_time(keys: RedisKeys) -> None:
     route = respx.post("https://api.telegram.org/bot123:abc/sendMessage").mock(
         return_value=httpx.Response(200, json={"ok": True, "result": {}})
     )
@@ -142,19 +150,18 @@ async def test_tg_message_job_replies_pong_with_db_time() -> None:
 
     async with TelegramClient("123:abc") as tg:
         await handle_job(
-            {"type": "tg.message", "chat_id": 42, "text": "ping"}, tg=tg, db_now=db_now
+            {"type": "tg.message", "chat_id": 42, "text": "/ping"}, ctx=_ctx(tg, db_now, keys)
         )
 
     assert route.called
-    sent = route.calls.last.request
-    payload = httpx.Request("POST", "x", content=sent.content).read()
-    assert b'"chat_id":42' in payload.replace(b" ", b"")
+    payload = route.calls.last.request.content.replace(b" ", b"")
+    assert b'"chat_id":42' in payload
     assert b"pong" in payload
     assert b"2026-11-15T12:00:00" in payload
 
 
 @respx.mock
-async def test_tg_message_job_still_replies_when_db_is_down() -> None:
+async def test_ping_job_still_replies_when_db_is_down(keys: RedisKeys) -> None:
     route = respx.post("https://api.telegram.org/bot123:abc/sendMessage").mock(
         return_value=httpx.Response(200, json={"ok": True, "result": {}})
     )
@@ -163,14 +170,16 @@ async def test_tg_message_job_still_replies_when_db_is_down() -> None:
         raise ConnectionError("db down")
 
     async with TelegramClient("123:abc") as tg:
-        await handle_job({"type": "tg.message", "chat_id": 1, "text": "x"}, tg=tg, db_now=db_now)
+        await handle_job(
+            {"type": "tg.message", "chat_id": 1, "text": "/ping"}, ctx=_ctx(tg, db_now, keys)
+        )
 
     assert b"database unavailable" in route.calls.last.request.content
 
 
-async def test_unknown_job_type_is_ignored_without_error() -> None:
+async def test_unknown_job_type_is_ignored_without_error(keys: RedisKeys) -> None:
     async with TelegramClient("123:abc") as tg:
-        await handle_job({"type": "nope"}, tg=tg, db_now=None)
+        await handle_job({"type": "nope"}, ctx=_ctx(tg, None, keys))
 
 
 async def test_successful_job_is_acked(

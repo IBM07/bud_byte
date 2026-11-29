@@ -580,23 +580,14 @@ async def test_login_without_a_database_replies_friendly(env: Env) -> None:
     assert state.get("status") == "pending"
 
 
-async def test_worker_runs_commands_before_the_default_reply(env: Env) -> None:
+async def test_worker_runs_commands_before_the_chat_reply(env: Env) -> None:
     from budbyte_api.worker import handle_job
 
     code = await env.start_login()
     await handle_job(
         {"type": "tg.message", "chat_id": 42, "from_id": 42, "text": f"/start login_{code}"},
-        tg=env.tg,  # type: ignore[arg-type]
-        db_now=None,
         ctx=env.ctx,
     )
     assert [t for _, t in env.tg.sent] == [
         "Signed in on the web ✅ You can go back to the browser."
     ]
-    await handle_job(
-        {"type": "tg.message", "chat_id": 42, "text": "hello"},
-        tg=env.tg,  # type: ignore[arg-type]
-        db_now=None,
-        ctx=env.ctx,
-    )
-    assert env.tg.sent[-1][1].startswith("pong")  # default reply until the chat graph lands

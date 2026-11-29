@@ -58,3 +58,12 @@ class RedisKeys:
 
     def llm_cache(self, digest: str) -> str:
         return self._k("llm", "cache", digest)
+
+    # --- chat ---
+    def turn_lock(self, user_id: str) -> str:
+        """Per-user lock: one agent turn at a time per conversation thread (spec D5)."""
+        return self._k("chat", "turn_lock", user_id)
+
+    def tg_turn_done(self, update_id: int) -> str:
+        """Set once the Telegram reply for this update was sent (at-least-once dedupe)."""
+        return self._k("tg", "turn_done", update_id)

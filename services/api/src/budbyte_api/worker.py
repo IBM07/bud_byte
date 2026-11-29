@@ -17,6 +17,9 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from budbyte_api.chat.factory import build_chat_service
+from budbyte_api.chat.service import ChatService
+from budbyte_api.chat.telegram_reply import reply_to_message
 from budbyte_api.db import db_now as engine_now
 from budbyte_api.db import make_engine, session_factory
 from budbyte_api.logging import configure_logging
@@ -30,7 +33,7 @@ from budbyte_api.redis_conn import close, redis_from_url
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings, secret
 from budbyte_api.telegram.client import TelegramClient
-from budbyte_api.telegram.commands import CommandContext, handle_command, pong_text
+from budbyte_api.telegram.commands import CommandContext, handle_command
 
 log = structlog.get_logger()
 
@@ -41,15 +44,12 @@ DbNow = Callable[[], Awaitable[datetime]] | None
 Handler = Callable[[Job], Awaitable[None]]
 
 
-async def handle_job(
-    job: Job, *, tg: TelegramClient, db_now: DbNow, ctx: CommandContext | None = None
-) -> None:
+async def handle_job(job: Job, *, ctx: CommandContext, chat: ChatService | None = None) -> None:
     kind = job.get("type")
     if kind == "tg.message":
-        if ctx is not None and await handle_command(ctx, job):
+        if await handle_command(ctx, job):
             return
-        # Default reply until the chat graph lands (ticket 09).
-        await tg.send_message(int(job["chat_id"]), await pong_text(db_now))
+        await reply_to_message(ctx, chat, job)
     else:
         log.warning("worker.unknown_job", type=kind)
 
@@ -169,8 +169,10 @@ async def run_worker(
     *,
     redis: Redis | None = None,
     keys: RedisKeys | None = None,
+    chat: ChatService | None = None,
 ) -> None:
-    """Drain job lanes until ``stop`` is set. A passed-in ``redis`` stays open for its owner."""
+    """Drain job lanes until ``stop`` is set. A passed-in ``redis`` or ``chat`` stays open for
+    its owner; without ``chat`` the worker builds (and closes) its own."""
     token = secret(settings.telegram_bot_token)
     if not token:
         raise RuntimeError("BUDBYTE_TELEGRAM_BOT_TOKEN is required for the worker")
@@ -184,9 +186,12 @@ async def run_worker(
     db_now = partial(engine_now, engine) if engine is not None else None
     worker_id = uuid.uuid4().hex
     consumer = Consumer(redis, keys, worker_id)
+    close_chat: Callable[[], Awaitable[None]] | None = None
 
     log.info("worker.started", block_seconds=block_seconds, worker_id=worker_id)
     try:
+        if chat is None:
+            chat, close_chat = await build_chat_service(settings, redis, keys, engine)
         async with TelegramClient(token) as tg:
             session_scope = _session_scope(engine) if engine is not None else None
             ctx = CommandContext(
@@ -199,11 +204,16 @@ async def run_worker(
             )
 
             async def handler(job: Job) -> None:
-                await handle_job(job, tg=tg, db_now=db_now, ctx=ctx)
+                await handle_job(job, ctx=ctx, chat=chat)
 
             while not stop.is_set():
                 await process_one(consumer, handler=handler, block_seconds=block_seconds, stop=stop)
     finally:
+        if close_chat is not None:
+            try:
+                await close_chat()
+            except Exception:
+                log.exception("worker.chat_close_failed")
         try:
             returned = await asyncio.shield(consumer.release_all())
             await consumer.deregister()

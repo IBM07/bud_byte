@@ -30,6 +30,7 @@ budbyte-worker = "budbyte_api.cli:worker"
 budbyte-cron = "budbyte_api.cli:cron"
 budbyte-openapi = "budbyte_api.cli:export_openapi"
 budbyte-set-webhook = "budbyte_api.cli:set_webhook"
+budbyte-dev-poll = "budbyte_api.cli:dev_poll"
 
 [build-system]
 requires = ["hatchling>=1.25"]

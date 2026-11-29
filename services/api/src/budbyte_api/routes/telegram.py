@@ -100,6 +100,51 @@ async def _claim_and_enqueue(
     return True
 
 
+async def ingest_update(redis: Any, keys: RedisKeys, raw: object) -> None:
+    """Validate, filter, de-duplicate, rate-limit and enqueue one Telegram update.
+
+    Shared by the webhook and ``budbyte-dev-poll``. Unusable updates are dropped (logged);
+    storage errors propagate so the caller (Telegram's retry, or the poller) can retry.
+    """
+    try:
+        update = TgUpdate.model_validate(raw)
+    except ValidationError:
+        # Acknowledge so Telegram does not retry an update we will never understand.
+        log.warning("tg.update.unparseable")
+        return
+
+    msg = update.message
+    # v1 handles private chats only; groups are ignored (abuse surface).
+    if msg is None or msg.chat.type != "private":
+        return
+
+    dedupe_key = keys.tg_update(update.update_id)
+    # Cheap early exit so Telegram retries of a queued update don't spend the chat's quota.
+    # Not the source of truth: _claim_and_enqueue re-checks atomically.
+    if await redis.exists(dedupe_key):
+        log.info("tg.update.duplicate", update_id=update.update_id)
+        return
+    if not await _within_rate_limit(redis, keys, msg.chat.id):
+        log.warning("tg.update.rate_limited", chat_id=msg.chat.id)
+        return
+
+    job: dict[str, Any] = {
+        "type": "tg.message",
+        "update_id": update.update_id,
+        "chat_id": msg.chat.id,
+        "message_id": msg.message_id,
+        "text": msg.text or "",
+        "from_id": msg.from_.id if msg.from_ else msg.chat.id,
+        "username": msg.from_.username if msg.from_ else None,
+        "first_name": msg.from_.first_name if msg.from_ else None,
+    }
+    # Any exception propagates with nothing claimed, so a retry is processed.
+    if not await _claim_and_enqueue(redis, keys, dedupe_key, job):
+        log.info("tg.update.duplicate", update_id=update.update_id)
+        return
+    log.info("tg.update.enqueued", update_id=update.update_id)
+
+
 @router.post("/tg/webhook/{path_secret}", response_model=Ack, include_in_schema=False)
 async def telegram_webhook(
     path_secret: str,
@@ -115,42 +160,9 @@ async def telegram_webhook(
         raise HTTPException(status_code=401)
 
     try:
-        update = TgUpdate.model_validate(await request.json())
-    except (ValidationError, ValueError):
-        # Acknowledge so Telegram does not retry an update we will never understand.
+        raw = await request.json()
+    except ValueError:
         log.warning("tg.update.unparseable")
         return Ack(ok=True)
-
-    msg = update.message
-    # v1 handles private chats only; groups are ignored (abuse surface).
-    if msg is None or msg.chat.type != "private":
-        return Ack(ok=True)
-
-    redis = request.app.state.redis
-    keys: RedisKeys = request.app.state.keys
-    dedupe_key = keys.tg_update(update.update_id)
-    # Cheap early exit so Telegram retries of a queued update don't spend the chat's quota.
-    # Not the source of truth: _claim_and_enqueue re-checks atomically.
-    if await redis.exists(dedupe_key):
-        log.info("tg.update.duplicate", update_id=update.update_id)
-        return Ack(ok=True)
-    if not await _within_rate_limit(redis, keys, msg.chat.id):
-        log.warning("tg.update.rate_limited", chat_id=msg.chat.id)
-        return Ack(ok=True)
-
-    job: dict[str, Any] = {
-        "type": "tg.message",
-        "update_id": update.update_id,
-        "chat_id": msg.chat.id,
-        "message_id": msg.message_id,
-        "text": msg.text or "",
-        "from_id": msg.from_.id if msg.from_ else msg.chat.id,
-        "username": msg.from_.username if msg.from_ else None,
-        "first_name": msg.from_.first_name if msg.from_ else None,
-    }
-    # Any exception propagates as a 500 with nothing claimed, so Telegram's retry is processed.
-    if not await _claim_and_enqueue(redis, keys, dedupe_key, job):
-        log.info("tg.update.duplicate", update_id=update.update_id)
-        return Ack(ok=True)
-    log.info("tg.update.enqueued", update_id=update.update_id)
+    await ingest_update(request.app.state.redis, request.app.state.keys, raw)
     return Ack(ok=True)

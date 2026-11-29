@@ -16,6 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from budbyte_api import __version__
 from budbyte_api.auth.origin import OriginCheckMiddleware
+from budbyte_api.chat.factory import build_chat_service
+from budbyte_api.chat.service import ChatService
 from budbyte_api.db import make_engine
 from budbyte_api.llm.factory import build_gateway
 from budbyte_api.llm.gateway import Gateway
@@ -25,6 +27,7 @@ from budbyte_api.observability import init_sentry
 from budbyte_api.redis_conn import close, ping, redis_from_url
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.routes import auth, health, telegram
+from budbyte_api.routes import chat as chat_routes
 from budbyte_api.routes import settings as settings_routes
 from budbyte_api.settings import Settings, secret
 from budbyte_api.worker import run_worker
@@ -53,6 +56,7 @@ def create_app(
     redis: Redis | None = None,
     engine: AsyncEngine | None = None,
     gateway: Gateway | None = None,
+    chat: ChatService | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
 
@@ -84,6 +88,12 @@ def create_app(
         app.state.engine = eng
         gw = gateway or build_gateway(settings, r, RedisKeys(settings.redis_key_prefix), eng)
         app.state.gateway = gw
+        close_chat = None
+        if chat is None:
+            chat_service, close_chat = await build_chat_service(settings, r, keys, eng, gateway=gw)
+        else:
+            chat_service = chat
+        app.state.chat = chat_service
         app.state.readiness_checks = {
             "database": check_db if eng is not None else None,
             "redis": check_redis,
@@ -95,7 +105,7 @@ def create_app(
             # idle wait) unless a test injected one.
             health_state = WorkerHealth()
             supervisor = asyncio.create_task(
-                _supervise_worker(settings, worker_stop, redis, keys, health_state)
+                _supervise_worker(settings, worker_stop, redis, keys, health_state, chat_service)
             )
             worker_task = supervisor
 
@@ -117,6 +127,8 @@ def create_app(
         finally:
             if worker_task is not None:
                 await _stop_worker(worker_task, worker_stop)
+            if close_chat is not None:
+                await close_chat()  # the checkpointer pool
             if gateway is None:
                 await gw.aclose()
             if own_redis:
@@ -135,6 +147,7 @@ def create_app(
     app.include_router(telegram.router)
     app.include_router(settings_routes.router)
     app.include_router(auth.router)
+    app.include_router(chat_routes.router)
     app.add_middleware(OriginCheckMiddleware, web_origin=settings.web_origin)
     return app
 
@@ -145,13 +158,14 @@ async def _supervise_worker(
     redis: Redis | None,
     keys: RedisKeys,
     health_state: WorkerHealth,
+    chat: ChatService,
 ) -> None:
     """Run the worker until ``stop``; restart it with backoff if it crashes."""
     backoff = WORKER_RESTART_BACKOFF_SECONDS
     while not stop.is_set():
         health_state.running = True
         try:
-            await run_worker(settings, stop, redis=redis, keys=keys)
+            await run_worker(settings, stop, redis=redis, keys=keys, chat=chat)
         except Exception as exc:
             health_state.running = False
             sentry_sdk.capture_exception(exc)
