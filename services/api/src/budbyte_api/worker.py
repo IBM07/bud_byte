@@ -6,7 +6,8 @@ import asyncio
 import contextlib
 import signal
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import datetime
 from functools import partial
 
@@ -14,9 +15,10 @@ import sentry_sdk
 import structlog
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from budbyte_api.db import db_now as engine_now
-from budbyte_api.db import make_engine
+from budbyte_api.db import make_engine, session_factory
 from budbyte_api.logging import configure_logging
 from budbyte_api.observability import init_sentry
 from budbyte_api.queue import (
@@ -28,6 +30,7 @@ from budbyte_api.redis_conn import close, redis_from_url
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings, secret
 from budbyte_api.telegram.client import TelegramClient
+from budbyte_api.telegram.commands import CommandContext, handle_command, pong_text
 
 log = structlog.get_logger()
 
@@ -38,25 +41,17 @@ DbNow = Callable[[], Awaitable[datetime]] | None
 Handler = Callable[[Job], Awaitable[None]]
 
 
-async def handle_job(job: Job, *, tg: TelegramClient, db_now: DbNow) -> None:
+async def handle_job(
+    job: Job, *, tg: TelegramClient, db_now: DbNow, ctx: CommandContext | None = None
+) -> None:
     kind = job.get("type")
     if kind == "tg.message":
-        await _pong(job, tg=tg, db_now=db_now)
+        if ctx is not None and await handle_command(ctx, job):
+            return
+        # Default reply until the chat graph lands (ticket 09).
+        await tg.send_message(int(job["chat_id"]), await pong_text(db_now))
     else:
         log.warning("worker.unknown_job", type=kind)
-
-
-async def _pong(job: Job, *, tg: TelegramClient, db_now: DbNow) -> None:
-    """Phase 1 smoke path: prove Telegram -> api -> Redis -> worker -> Postgres -> Telegram."""
-    try:
-        if db_now is None:
-            raise RuntimeError("database not configured")
-        now = await db_now()
-        text = f"pong 🏓\nDB time: {now.isoformat()}"
-    except Exception as exc:
-        log.warning("worker.db_unavailable", error=type(exc).__name__)
-        text = "pong 🏓\n(database unavailable)"
-    await tg.send_message(int(job["chat_id"]), text)
 
 
 async def process_one(
@@ -157,6 +152,17 @@ async def _release(consumer: Consumer, claimed: Claimed) -> None:
         log.exception("worker.job_return_failed", type=claimed.job.get("type"))
 
 
+def _session_scope(engine: AsyncEngine) -> Callable[[], AbstractAsyncContextManager[AsyncSession]]:
+    factory = session_factory(engine)
+
+    @asynccontextmanager
+    async def scope() -> AsyncGenerator[AsyncSession]:
+        async with factory() as session, session.begin():  # commits on success
+            yield session
+
+    return scope
+
+
 async def run_worker(
     settings: Settings,
     stop: asyncio.Event,
@@ -182,9 +188,18 @@ async def run_worker(
     log.info("worker.started", block_seconds=block_seconds, worker_id=worker_id)
     try:
         async with TelegramClient(token) as tg:
+            session_scope = _session_scope(engine) if engine is not None else None
+            ctx = CommandContext(
+                tg=tg,
+                redis=redis,
+                keys=keys,
+                settings=settings,
+                session_scope=session_scope,
+                db_now=db_now,
+            )
 
             async def handler(job: Job) -> None:
-                await handle_job(job, tg=tg, db_now=db_now)
+                await handle_job(job, tg=tg, db_now=db_now, ctx=ctx)
 
             while not stop.is_set():
                 await process_one(consumer, handler=handler, block_seconds=block_seconds, stop=stop)

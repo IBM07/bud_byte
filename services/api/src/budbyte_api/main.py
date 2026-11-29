@@ -15,13 +15,14 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from budbyte_api import __version__
+from budbyte_api.auth.origin import OriginCheckMiddleware
 from budbyte_api.db import make_engine
 from budbyte_api.logging import configure_logging
 from budbyte_api.migrate import run_migrations
 from budbyte_api.observability import init_sentry
 from budbyte_api.redis_conn import close, ping, redis_from_url
 from budbyte_api.redis_keys import RedisKeys
-from budbyte_api.routes import health, telegram
+from budbyte_api.routes import auth, health, telegram
 from budbyte_api.settings import Settings, secret
 from budbyte_api.worker import run_worker
 
@@ -124,6 +125,8 @@ def create_app(
     )
     app.include_router(health.router)
     app.include_router(telegram.router)
+    app.include_router(auth.router)
+    app.add_middleware(OriginCheckMiddleware, web_origin=settings.web_origin)
     return app
 
 

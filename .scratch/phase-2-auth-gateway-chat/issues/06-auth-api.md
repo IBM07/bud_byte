@@ -1,4 +1,4 @@
-Status: open
+Status: done
 Type: feature
 Blocked by: 03
 Acceptance: deep-link login end to end in tests (start -> bot /start login_ -> status done sets the cookie -> /me); link flow and conflict; expired and already-used codes; logout revokes; the Origin middleware returns 403; rate limits; cookie flags per environment; the webhook job carries from_id, username and first_name
