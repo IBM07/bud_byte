@@ -5,6 +5,7 @@ def test_every_key_carries_the_prefix() -> None:
     k = RedisKeys("prod:")
     keys = [
         k.queue("interactive"),
+        k.queue_wake(),
         k.processing("w1"),
         k.workers(),
         k.tg_update(5),

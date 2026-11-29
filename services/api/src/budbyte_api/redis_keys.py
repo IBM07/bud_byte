@@ -21,6 +21,10 @@ class RedisKeys:
     def queue(self, lane: str) -> str:
         return self._k("queue", lane)
 
+    def queue_wake(self) -> str:
+        """LIST of wake tokens, one per pushed job: idle workers block on it, not on the lanes."""
+        return self._k("queue", "wake")
+
     def processing(self, worker_id: str) -> str:
         return self._k("processing", worker_id)
 

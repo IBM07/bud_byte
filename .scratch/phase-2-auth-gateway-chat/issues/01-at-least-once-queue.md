@@ -1,4 +1,4 @@
-Status: open
+Status: done
 Type: feature
 Acceptance: worker crash mid-job -> job redelivered by reaper; integration test with BLMOVE
 

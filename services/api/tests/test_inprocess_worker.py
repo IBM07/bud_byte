@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from budbyte_api import worker
 from budbyte_api.main import create_app
 from budbyte_api.queue import Job, Lane, enqueue
+from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
 
 
@@ -31,7 +32,10 @@ async def test_api_does_not_start_a_worker_when_off(
 
 
 async def test_api_runs_queued_jobs_when_on(
-    settings: Settings, fake_redis: fakeredis.FakeAsyncRedis, monkeypatch: pytest.MonkeyPatch
+    settings: Settings,
+    fake_redis: fakeredis.FakeAsyncRedis,
+    keys: RedisKeys,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     handled = asyncio.Event()
     seen: list[Job] = []
@@ -44,9 +48,10 @@ async def test_api_runs_queued_jobs_when_on(
     on = settings.model_copy(update={"inprocess_worker": True, "worker_block_seconds": 1.0})
     app = create_app(on, redis=fake_redis)
     async with LifespanManager(app):
-        await enqueue(fake_redis, Lane.INTERACTIVE, {"type": "tg.message", "chat_id": 1})
+        await enqueue(fake_redis, keys, Lane.INTERACTIVE, {"type": "tg.message", "chat_id": 1})
         await asyncio.wait_for(handled.wait(), 5)
     assert seen == [{"type": "tg.message", "chat_id": 1}]
+    assert app.state.keys == keys
 
 
 async def test_shutdown_stops_the_worker_promptly(
