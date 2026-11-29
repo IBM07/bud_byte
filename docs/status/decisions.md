@@ -2,6 +2,13 @@
 
 Newest first. Architecture decisions with long-term weight also get an ADR in `docs/adr/`.
 
+- **2026-11-29** Phase 2: **thin in-house LLM gateway** over OpenAI-compatible HTTP (httpx), not LiteLLM Router: small footprint on Render free, a reported 2026 LiteLLM supply-chain compromise, and all six providers speak the OpenAI format. Owner-approved. [ADR 0004](../adr/0004-thin-llm-gateway.md).
+- **2026-11-29** Phase 2: **web sign-in by Telegram bot deep link + polling**; the Login Widget may be added later on the production domain as a desktop convenience. [ADR 0005](../adr/0005-telegram-web-login.md), [flow](../auth/telegram-login.md).
+- **2026-11-29** Phase 2: **one conversation thread per user across channels** (`user:{user_id}`); each message records its channel. Replaces per-channel threads in the plan (spec D4).
+- **2026-11-29** Phase 2: **shared Upstash stays, with a Redis key prefix** (`prod:` / `dev:`) on every key. A local worker only with a non-prod prefix; local Telegram testing uses the dev bot via `budbyte-dev-poll` (long polling), never a dev webhook on a local api. Details: [../services/upstash.md](../services/upstash.md).
+- **2026-11-29** Phase 2: **email magic-link login deferred** (table and `email_login_enabled=false` flag only) until a sending domain exists.
+- **2026-11-29** Provider facts changed (verified live): Groq's Llama chat models are gone (use `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`); Gemini `2.5-*` is closed to new users (use `gemini-flash-latest`, `gemini-flash-lite-latest`) and its OpenAI-compatible endpoint needs a Bearer header.
+
 - **2026-11-29** Vercel: project `budbyte` in the owner's existing Hobby team, created by Claude with the Vercel CLI at the owner's request; Node pinned to 22.x to match CI.
 - **2026-11-29** Render setup: service in the **IBM_Space** workspace; `BUDBYTE_WEB_ORIGIN` starts as a localhost placeholder and `BUDBYTE_SENTRY_DSN` stays unset until Vercel and Sentry exist (owner-approved). Production uses the same Neon database as dev for now.
 - **2026-11-29** Claude says so before running anything against the owner's real Upstash, Neon or Telegram (the owner was surprised by dev Redis usage from verification runs).

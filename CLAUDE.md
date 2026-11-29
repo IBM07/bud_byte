@@ -6,9 +6,9 @@
 - Clients: Windows desktop app (+ local desktop daemon), web app, Telegram bot.
 - Backend: HOSTED Python service (FastAPI + LangGraph multi-agent, tool calling, RAG). Local-run mode for users comes after launch.
 - Name: BudByte. Repo: `IBM07/bud_byte` (public). Plan: `C:\Users\Ibrahim Aejaz\.claude\plans\you-are-s-senior-greedy-zebra.md`. Work ONE phase at a time; stop and report after each.
-- LLMs: only via `budbyte_api.llm.gateway` (ADR 0002). Chain: Groq, Gemini, Mistral, OpenRouter :free, NVIDIA NIM, Cloudflare Workers AI. Cerebras (trial only) and GitHub Models (retired) are NOT free. Never hard-code one provider.
+- LLMs: only via `budbyte_api.llm.gateway` (ADR 0002). Chain: Groq, Gemini, Mistral, OpenRouter :free, NVIDIA NIM, Cloudflare Workers AI. Cerebras (trial only) and GitHub Models (retired) are NOT free. Never hard-code one provider. Thin in-house gateway, not LiteLLM: ADR 0004. Web login: ADR 0005.
 - Hosting: Render free (api + in-process worker) + Upstash Redis + Neon Postgres/pgvector + Vercel web (ADR 0001). Live details (URLs, IDs, env vars): `docs/services/README.md`. Production values: `.env.prod` (gitignored). Docs keep one home per fact: `docs/status/README.md`.
-- Shared Redis: production uses the dev Upstash database. While production is live, never run a local worker or point the dev bot webhook at a local api; read `docs/services/upstash.md` (safeguards) first.
+- Shared Redis: production uses the dev Upstash database; every key carries `BUDBYTE_REDIS_KEY_PREFIX` (`prod:` / `dev:`). A local worker is OK only with a non-prod prefix; test Telegram locally with the dev bot via `budbyte-dev-poll`, never by pointing the dev bot webhook at a local api. Details: `docs/services/upstash.md`.
 - Cost: everything FREE, no credit card. Sleeping hosts / paused DBs are acceptable. Flag anything that silently needs a card.
 - Privacy: disclosed upfront (data may be stored); not a design constraint.
 - Open source (MIT) intended. Solo dev.
