@@ -102,6 +102,10 @@ class RedisQuotaGuard:
     async def decide(
         self, *, user_id: str | None, lane: Lane, task: Task, byok: bool
     ) -> QuotaDecision:
+        if byok and user_id is not None:
+            # The user's own key goes first in the chain, so shared scarcity must not degrade
+            # them: owner decision 2026-11-29 (BYOK always gets the full tier).
+            return QuotaDecision(tier="full")
         headroom, credits_used = await self._snapshot(user_id, task)
         capped = user_id is not None and not byok
         credits_left = not capped or credits_used < self._credits_limit(headroom)

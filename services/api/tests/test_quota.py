@@ -165,6 +165,15 @@ async def test_byok_skips_credit_cap(redis: fakeredis.FakeAsyncRedis, clock: Clo
     assert (await g.today("u1", True)).byok is True
 
 
+async def test_byok_is_not_degraded_by_shared_scarcity(
+    redis: fakeredis.FakeAsyncRedis, clock: Clock
+) -> None:
+    g = guard(redis, clock)
+    await use(redis, "groq", "a", 99)  # shared headroom ~0.01 -> no_llm for shared users
+    assert await tier(g, byok=False) == "no_llm"
+    assert await tier(g, byok=True) == "full"
+
+
 async def test_no_user_is_not_credit_capped(redis: fakeredis.FakeAsyncRedis, clock: Clock) -> None:
     d = await guard(redis, clock).decide(user_id=None, lane=Lane.NUDGE, task="agent", byok=False)
     assert d.tier == "full"
