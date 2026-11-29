@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 
 import structlog
@@ -22,6 +23,8 @@ DONE_TTL_SECONDS = 24 * 3600
 BUSY = "Still thinking about your last message, one sec!"
 FAILED = "Sorry, something went wrong on my side. Please try again in a moment."
 TEXT_ONLY = "I can only read text messages for now."
+# Telegram shows "typing" for ~5 s per chat action, so refresh it while the turn runs.
+TYPING_REFRESH_SECONDS = 4.0
 
 
 def split_message(text: str, limit: int = TG_MESSAGE_LIMIT) -> list[str]:
@@ -74,9 +77,8 @@ async def reply_to_message(ctx: CommandContext, chat: ChatService | None, job: J
         )
         user_id = str(user.id)
 
-    with contextlib.suppress(TelegramError, OSError):  # cosmetic: never block the reply
-        await ctx.tg.send_chat_action(chat_id, "typing")
-
+    await _send_typing(ctx, chat_id)
+    typing = asyncio.create_task(_keep_typing(ctx, chat_id))
     try:
         reply = await _run(chat, user_id, text[:MAX_INPUT_CHARS])
     except TurnBusy:
@@ -85,9 +87,25 @@ async def reply_to_message(ctx: CommandContext, chat: ChatService | None, job: J
         # Not retried: the turn may already be checkpointed, and a rerun would duplicate it.
         log.error("worker.turn_failed", error=type(exc).__name__)
         reply = FAILED
+    finally:
+        typing.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await typing
     for part in split_message(reply):
         await ctx.tg.send_message(chat_id, part)
     await _mark_done(ctx, done_key)
+
+
+async def _send_typing(ctx: CommandContext, chat_id: int) -> None:
+    with contextlib.suppress(TelegramError, OSError):  # cosmetic: never block the reply
+        await ctx.tg.send_chat_action(chat_id, "typing")
+
+
+async def _keep_typing(ctx: CommandContext, chat_id: int) -> None:
+    """Refresh "typing" while a long turn runs, until cancelled."""
+    while True:
+        await asyncio.sleep(TYPING_REFRESH_SECONDS)
+        await _send_typing(ctx, chat_id)
 
 
 async def _run(chat: ChatService, user_id: str, text: str) -> str:
