@@ -1,4 +1,4 @@
-Status: open
+Status: done
 Type: feature
 Acceptance: respx tests: fallback on 429 (sets cooldown), 5xx, timeout, bad JSON (retry once, then the next step); missing key skips the provider; BYOK step goes first; streaming falls back only before the first delta; AllProvidersFailed lists every attempt; a simulated full Groq outage falls back to Gemini; secrets never appear in logs
 
