@@ -4,11 +4,17 @@
 
 **Shared for now (decided 2026-11-29):** production (Render) uses this same `budbyte-dev` database. Before real users arrive, create a **new Upstash account** with a new production database and switch Render to it.
 
-### While it is shared
+### Key prefix rule (Phase 2)
+Every Redis key carries `BUDBYTE_REDIS_KEY_PREFIX` through `RedisKeys`: `prod:` in production (set in `infra/render.yaml`), `dev:` locally. So dev and production no longer collide on queue, dedupe, rate-limit or login-code keys.
+- A local worker or in-process worker is OK **only with a non-prod prefix** (`dev:`).
+- Local Telegram testing uses the **dev bot via long polling** (`budbyte-dev-poll`), which refuses the `prod:` prefix. Never point the dev bot's webhook at a local api.
+- The two environments still share the same database's command budget.
+
+### Older safeguards (before the prefix existed; still sensible for unprefixed keys)
 - **Don't run a local worker** (`budbyte-worker`, or the api with `BUDBYTE_INPROCESS_WORKER=true`) while production is live. Both read the same queue, so the local one can take a real Telegram message and reply with the dev bot token (which fails) or drop it.
 - **Don't point the dev bot's webhook at a local api** while production is live. The local api puts dev updates on the shared queue, where production's worker picks them up and answers with the production bot (which fails). Dev and production also share the Telegram dedupe keys and the per-chat rate-limit counter (`rl:tg:chat:<id>`), so dev traffic from your own chat can make production drop your messages for a minute.
 - Safe while production is live: unit tests (they use fake Redis) and a local api that receives no Telegram traffic.
-- Proper fix if sharing lasts: prefix every Redis key with the environment (follow-up in `docs/status/known-issues.md`).
+- Done in Phase 2: every key is prefixed (see above).
 - The 500k commands/month are shared: production's 24/7 worker uses ~105k, plus dev use. Watch the Usage tab.
 - Resetting the password breaks dev and production at once: update `.env`, `.env.prod` and Render together.
 
@@ -31,8 +37,8 @@ Redis holds the job queue (priority lanes the worker drains), Telegram update de
 | Where the URL lives | `.env` as `BUDBYTE_REDIS_URL` (gitignored). Never in code, logs or docs |
 
 ## Free plan limits to remember
-- **500k commands a month**, 10 GB bandwidth, 250 MB storage (shown on the database page).
-- Each worker BLPOP counts as one command whether it waits or not. At the old 2 s idle wait a 24/7 worker would use ~1.3M a month; at the current 25 s (`BUDBYTE_WORKER_BLOCK_SECONDS`, PR #5) it's ~105k. Health probes, dedupe, rate limits and later crons add to that.
+- **500k commands a month** (free), 10 GB bandwidth, 250 MB storage (shown on the database page).
+- Each worker BLPOP counts as one command whether it waits or not. At the old 2 s idle wait a 24/7 worker would use ~1.3M a month; at the current 25 s (`BUDBYTE_WORKER_BLOCK_SECONDS`, PR #5) it's ~105k. That is one idle 25 s blocking call per worker, about 100k a month **per worker**, so keep one worker per environment. Health probes, dedupe, rate limits and later crons add to that.
 - Don't add `socket_timeout` to the URL: the api rejects it (the timeout is derived from the idle wait).
 
 ## Verification (2026-11-28)

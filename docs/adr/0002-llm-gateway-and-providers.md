@@ -30,3 +30,5 @@ The product has open public signup, so quota exhaustion is the main operational 
 - **Provider churn becomes a config change**, not a code change.
 - **Every LLM output is parsed into a Pydantic model.** A validation failure moves to the next model.
 - **Free tiers for Gemini and Mistral train on prompts.** This is disclosed to users up front in `PRIVACY.md`.
+
+> Update 2026-11-29: the "built on a LiteLLM Router" part is superseded by [ADR 0004](0004-thin-llm-gateway.md) (thin in-house gateway). The rest of this ADR stands.

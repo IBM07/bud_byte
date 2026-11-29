@@ -12,10 +12,25 @@ Things only you can do: accounts, keys, browser logins. Claude never types crede
 | 6 | Authorize the Context7 MCP | Library docs for Claude | `/mcp` | done 2026-11-18 (re-authorize if it asks again) |
 | 7 | **Render account** (sign up with GitHub) | Live api (+ in-process worker); Telegram "pong"; closes Phase 1 | Render UI (Blueprint from `infra/render.yaml`) | **done**: [../services/render.md](../services/render.md) |
 | 8 | **Vercel** | Live web app | Vercel project `budbyte` | **done**: [../services/vercel.md](../services/vercel.md) |
-| 9 | Sentry + Langfuse accounts | Error tracking, LLM traces | `.env`, `.env.prod`, and `BUDBYTE_SENTRY_DSN` on Render | waiting (optional; Langfuse useful in Phase 2) |
-| 10 | Mistral / OpenRouter / NVIDIA NIM / Cloudflare keys | Extra LLM fallbacks | `.env` | optional |
+| 9 | Sentry account | Error tracking | `.env`, `.env.prod`, and `BUDBYTE_SENTRY_DSN` on Render | waiting (optional): [../services/observability.md](../services/observability.md) |
+| 10 | Mistral / OpenRouter / NVIDIA NIM / Cloudflare keys | Extra LLM fallbacks | `.env` | see U2-U5 below |
 | 11 | Free email domain + Brevo | Email magic-link login | `.env` | waiting (Telegram login works without it) |
 | 12 | GitGuardian incident 40831949 | Tidy dashboard only | GitGuardian | optional: mark false positive (PR #1 is merged; nothing blocked) |
+
+## Phase 2 owner tasks (U1-U7)
+Each links to its step-by-step. None needs a card; if a signup asks for one, stop and tell Claude. The gateway skips a provider while its key is missing, so none of these blocks coding.
+
+| # | Task | Where | Status |
+|---|---|---|---|
+| U1 | Langfuse project + keys (optional; tracing is off without them) | [../services/langfuse.md](../services/langfuse.md) | waiting |
+| U2 | Mistral key | [../services/mistral.md](../services/mistral.md) | waiting |
+| U3 | OpenRouter key (free models only) | [../services/openrouter.md](../services/openrouter.md) | waiting |
+| U4 | NVIDIA NIM key | [../services/nvidia-nim.md](../services/nvidia-nim.md) | waiting |
+| U5 | Cloudflare account id + Workers AI token | [../services/cloudflare-workers-ai.md](../services/cloudflare-workers-ai.md) | waiting |
+| U6 | Sentry DSN (optional) | [../services/observability.md](../services/observability.md) | waiting |
+| U7 | **At deploy:** Render env vars | [../services/render.md](../services/render.md) | at deploy time |
+
+U7 detail: `infra/render.yaml` already sets `BUDBYTE_REDIS_KEY_PREFIX=prod:`. You add `BUDBYTE_SESSION_SECRET` and `BUDBYTE_ENCRYPTION_KEY` (generate new ones for production; do not reuse the dev values), plus any provider and Langfuse keys from U1-U5. **Production now requires the session secret, the encryption key and `BUDBYTE_TELEGRAM_BOT_USERNAME`**; the api will not start without them. Set `BUDBYTE_WEB_ORIGIN` to the Vercel URL too if not done.
 
 Already done: GitHub repo `IBM07/bud_byte`, CodeRabbit installed, both Telegram bots created, dev bot token and webhook secrets in `.env`.
 
@@ -26,4 +41,4 @@ Production values (gitignored). Which variables production has, and which are st
 
 ## .env check (2026-11-29)
 Set and verified: database, Redis, Groq, Gemini, Telegram token + both secrets + bot username + admin id, worker idle wait, web origin, Langfuse host. Generated locally: session secret, encryption key.
-Still empty: Sentry DSN, Langfuse keys, optional provider keys, Brevo key, email sender, test DB/Redis URLs (CI provides its own).
+Still empty: Sentry DSN, Langfuse keys, Mistral/OpenRouter/NVIDIA/Cloudflare keys, Brevo key, email sender, test DB/Redis URLs (CI provides its own).

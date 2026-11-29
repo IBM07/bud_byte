@@ -1,4 +1,4 @@
-Status: open
+Status: done
 Type: chore
 Acceptance: ADR 0004 and 0005 accepted; docs/auth/telegram-login.md; GLOSSARY.md; service docs for mistral, openrouter, nvidia, cloudflare and langfuse; gemini.md corrected (Bearer on the OpenAI-compatible endpoint); upstash.md prefix rule; status docs current
 

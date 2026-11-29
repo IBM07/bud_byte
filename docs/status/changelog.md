@@ -3,6 +3,7 @@
 Newest first. One entry per increment.
 
 ## 2026-11-29
+- **Phase 2 started; wave 0 foundation** (`0754329`): spec, tickets, settings, Redis key builders, deps. Docs ticket (12): ADR 0004 (thin gateway), ADR 0005 (Telegram web login), [../auth/telegram-login.md](../auth/telegram-login.md), `GLOSSARY.md`, service docs for Mistral, OpenRouter, NVIDIA NIM, Cloudflare Workers AI and Langfuse, Gemini and Groq corrected, Upstash key-prefix rule, CLAUDE.md shared-Redis rule, status docs refreshed.
 - **Phase 1 close-out:** audit updated ([phase-1-audit.md](phase-1-audit.md)); retro added to [../retros/01-phase-1-foundations.md](../retros/01-phase-1-foundations.md).
 - **Retro fixes:** `tools/check_personal_emails.py` runs in `just lint` and CI (blocks personal emails in this public repo); TypeScript/YAML files forced to LF in `.gitattributes` (no more `schema.d.ts` noise after `just check`); docs follow "one home per fact" (`docs/status/README.md`), enforced by a CodeRabbit path rule.
 - **Web app live on Vercel** (via the Vercel CLI): https://budbyte.vercel.app, project `budbyte`, root `apps/web`, Node 22, `API_BASE_URL` = Render api; `/status` shows "All systems go"; `/api/readyz` through the rewrite all ok.
