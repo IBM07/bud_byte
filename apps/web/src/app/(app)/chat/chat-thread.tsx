@@ -117,7 +117,7 @@ export function ChatThread({ initial, timeZone, now }: { initial: ChatMessage[];
               className="flex items-center gap-3"
             >
               <LogoMark className="size-7" />
-              <span className="flex gap-1" aria-label="BudByte is typing">
+              <span className="flex gap-1" role="status" aria-label="BudByte is typing">
                 {[0, 1, 2].map((d) => (
                   <span
                     key={d}
@@ -140,7 +140,7 @@ export function ChatThread({ initial, timeZone, now }: { initial: ChatMessage[];
         className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 -mx-1 flex flex-col gap-2 bg-bg px-1 pb-3 pt-2 md:bottom-0 md:pb-6"
       >
         {draft === "" && !busy && (
-          <div className="scroll-fade-x flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]" aria-label="Suggestions">
+          <div className="scroll-fade-x flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]" role="group" aria-label="Suggestions">
             {SUGGESTIONS.map((s) => (
               <button
                 key={s}

@@ -29,7 +29,11 @@ const SECTIONS = [
 export default function SettingsPage() {
   return (
     <>
-      <PageHeader title="Settings" />
+      {/* Static, outside Suspense: it's the page's largest text, so it paints before the data streams in (LCP). */}
+      <PageHeader
+        title="Settings"
+        description="Your account and daily allowance, the AI providers BudByte runs on, how it nudges you, the computers it can act on, and your data."
+      />
       <nav aria-label="Settings sections" className="-mt-4 mb-10">
         <ul className="flex flex-wrap gap-x-5 gap-y-2 text-[0.9375rem]">
           {SECTIONS.map((s) => (
@@ -111,7 +115,7 @@ async function SettingsContent() {
 
 function SettingsSkeleton() {
   return (
-    <div className="flex flex-col gap-10" aria-busy="true" aria-label="Loading settings">
+    <div className="flex flex-col gap-10" role="status" aria-busy="true" aria-label="Loading settings">
       {Array.from({ length: 3 }, (_, i) => (
         <div key={i} className="flex flex-col gap-3">
           <Skeleton className="h-7 w-40" />

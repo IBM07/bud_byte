@@ -97,8 +97,9 @@ export function TodoBoard({ initial, timeZone, now }: { initial: Commitment[]; t
                 <h2 id={`col-${col.id}`} className="text-[1.1875rem] font-bold">
                   {col.title}
                 </h2>
-                <span className="text-[0.9375rem] tabular-nums text-fg-muted" aria-label={`${items.length} to-dos`}>
-                  {items.length}
+                <span className="text-[0.9375rem] tabular-nums text-fg-muted">
+                  <span aria-hidden="true">{items.length}</span>
+                  <span className="sr-only">{items.length} to-dos</span>
                 </span>
               </header>
               <ul className="flex min-h-24 flex-col gap-2">

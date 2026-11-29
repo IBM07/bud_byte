@@ -30,7 +30,7 @@ async function MemoryContent() {
 
 function MemorySkeleton() {
   return (
-    <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading memories">
+    <div className="flex flex-col gap-4" role="status" aria-busy="true" aria-label="Loading memories">
       <Skeleton className="h-11 w-56 rounded-full" />
       <Skeleton className="h-12 w-full" />
       <div className="flex gap-2">

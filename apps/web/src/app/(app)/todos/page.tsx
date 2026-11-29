@@ -32,7 +32,7 @@ async function BoardContent() {
 
 function BoardSkeleton() {
   return (
-    <div className="grid gap-6 xl:grid-cols-3 xl:gap-5" aria-busy="true" aria-label="Loading to-dos">
+    <div className="grid gap-6 xl:grid-cols-3 xl:gap-5" role="status" aria-busy="true" aria-label="Loading to-dos">
       {COLUMNS.map((c) => (
         <div key={c.id} className="flex flex-col gap-2 rounded-lg bg-surface-2/60 p-3 sm:p-4">
           <Skeleton className="mb-2 h-6 w-24" />

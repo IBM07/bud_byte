@@ -93,7 +93,7 @@ async function TodayContent() {
 
 function TodaySkeleton() {
   return (
-    <div className="flex flex-col gap-10" aria-busy="true" aria-label="Loading today">
+    <div className="flex flex-col gap-10" role="status" aria-busy="true" aria-label="Loading today">
       <div>
         <Skeleton className="h-12 w-3/4 max-w-md" />
         <Skeleton className="mt-3 h-6 w-2/3 max-w-sm" />

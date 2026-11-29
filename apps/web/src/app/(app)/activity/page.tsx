@@ -30,7 +30,7 @@ async function ActivityContent() {
 
 function ActivitySkeleton() {
   return (
-    <div className="flex flex-col gap-4" aria-busy="true" aria-label="Loading activity">
+    <div className="flex flex-col gap-4" role="status" aria-busy="true" aria-label="Loading activity">
       <div className="flex gap-2">
         {Array.from({ length: 5 }, (_, i) => (
           <Skeleton key={i} className="h-10 w-24 rounded-full" />

@@ -29,7 +29,7 @@ async function ChatContent() {
 
 function ChatSkeleton() {
   return (
-    <div className="flex flex-col gap-5" aria-busy="true" aria-label="Loading conversation">
+    <div className="flex flex-col gap-5" role="status" aria-busy="true" aria-label="Loading conversation">
       <Skeleton className="ml-auto h-12 w-2/3 max-w-sm rounded-lg" />
       <Skeleton className="h-20 w-3/4 max-w-md rounded-lg" />
       <Skeleton className="ml-auto h-12 w-1/2 max-w-xs rounded-lg" />
