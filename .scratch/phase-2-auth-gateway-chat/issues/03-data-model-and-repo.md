@@ -1,4 +1,4 @@
-Status: open
+Status: done
 Type: feature
 Acceptance: migration 0002 applies on a fresh Postgres (integration test); repo tests incl. IdentityConflict and race-safe get_or_create; a metadata test proves every per-user table has user_id ON DELETE CASCADE
 

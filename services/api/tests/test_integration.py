@@ -11,13 +11,16 @@ import os
 
 import httpx
 import pytest
+from alembic import command
 from asgi_lifespan import LifespanManager
 from pydantic import SecretStr
 from sqlalchemy import text
+from sqlalchemy.engine import Connection
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from budbyte_api.db import db_now, make_engine
 from budbyte_api.main import create_app
-from budbyte_api.migrate import run_migrations
+from budbyte_api.migrate import alembic_config, run_migrations
 from budbyte_api.queue import Lane, dequeue, enqueue
 from budbyte_api.redis_conn import close, redis_from_url
 from budbyte_api.settings import Settings
@@ -44,7 +47,7 @@ async def test_migrations_apply_and_are_safe_to_run_concurrently() -> None:
                 await conn.execute(text("SELECT version_num FROM alembic_version"))
             ).scalar_one()
         assert {"vector", "pgcrypto"} <= exts
-        assert version == "0001"
+        assert version == "0002"
         assert (await db_now(engine)).tzinfo is not None
     finally:
         await engine.dispose()
@@ -101,3 +104,34 @@ async def test_real_redis_rate_limiter_sets_ttl_once_per_window() -> None:
     finally:
         await r.delete(key)
         await close(r)
+
+
+async def _public_tables(engine: AsyncEngine) -> set[str]:
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+        )
+        return set(rows.scalars().all())
+
+
+def _alembic(conn: Connection, action: str, rev: str) -> None:
+    cfg = alembic_config()
+    cfg.attributes["connection"] = conn
+    (command.downgrade if action == "down" else command.upgrade)(cfg, rev)
+
+
+async def test_migration_0002_upgrade_downgrade_upgrade() -> None:
+    assert DB_URL
+    new_tables = {"users", "identities", "sessions", "magic_links", "provider_keys", "usage_daily"}
+    await run_migrations(DB_URL)
+    engine = make_engine(DB_URL)
+    try:
+        assert new_tables <= await _public_tables(engine)
+        async with engine.connect() as conn, conn.begin():
+            await conn.run_sync(_alembic, "down", "0001")
+        assert not new_tables & await _public_tables(engine)
+        async with engine.connect() as conn, conn.begin():
+            await conn.run_sync(_alembic, "up", "head")
+        assert new_tables <= await _public_tables(engine)
+    finally:
+        await engine.dispose()
