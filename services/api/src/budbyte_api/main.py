@@ -16,11 +16,15 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from budbyte_api import __version__
 from budbyte_api.db import make_engine
+from budbyte_api.llm.factory import build_gateway
+from budbyte_api.llm.gateway import Gateway
 from budbyte_api.logging import configure_logging
 from budbyte_api.migrate import run_migrations
 from budbyte_api.observability import init_sentry
 from budbyte_api.redis_conn import close, ping, redis_from_url
+from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.routes import health, telegram
+from budbyte_api.routes import settings as settings_routes
 from budbyte_api.settings import Settings, secret
 from budbyte_api.worker import run_worker
 
@@ -47,6 +51,7 @@ def create_app(
     *,
     redis: Redis | None = None,
     engine: AsyncEngine | None = None,
+    gateway: Gateway | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
 
@@ -74,6 +79,8 @@ def create_app(
         app.state.settings = settings
         app.state.redis = r
         app.state.engine = eng
+        gw = gateway or build_gateway(settings, r, RedisKeys(settings.redis_key_prefix), eng)
+        app.state.gateway = gw
         app.state.readiness_checks = {
             "database": check_db if eng is not None else None,
             "redis": check_redis,
@@ -107,6 +114,8 @@ def create_app(
         finally:
             if worker_task is not None:
                 await _stop_worker(worker_task, worker_stop)
+            if gateway is None:
+                await gw.aclose()
             if own_redis:
                 await close(r)
             if eng is not None and engine is None:
@@ -121,6 +130,7 @@ def create_app(
     )
     app.include_router(health.router)
     app.include_router(telegram.router)
+    app.include_router(settings_routes.router)
     return app
 
 
