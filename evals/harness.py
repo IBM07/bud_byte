@@ -235,4 +235,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # `-m evals.harness` runs this file as __main__, a second copy of the module whose task
+    # registry `evals.tasks` never sees; dispatch to the canonical import instead.
+    sys.exit(importlib.import_module("evals.harness").main())

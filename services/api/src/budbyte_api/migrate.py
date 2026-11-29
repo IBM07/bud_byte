@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
 from budbyte_api.db import make_engine
+from budbyte_api.graphs.checkpointer import setup_checkpointer
 
 log = structlog.get_logger()
 
@@ -43,6 +44,9 @@ async def run_migrations(database_url: str) -> None:
         async with engine.connect() as conn, conn.begin():
             await conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": ADVISORY_LOCK_KEY})
             await conn.run_sync(_upgrade)
+            # LangGraph checkpoint tables: own psycopg connection, but still inside this
+            # critical section, so concurrent boots serialize on the same advisory lock.
+            await setup_checkpointer(database_url)
         log.info("migrations.done")
     finally:
         await engine.dispose()
