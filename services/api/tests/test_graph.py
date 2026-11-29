@@ -291,15 +291,18 @@ def test_prompt_version_stable() -> None:
 def test_prompts_are_line_ending_independent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from budbyte_api.graphs import prompts as P
+    from budbyte_api.graphs import prompts as prompt_mod
 
-    lf = (P.PROMPTS_DIR / "companion.md").read_bytes().replace(b"\r\n", b"\n")
+    lf = (prompt_mod.PROMPTS_DIR / "companion.md").read_bytes().replace(b"\r\n", b"\n")
     (tmp_path / "companion.md").write_bytes(lf.replace(b"\n", b"\r\n"))
-    expected_text, expected_version = P.load_prompt("companion"), P.prompt_version("companion")
-    monkeypatch.setattr(P, "PROMPTS_DIR", tmp_path)
-    P._bytes.cache_clear()  # pyright: ignore[reportPrivateUsage]
+    expected_text, expected_version = (
+        prompt_mod.load_prompt("companion"),
+        prompt_mod.prompt_version("companion"),
+    )
+    monkeypatch.setattr(prompt_mod, "PROMPTS_DIR", tmp_path)
+    prompt_mod._bytes.cache_clear()  # pyright: ignore[reportPrivateUsage]
     try:
-        assert P.load_prompt("companion") == expected_text
-        assert P.prompt_version("companion") == expected_version
+        assert prompt_mod.load_prompt("companion") == expected_text
+        assert prompt_mod.prompt_version("companion") == expected_version
     finally:
-        P._bytes.cache_clear()  # pyright: ignore[reportPrivateUsage]
+        prompt_mod._bytes.cache_clear()  # pyright: ignore[reportPrivateUsage]

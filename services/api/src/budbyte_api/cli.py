@@ -11,6 +11,7 @@ from typing import Any
 
 import structlog
 
+from budbyte_api import aio
 from budbyte_api.logging import configure_logging
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings, secret
@@ -21,7 +22,9 @@ log = structlog.get_logger()
 def serve() -> None:
     import uvicorn
 
-    uvicorn.run(
+    from budbyte_api import aio
+
+    config = uvicorn.Config(
         "budbyte_api.main:app_factory",
         factory=True,
         host="0.0.0.0",  # noqa: S104 - container entrypoint
@@ -29,7 +32,9 @@ def serve() -> None:
         proxy_headers=True,
         forwarded_allow_ips="*",
         log_config=None,
+        loop="none",  # we own the loop (see budbyte_api.aio: Windows needs a selector loop)
     )
+    aio.run(uvicorn.Server(config).serve())
 
 
 def worker() -> None:
@@ -81,7 +86,7 @@ def set_webhook() -> None:
         async with TelegramClient(token) as tg:
             await tg.set_webhook(url, header)
 
-    asyncio.run(_go())
+    aio.run(_go())
     print("webhook set")
 
 
@@ -162,4 +167,4 @@ def dev_poll() -> None:
             await close(redis)
 
     with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(_go())
+        aio.run(_go())

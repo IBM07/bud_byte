@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import asyncio
+from collections.abc import AsyncGenerator
 from typing import Annotated, Any, Literal
 
 import structlog
@@ -81,26 +82,49 @@ def _error(code: ErrorCode) -> str:
     return _sse("error", ErrorEvent(code=code, message=ERROR_MESSAGES[code]))
 
 
-async def _stream(chat: ChatService, user_id: str, text: str) -> AsyncIterator[str]:
-    yield ": ok\n\n"  # flushes headers through buffering proxies at once
+# Turns that outlive their HTTP response (client closed the tab / lost signal). Holding a
+# reference keeps them from being garbage-collected before the reply is checkpointed.
+_DETACHED: set[asyncio.Task[None]] = set()
+_END = object()
+
+
+async def _produce(chat: ChatService, user_id: str, text: str, out: asyncio.Queue[object]) -> None:
+    """Run the whole turn regardless of the client, pushing SSE frames into ``out``."""
     try:
         async for event in chat.turn(user_id, "web", text):
             if isinstance(event, TurnDelta):
-                yield _sse("token", TokenEvent(text=event.text))
+                out.put_nowait(_sse("token", TokenEvent(text=event.text)))
             else:
-                yield _sse(
-                    "done", DoneEvent(message_id=event.message_id, tier=event.tier, chips=[])
+                out.put_nowait(
+                    _sse("done", DoneEvent(message_id=event.message_id, tier=event.tier, chips=[]))
                 )
     except TurnBusy:
-        yield _error("busy")
+        out.put_nowait(_error("busy"))
     except QuotaExhausted:
-        yield _error("quota")
+        out.put_nowait(_error("quota"))
     except AllProvidersFailed:
-        yield _error("providers_down")
+        out.put_nowait(_error("providers_down"))
     except Exception as exc:
         # Never leak exception text to the client.
         log.error("chat.turn_failed", error=type(exc).__name__)
-        yield _error("internal")
+        out.put_nowait(_error("internal"))
+    finally:
+        out.put_nowait(_END)
+
+
+async def _stream(chat: ChatService, user_id: str, text: str) -> AsyncGenerator[str]:
+    """Relay frames to the client. If the client disconnects, the turn keeps running to the
+    end so the buddy's reply is still saved (it shows up in history and on Telegram)."""
+    out: asyncio.Queue[object] = asyncio.Queue()
+    task = asyncio.create_task(_produce(chat, user_id, text, out))
+    _DETACHED.add(task)
+    task.add_done_callback(_DETACHED.discard)
+    yield ": ok\n\n"  # flushes headers through buffering proxies at once
+    while True:
+        frame = await out.get()
+        if frame is _END:
+            return
+        yield str(frame)
 
 
 @router.post(

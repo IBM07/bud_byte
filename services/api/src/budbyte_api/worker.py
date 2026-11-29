@@ -243,4 +243,6 @@ def main() -> None:
                 signal.signal(sig, lambda _signum, _frame: stop.set())  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
         await run_worker(settings, stop)
 
-    asyncio.run(_run())
+    from budbyte_api import aio
+
+    aio.run(_run())

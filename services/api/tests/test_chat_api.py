@@ -175,3 +175,33 @@ async def test_openapi_documents_the_sse_route(web: httpx.AsyncClient) -> None:
     spec = (await web.get("/openapi.json")).json()
     post = spec["paths"]["/chat/messages"]["post"]
     assert "text/event-stream" in post["responses"]["200"]["content"]
+
+
+async def test_turn_finishes_even_if_the_client_disconnects() -> None:
+    """Closing the tab mid-reply must not cancel the turn (the reply still gets saved)."""
+    import asyncio
+    from typing import cast
+
+    from budbyte_api.chat.service import ChatService
+    from budbyte_api.graphs import TurnDelta, TurnDone
+    from budbyte_api.routes import chat as chat_routes
+
+    gate = asyncio.Event()
+    finished = asyncio.Event()
+
+    class SlowChat:
+        async def turn(self, user_id: str, channel: str, text: str):  # type: ignore[no-untyped-def]
+            yield TurnDelta("Hel")
+            await gate.wait()
+            yield TurnDelta("lo")
+            finished.set()
+            yield TurnDone(message_id="m1", tier="full", text="Hello")
+
+    stream = chat_routes._stream(cast(ChatService, SlowChat()), "u1", "hi")  # pyright: ignore[reportPrivateUsage]
+    assert await anext(stream) == ": ok\n\n"
+    assert "Hel" in await anext(stream)
+    await stream.aclose()  # the client went away
+    gate.set()
+    await asyncio.wait_for(finished.wait(), 5)
+    detached = chat_routes._DETACHED  # pyright: ignore[reportPrivateUsage]
+    await asyncio.wait_for(asyncio.gather(*detached), 5)
