@@ -1,4 +1,4 @@
-Status: open
+Status: done
 Type: feature
 Blocked by: 04
 Acceptance: graph tests with a fake gateway: routing, the low-confidence clarifier, coming-soon intents never claim to save anything, the no_llm template, streaming deltas then done, history; checkpointer setup runs under the migration lock (integration); route and injection runners are registered with the eval harness

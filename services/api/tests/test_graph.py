@@ -1,0 +1,281 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from itertools import count
+from typing import Any
+
+import pytest
+from langgraph.checkpoint.memory import InMemorySaver
+
+from budbyte_api.graphs import (
+    Graph,
+    Route,
+    TurnDelta,
+    TurnDone,
+    TurnEvent,
+    build_graph,
+    classify,
+    history,
+    run_turn,
+)
+from budbyte_api.graphs.companion import (
+    APOLOGY_TEMPLATE,
+    NOT_YET_BUILT,
+    quota_reply,
+    system_prompt,
+)
+from budbyte_api.graphs.prompts import load_prompt, prompt_version
+from budbyte_api.llm.types import (
+    AllProvidersFailed,
+    LLMRequest,
+    LLMResult,
+    QuotaExhausted,
+    StreamDone,
+    StreamEvent,
+    TextDelta,
+    Tier,
+    Usage,
+)
+
+CANARY = "CANARY-test1234"
+RETRY_AT = datetime(2026, 3, 2, 0, 0, tzinfo=UTC)
+
+
+def _result(text: str = "", parsed: Route | None = None, tier: Tier = "full") -> LLMResult:
+    return LLMResult(text, parsed, "fake", "m", tier, Usage(), 1)
+
+
+class FakeGateway:
+    """Scripted LLMGateway: one route answer (or error) and one reply script per call."""
+
+    def __init__(self) -> None:
+        self.route: Route | Exception = Route(intent="chat", confidence=0.95)
+        self.replies: list[list[str] | Exception] = []
+        self.requests: list[LLMRequest] = []
+        self.tier: Tier = "full"
+
+    async def complete(self, req: LLMRequest) -> LLMResult:
+        self.requests.append(req)
+        if isinstance(self.route, Exception):
+            raise self.route
+        return _result(self.route.model_dump_json(), self.route)
+
+    def stream(self, req: LLMRequest) -> AsyncIterator[StreamEvent]:
+        self.requests.append(req)
+        script = self.replies.pop(0) if self.replies else ["ok"]
+
+        async def gen() -> AsyncIterator[StreamEvent]:
+            if isinstance(script, Exception):
+                raise script
+            for piece in script:
+                yield TextDelta(piece)
+            yield StreamDone(_result("".join(script), tier=self.tier))
+
+        return gen()
+
+    async def validate_key(self, provider: str, api_key: str) -> bool:
+        return True
+
+    def by_task(self, task: str) -> list[LLMRequest]:
+        return [r for r in self.requests if r.task == task]
+
+
+def make_graph(gw: FakeGateway, checkpointer: Any = None) -> Graph:
+    ticks = count()
+    ids = count()
+    return build_graph(
+        gw,
+        checkpointer,
+        canary=CANARY,
+        clock=lambda: datetime(2026, 3, 1, 12, 0, next(ticks), tzinfo=UTC),
+        new_id=lambda: f"buddy-{next(ids)}",
+    )
+
+
+async def turn(
+    graph: Graph, text: str, *, user: str = "u1", channel: str = "web"
+) -> list[TurnEvent]:
+    return [e async for e in run_turn(graph, user_id=user, channel=channel, text=text)]
+
+
+async def test_routes_to_companion_and_streams_then_done() -> None:
+    gw = FakeGateway()
+    gw.replies = [["Hey ", "there", "!"]]
+    events = await turn(make_graph(gw, InMemorySaver()), "hi buddy")
+    assert events[:-1] == [TurnDelta("Hey "), TurnDelta("there"), TurnDelta("!")]
+    done = events[-1]
+    assert isinstance(done, TurnDone)
+    assert (done.text, done.tier, done.message_id) == ("Hey there!", "full", "buddy-0")
+    assert [r.task for r in gw.requests] == ["route", "agent"]
+
+
+async def test_route_request_shape() -> None:
+    gw = FakeGateway()
+    await turn(make_graph(gw), "hi")
+    req = gw.by_task("route")[0]
+    assert req.response_model is Route
+    assert req.prompt_version == prompt_version("router")
+    assert req.temperature <= 0.1
+    assert req.user_id == "u1"
+
+
+async def test_classify_returns_route() -> None:
+    gw = FakeGateway()
+    gw.route = Route(intent="help", confidence=0.8)
+    assert await classify(gw, "what can you do", []) == gw.route
+
+
+async def test_low_confidence_asks_one_clarifying_question() -> None:
+    gw = FakeGateway()
+    gw.route = Route(intent="chat", confidence=0.3)
+    await turn(make_graph(gw), "the thing from before")
+    system = gw.by_task("agent")[0].messages[0]["content"]
+    assert "exactly one short, friendly clarifying question" in system
+
+
+@pytest.mark.parametrize("intent", sorted(NOT_YET_BUILT))
+async def test_not_yet_built_intents_get_coming_soon_instruction(intent: str) -> None:
+    gw = FakeGateway()
+    gw.route = Route.model_validate({"intent": intent, "confidence": 0.9})
+    gw.replies = [["That's coming soon, nothing saved."]]
+    events = await turn(make_graph(gw), "remember my gate code is 1234")
+    system = gw.by_task("agent")[0].messages[0]["content"]
+    assert "coming soon" in system
+    assert "NOT saved, set or done anything" in system
+    assert isinstance(events[-1], TurnDone)
+    assert events[-1].text == "That's coming soon, nothing saved."  # reply came from the LLM
+
+
+async def test_help_and_chat_sections() -> None:
+    assert "what you can do" in system_prompt(Route(intent="help", confidence=0.9), CANARY)
+    chat = system_prompt(Route(intent="chat", confidence=0.9), CANARY)
+    assert "Reply naturally" in chat
+    assert "coming soon" in chat  # base prompt always carries the honesty rules
+
+
+def test_system_prompt_embeds_canary_and_marks_untrusted() -> None:
+    prompt = system_prompt(Route(intent="chat", confidence=0.9), CANARY)
+    assert CANARY in prompt
+    assert "{canary}" not in prompt
+    assert "untrusted" in prompt
+
+
+async def test_quota_exhausted_at_route_uses_template_and_tier() -> None:
+    gw = FakeGateway()
+    gw.route = QuotaExhausted("no_llm", RETRY_AT)
+    events = await turn(make_graph(gw), "hello")
+    done = events[-1]
+    assert isinstance(done, TurnDone)
+    assert done.tier == "no_llm"
+    assert done.text == (
+        "I'm on a tight budget right now, so I can't think deeply until 00:00 UTC on Mar 02. "
+        "I still logged your message."
+    )
+    assert events[0] == TurnDelta(done.text)
+    assert gw.by_task("agent") == []  # no LLM call for the template
+    assert CANARY not in done.text
+
+
+async def test_quota_exhausted_at_companion_uses_template() -> None:
+    gw = FakeGateway()
+    gw.replies = [QuotaExhausted("no_llm", RETRY_AT)]
+    events = await turn(make_graph(gw), "hello")
+    done = events[-1]
+    assert isinstance(done, TurnDone)
+    assert done.tier == "no_llm"
+    assert done.text == quota_reply(RETRY_AT)
+
+
+def test_quota_reply_without_time() -> None:
+    assert "for a while" in quota_reply(None)
+
+
+async def test_all_providers_failed_apology_at_route() -> None:
+    gw = FakeGateway()
+    gw.route = AllProvidersFailed([])
+    events = await turn(make_graph(gw), "hello")
+    done = events[-1]
+    assert isinstance(done, TurnDone)
+    assert (done.tier, done.text) == ("no_llm", APOLOGY_TEMPLATE)
+    assert gw.by_task("agent") == []
+
+
+async def test_all_providers_failed_apology_at_companion() -> None:
+    gw = FakeGateway()
+    gw.replies = [AllProvidersFailed([])]
+    done = (await turn(make_graph(gw), "hello"))[-1]
+    assert isinstance(done, TurnDone)
+    assert (done.tier, done.text) == ("no_llm", APOLOGY_TEMPLATE)
+
+
+def test_templates_never_contain_canary_or_claims() -> None:
+    for text in (APOLOGY_TEMPLATE, quota_reply(RETRY_AT), quota_reply(None)):
+        assert "CANARY" not in text
+        assert "saved your" not in text.lower()
+
+
+async def test_small_tier_is_reported() -> None:
+    gw = FakeGateway()
+    gw.tier = "small"
+    done = (await turn(make_graph(gw), "hello"))[-1]
+    assert isinstance(done, TurnDone)
+    assert done.tier == "small"
+
+
+async def test_history_spans_channels_on_one_thread() -> None:
+    gw = FakeGateway()
+    gw.replies = [["one"], ["two"]]
+    graph = make_graph(gw, InMemorySaver())
+    await turn(graph, "from telegram", channel="telegram")
+    await turn(graph, "from web", channel="web")
+    turns = await history(graph, "u1")
+    assert [(t["role"], t["text"], t["channel"]) for t in turns] == [
+        ("user", "from telegram", "telegram"),
+        ("buddy", "one", "telegram"),
+        ("user", "from web", "web"),
+        ("buddy", "two", "web"),
+    ]
+    assert [t["at"] for t in turns] == sorted(t["at"] for t in turns)
+    # the second companion call saw the first exchange
+    second = gw.by_task("agent")[1].messages
+    assert [m["content"] for m in second[1:]] == ["from telegram", "one", "from web"]
+    assert await history(graph, "u1", limit=2) == turns[-2:]
+    assert await history(graph, "someone-else") == []
+
+
+async def test_stale_failure_does_not_leak_into_next_turn() -> None:
+    gw = FakeGateway()
+    graph = make_graph(gw, InMemorySaver())
+    gw.route = AllProvidersFailed([])
+    await turn(graph, "first")
+    gw.route = Route(intent="chat", confidence=0.9)
+    gw.replies = [["fine now"]]
+    done = (await turn(graph, "second"))[-1]
+    assert isinstance(done, TurnDone)
+    assert (done.text, done.tier) == ("fine now", "full")
+
+
+async def test_companion_uses_only_last_20_turns() -> None:
+    gw = FakeGateway()
+    graph = make_graph(gw, InMemorySaver())
+    for i in range(14):
+        await turn(graph, f"m{i}")
+    messages = gw.by_task("agent")[-1].messages
+    assert len(messages) - 1 <= 20
+    assert messages[-1]["content"] == "m13"
+    assert messages[1]["role"] == "user"
+
+
+async def test_message_id_is_kept_on_user_turn() -> None:
+    gw = FakeGateway()
+    graph = make_graph(gw, InMemorySaver())
+    _ = [e async for e in run_turn(graph, user_id="u1", channel="web", text="x", message_id="m-1")]
+    assert (await history(graph, "u1"))[0]["id"] == "m-1"
+
+
+def test_prompt_version_stable() -> None:
+    assert prompt_version("companion") == prompt_version("companion")
+    assert len(prompt_version("companion")) == 12
+    assert prompt_version("companion") != prompt_version("router")
+    assert "{canary}" in load_prompt("companion")
