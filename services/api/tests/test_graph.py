@@ -169,7 +169,7 @@ async def test_quota_exhausted_at_route_uses_template_and_tier() -> None:
     assert isinstance(done, TurnDone)
     assert done.tier == "no_llm"
     assert done.text == (
-        "I'm on a tight budget right now, so I can't think deeply until 00:00 UTC on Mar 02. "
+        "I'm on a tight budget right now, so I can't think deeply until midnight UTC. "
         "I still logged your message."
     )
     assert events[0] == TurnDelta(done.text)
@@ -185,6 +185,12 @@ async def test_quota_exhausted_at_companion_uses_template() -> None:
     assert isinstance(done, TurnDone)
     assert done.tier == "no_llm"
     assert done.text == quota_reply(RETRY_AT)
+
+
+def test_quota_reply_precise_fallback_when_not_midnight() -> None:
+    text = quota_reply(datetime(2026, 3, 2, 14, 30, tzinfo=UTC))
+    assert "until 14:30 UTC on Mar 02" in text
+    assert "midnight" not in text
 
 
 def test_quota_reply_without_time() -> None:

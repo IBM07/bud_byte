@@ -35,5 +35,4 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
       - run: uv sync --all-packages --frozen
-      # Drop --allow-missing once ticket 08 registers the route + injection runners.
-      - run: uv run python -m evals.harness --mode replay --tasks route,injection --allow-missing
+      - run: uv run python -m evals.harness --mode replay --tasks route,injection,companion

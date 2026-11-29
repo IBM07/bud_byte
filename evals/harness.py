@@ -210,28 +210,35 @@ def main(argv: Sequence[str] | None = None) -> int:
     load_registered_tasks()
 
     cassettes = EVALS_DIR / "cassettes"
-    if args.mode == "replay":
-
-        def gateway_for(task: str) -> LLMGateway:
-            return CassetteGateway(cassettes / f"{task}.jsonl")
-
-    else:
-        from evals.live import build_live_gateway
-
-        live = build_live_gateway()
-
-        def gateway_for(task: str) -> LLMGateway:
-            return RecordingGateway(live, cassettes / f"{task}.jsonl")
-
     try:
-        return asyncio.run(
-            run_all(
-                tasks, gateway_for=gateway_for, split=args.split, allow_missing=args.allow_missing
+        if args.mode == "replay":
+            return asyncio.run(
+                run_all(
+                    tasks,
+                    gateway_for=lambda task: CassetteGateway(cassettes / f"{task}.jsonl"),
+                    split=args.split,
+                    allow_missing=args.allow_missing,
+                )
             )
-        )
+        return asyncio.run(_record(tasks, cassettes, args.split, args.allow_missing))
     except CassetteMiss as exc:
         print(f"CASSETTE MISS: {exc}", file=sys.stderr)
         return 2
+
+
+async def _record(tasks: Sequence[str], cassettes: Path, split: str, allow_missing: bool) -> int:
+    from evals.live import build_live_gateway
+
+    live = build_live_gateway()
+    try:
+        return await run_all(
+            tasks,
+            gateway_for=lambda task: RecordingGateway(live, cassettes / f"{task}.jsonl"),
+            split=split,
+            allow_missing=allow_missing,
+        )
+    finally:
+        await live.aclose()
 
 
 if __name__ == "__main__":
