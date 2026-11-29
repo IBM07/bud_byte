@@ -25,7 +25,7 @@ export default defineConfig({
         {
           command: "node e2e/mock-api.mjs",
           url: `http://localhost:${MOCK_API_PORT}/healthz`,
-          env: { MOCK_API_PORT: String(MOCK_API_PORT) },
+          env: { MOCK_API_PORT: String(MOCK_API_PORT), WEB_PORT: String(PORT) },
           reuseExistingServer: !process.env.CI,
         },
         {

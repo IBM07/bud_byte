@@ -1,0 +1,56 @@
+import { randomUUID } from "node:crypto";
+
+import { expect, test as base } from "@playwright/test";
+
+const MOCK_API_PORT = Number(process.env.MOCK_API_PORT ?? 8765);
+
+export interface MockControls {
+  /** Session token of this test; the mock API keeps its state (keys, usage, chat) per token. */
+  token: string;
+  /** Change this session's mock state, e.g. { tier: "small" }. */
+  set(patch: { tier?: "full" | "small" | "no_llm" | "queued"; creditsUsed?: number; creditsLimit?: number }): Promise<void>;
+}
+
+/**
+ * Every test gets its own signed-in session on the mock API, so parallel tests never share state.
+ * Import `test` and `expect` from here, not from @playwright/test. Use `test.use({ signedIn: false })`
+ * for flows that start signed out and `onboarded: false` for a first sign-in.
+ */
+export const test = base.extend<{ signedIn: boolean; onboarded: boolean; mock: MockControls }>({
+  signedIn: [true, { option: true }],
+  onboarded: [true, { option: true }],
+
+  mock: async ({}, provide) => {
+    const token = `e2e-${randomUUID()}`;
+    await provide({
+      token,
+      async set(patch) {
+        const res = await fetch(`http://localhost:${MOCK_API_PORT}/__mock/state`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-mock-session": token },
+          body: JSON.stringify(patch),
+        });
+        if (!res.ok) throw new Error(`mock state update failed: ${res.status}`);
+      },
+    });
+  },
+
+  context: async ({ context, signedIn, onboarded, mock, baseURL }, provide) => {
+    // Onboarding is remembered per browser; most tests are about someone who already finished it.
+    if (onboarded) {
+      await context.addInitScript(() => {
+        try {
+          window.localStorage.setItem("bb_onboarded", "1");
+        } catch {
+          // ignore
+        }
+      });
+    }
+    if (signedIn && baseURL) {
+      await context.addCookies([{ name: "bb_session", value: mock.token, url: baseURL, httpOnly: true, sameSite: "Lax" }]);
+    }
+    await provide(context);
+  },
+});
+
+export { expect };

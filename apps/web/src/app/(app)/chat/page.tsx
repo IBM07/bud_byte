@@ -24,7 +24,7 @@ export default function ChatPage() {
 
 async function ChatContent() {
   const chat = await getChat();
-  return <ChatThread initial={chat.messages} timeZone={chat.timezone} now={chat.now} />;
+  return <ChatThread initial={chat.messages} initialTier={chat.tier} timeZone={chat.timezone} now={chat.now} />;
 }
 
 function ChatSkeleton() {

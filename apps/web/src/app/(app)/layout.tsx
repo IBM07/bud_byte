@@ -1,9 +1,10 @@
 import { Suspense, ViewTransition } from "react";
 
-import { ApprovalsBadge, PreviewBadge } from "@/components/shell/badges";
+import { ApprovalsBadge } from "@/components/shell/badges";
+import { PreviewBadge } from "@/components/shell/preview-badge";
+import { SessionGuard } from "@/components/shell/session-guard";
 import { BottomNav, MobileHeader, SideNav } from "@/components/shell/app-nav";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { PREVIEW_MODE } from "@/lib/data";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   const badge = (
@@ -11,7 +12,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
       <ApprovalsBadge />
     </Suspense>
   );
-  const preview = PREVIEW_MODE ? <PreviewBadge /> : null;
+  const preview = <PreviewBadge />;
 
   return (
     <div className="flex min-h-dvh flex-1">
@@ -44,6 +45,9 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
       </div>
 
       <BottomNav approvalsBadge={badge} />
+      <Suspense fallback={null}>
+        <SessionGuard />
+      </Suspense>
     </div>
   );
 }

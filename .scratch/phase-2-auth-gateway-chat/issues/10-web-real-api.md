@@ -1,4 +1,4 @@
-Status: open
+Status: done
 Type: feature
 Blocked by: 09 (API contract only; can start from the spec)
 Acceptance: e2e (mock API extended): sign-in deep link + polling -> /today; signed-out redirect; chat streams tokens and shows the tier; settings BYOK save/remove and linked accounts; screenshots in both themes, desktop and mobile; no console errors; lint/typecheck/build green

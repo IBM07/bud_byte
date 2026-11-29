@@ -101,20 +101,40 @@ export interface Device {
   pairedAt: ISODate;
 }
 
-export interface Provider {
-  id: string;
-  name: string;
-  role: string;
-  status: "healthy" | "cooling-down" | "down";
-  /** True when the user supplied their own key (BYOK). */
-  byok: boolean;
+// TODO(gen): the Phase 2 types below mirror the spec (Auth API, Quota and BYOK, Chat API).
+// Replace them with @budbyte/api-client types once the client is regenerated.
+
+/** Gateway degradation ladder. `small` = lighter models, `no_llm` = template replies. */
+export type LlmTier = "full" | "small" | "no_llm" | "queued";
+
+export interface Identity {
+  kind: string;
+  username: string | null;
 }
 
-export interface Quota {
-  usedToday: number;
-  dailyLimit: number;
-  /** Degradation ladder tier (plan §5). */
-  mode: "full" | "small-models" | "no-llm" | "queued";
+/** GET /me. */
+export interface Me {
+  id: string;
+  display_name: string;
+  timezone: string;
+  is_admin: boolean;
+  identities: Identity[];
+}
+
+/** GET /settings/providers. Never contains the key itself. */
+export interface Provider {
+  id: string;
+  label: string;
+  shared_available: boolean;
+  byok: { last4: string } | null;
+}
+
+/** GET /usage/today. */
+export interface Usage {
+  tier: LlmTier;
+  credits_used: number;
+  credits_limit: number;
+  byok: boolean;
 }
 
 export interface NudgePrefs {
@@ -146,13 +166,14 @@ export interface ChatData {
   now: number;
   timezone: string;
   messages: ChatMessage[];
+  tier: LlmTier;
 }
 
 export interface SettingsData {
   now: number;
-  user: User;
+  me: Me;
   providers: Provider[];
-  quota: Quota;
+  usage: Usage;
   nudges: NudgePrefs;
   devices: Device[];
 }

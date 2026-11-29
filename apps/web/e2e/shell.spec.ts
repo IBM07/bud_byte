@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 const ROUTES: { path: string; name: string; heading?: RegExp }[] = [
   { path: "/today", name: "Today", heading: /^(Good (morning|afternoon|evening)|Still up), / },
@@ -46,16 +46,17 @@ test.describe("app shell", () => {
     await page.getByRole("radio", { name: "Dark" }).click();
     await expect(page.locator("html")).toHaveClass(/dark/);
   });
+});
 
-  test("mobile shows the bottom bar and the More sheet", async ({ browser }) => {
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
-    const page = await ctx.newPage();
+test.describe("app shell on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("mobile shows the bottom bar and the More sheet", async ({ page }) => {
     await page.goto("/today");
     await page.getByRole("button", { name: /More/ }).click();
     const sheet = page.getByRole("dialog", { name: "More" });
     await expect(sheet).toBeVisible();
     await sheet.getByRole("link", { name: /^Settings/ }).click();
     await expect(page).toHaveURL(/\/settings$/);
-    await ctx.close();
   });
 });

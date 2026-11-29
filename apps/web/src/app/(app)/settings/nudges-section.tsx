@@ -40,6 +40,7 @@ export function NudgesSection({ initial }: { initial: NudgePrefs }) {
   return (
     <SettingsSection
       id="nudges"
+      preview
       title="Nudges"
       description="How and when BudByte reminds you. It also learns which timing works for you and adjusts within these limits."
     >

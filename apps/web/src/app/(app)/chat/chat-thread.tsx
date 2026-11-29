@@ -2,31 +2,49 @@
 
 import { ArrowUp, Clock, ListChecks, Pencil, Sparkles, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { useRouter } from "next/navigation";
 import { Popover } from "radix-ui";
 import { Fragment, useEffect, useRef, useState } from "react";
 
 import { LogoMark } from "@/components/shell/logo";
 import { Button } from "@/components/ui/button";
 import { Highlight } from "@/components/ui/highlight";
+import { LlmTierBadge } from "@/components/ui/llm-tier-badge";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
-import { actions } from "@/lib/data/actions";
-import { planReply } from "@/lib/data/mock-reply";
-import type { ChatChip, ChatMessage } from "@/lib/data/types";
+import { CHAT_ERROR_COPY, streamChat } from "@/lib/chat-stream";
+import type { ChatChip, ChatMessage, LlmTier } from "@/lib/data/types";
 import { formatDay, formatTime } from "@/lib/format";
+import { LLM_TIERS } from "@/lib/llm-tier";
 import { duration, spring } from "@/lib/motion";
 
 const SUGGESTIONS = ["Remind me to call the dentist", "Where was I?", "Sam prefers tea after 4 pm"];
 const CHANNEL_LABEL = { telegram: "via Telegram", web: "", desktop: "via the desktop app" } as const;
 
-export function ChatThread({ initial, timeZone, now }: { initial: ChatMessage[]; timeZone: string; now: number }) {
+export function ChatThread({
+  initial,
+  initialTier,
+  timeZone,
+  now,
+}: {
+  initial: ChatMessage[];
+  initialTier: LlmTier;
+  timeZone: string;
+  now: number;
+}) {
+  const router = useRouter();
   const [messages, setMessages] = useState(initial);
+  const [tier, setTier] = useState(initialTier);
+  const abortRef = useRef<AbortController | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [freshIds, setFreshIds] = useState<Set<string>>(new Set());
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const toast = useToast();
+
+  // Stop reading the stream when the user leaves the screen.
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   useEffect(() => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -38,34 +56,59 @@ export function ChatThread({ initial, timeZone, now }: { initial: ChatMessage[];
     if (!body || busy) return;
     setDraft("");
     setBusy(true);
-    const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: "user", text: body, at: new Date().toISOString(), channel: "web" };
+    const stamp = Date.now();
+    const userMsg: ChatMessage = { id: `u-${stamp}`, role: "user", text: body, at: new Date().toISOString(), channel: "web" };
+    const replyId = `b-${stamp}`;
     // Optimistic: the message is on screen before the server hears about it.
     setMessages((m) => [...m, userMsg]);
-    const res = await actions.sendMessage(body);
-    if (!res.ok) {
-      setMessages((m) => m.filter((x) => x.id !== userMsg.id));
-      setDraft(body);
-      setBusy(false);
-      toast({ title: "Message not sent", description: "Check your connection and try again.", tone: "danger" });
-      return;
-    }
 
-    const plan = planReply(body);
-    const replyId = `b-${Date.now()}`;
-    await new Promise((r) => setTimeout(r, 500));
-    setMessages((m) => [...m, { id: replyId, role: "buddy", text: "", at: new Date().toISOString(), channel: "web" }]);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let started = false;
+    let failed = false;
 
-    // Stream word by word (the real API streams tokens the same way).
-    const words = plan.text.split(" ");
-    for (let i = 1; i <= words.length; i++) {
-      await new Promise((r) => setTimeout(r, 28));
-      const partial = words.slice(0, i).join(" ");
-      setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: partial } : x)));
-    }
-    setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, chips: plan.chips } : x)));
-    setFreshIds((s) => new Set(s).add(replyId));
+    await streamChat(
+      body,
+      {
+        onToken: (delta) => {
+          if (!started) {
+            started = true;
+            setMessages((m) => [...m, { id: replyId, role: "buddy", text: delta, at: new Date().toISOString(), channel: "web" }]);
+          } else {
+            setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, text: x.text + delta } : x)));
+          }
+        },
+        onDone: (d) => {
+          setTier(d.tier);
+          if (started) {
+            setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, chips: d.chips } : x)));
+            setFreshIds((f) => new Set(f).add(replyId));
+          }
+        },
+        onError: (code) => {
+          failed = true;
+          if (code === "unauthorized") {
+            router.replace("/sign-in?expired=1");
+            return;
+          }
+          // Nothing streamed yet: roll the optimistic message back and give the text back to the user.
+          if (!started) {
+            setMessages((m) => m.filter((x) => x.id !== userMsg.id));
+            setDraft(body);
+          }
+          toast({
+            title: code === "quota" ? "Daily allowance used" : "Message not sent",
+            description: CHAT_ERROR_COPY[code],
+            tone: "danger",
+          });
+        },
+      },
+      controller.signal,
+    );
+
+    if (controller.signal.aborted) return; // unmounted: leave state alone
+    if (!failed) inputRef.current?.focus();
     setBusy(false);
-    inputRef.current?.focus();
   };
 
   const updateChip = (messageId: string, chipId: string, next: ChatChip | null) =>
@@ -139,6 +182,12 @@ export function ChatThread({ initial, timeZone, now }: { initial: ChatMessage[];
         }}
         className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 -mx-1 flex flex-col gap-2 bg-bg px-1 pb-3 pt-2 md:bottom-0 md:pb-6"
       >
+        {tier !== "full" && (
+          <p role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[0.875rem] text-fg-muted">
+            <LlmTierBadge tier={tier} />
+            <span>{LLM_TIERS[tier].meaning}</span>
+          </p>
+        )}
         {draft === "" && !busy && (
           <div className="scroll-fade-x flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]" aria-label="Suggestions">
             {SUGGESTIONS.map((s) => (

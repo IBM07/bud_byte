@@ -13,29 +13,27 @@ import type { Provider } from "@/lib/data/types";
 
 import { SettingsSection } from "./section";
 
-const STATUS: Record<Provider["status"], { label: string; dot: string }> = {
-  healthy: { label: "Working", dot: "bg-success" },
-  "cooling-down": { label: "Busy, resting a few minutes", dot: "bg-warning" },
-  down: { label: "Not responding", dot: "bg-danger" },
-};
-
 export function ProvidersSection({ initial }: { initial: Provider[] }) {
   const [providers, setProviders] = useState(initial);
   const [editing, setEditing] = useState<Provider | null>(null);
   const toast = useToast();
 
-  const setByok = (id: string, byok: boolean) =>
+  const setByok = (id: string, byok: Provider["byok"]) =>
     setProviders((list) => list.map((p) => (p.id === id ? { ...p, byok } : p)));
 
   const remove = async (p: Provider) => {
-    setByok(p.id, false);
+    const previous = p.byok;
+    setByok(p.id, null);
     const res = await actions.removeProviderKey(p.id);
     if (!res.ok) {
-      setByok(p.id, true);
+      setByok(p.id, previous);
       toast({ title: "Couldn't remove the key", tone: "danger" });
       return;
     }
-    toast({ title: "Key removed", description: `${p.name} is back on the shared free tier.` });
+    toast({
+      title: "Key removed",
+      description: p.shared_available ? `${p.label} is back on the shared free tier.` : `${p.label} is off until you add a key.`,
+    });
   };
 
   return (
@@ -48,11 +46,13 @@ export function ProvidersSection({ initial }: { initial: Provider[] }) {
         {providers.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3.5 sm:px-5">
             <div className="min-w-0 flex-1">
-              <p className="font-medium">{p.name}</p>
-              <p className="text-[0.9375rem] text-fg-muted">{p.role}</p>
+              <p className="font-medium">{p.label}</p>
               <p className="mt-1 inline-flex items-center gap-2 text-[0.875rem] text-fg-muted">
-                <span className={cn("size-2 rounded-full", STATUS[p.status].dot)} aria-hidden="true" />
-                {STATUS[p.status].label}
+                <span
+                  className={cn("size-2 rounded-full", p.byok || p.shared_available ? "bg-success" : "bg-warning")}
+                  aria-hidden="true"
+                />
+                {p.byok ? "Using your key" : p.shared_available ? "Shared free tier available" : "Needs your own key to use"}
               </p>
             </div>
             {p.byok ? (
@@ -60,13 +60,14 @@ export function ProvidersSection({ initial }: { initial: Provider[] }) {
                 <Chip tone="primary">
                   <KeyRound aria-hidden="true" />
                   Your key
+                  <span className="font-mono">{`…${p.byok.last4}`}</span>
                 </Chip>
-                <Button variant="ghost" size="sm" onClick={() => void remove(p)} aria-label={`Remove your ${p.name} key`}>
+                <Button variant="ghost" size="sm" onClick={() => void remove(p)} aria-label={`Remove your ${p.label} key`}>
                   Remove
                 </Button>
               </div>
             ) : (
-              <Button variant="secondary" size="sm" onClick={() => setEditing(p)} aria-label={`Add your own ${p.name} key`}>
+              <Button variant="secondary" size="sm" onClick={() => setEditing(p)} aria-label={`Add your own ${p.label} key`}>
                 <KeyRound aria-hidden="true" />
                 Add your key
               </Button>
@@ -78,10 +79,10 @@ export function ProvidersSection({ initial }: { initial: Provider[] }) {
       <KeyDialog
         provider={editing}
         onClose={() => setEditing(null)}
-        onSaved={(p) => {
-          setByok(p.id, true);
+        onSaved={(p, last4) => {
+          setByok(p.id, { last4: last4 });
           setEditing(null);
-          toast({ title: "Key saved", description: `${p.name} now uses your key first.` });
+          toast({ title: "Key saved", description: `${p.label} now uses your key first.` });
         }}
       />
     </SettingsSection>
@@ -95,7 +96,7 @@ function KeyDialog({
 }: {
   provider: Provider | null;
   onClose: () => void;
-  onSaved: (p: Provider) => void;
+  onSaved: (p: Provider, last4: string) => void;
 }) {
   const [key, setKey] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -125,14 +126,14 @@ function KeyDialog({
     }
     setKey("");
     setError(null);
-    onSaved(provider);
+    onSaved(provider, value.slice(-4));
   };
 
   return (
     <Modal
       open={provider !== null}
       onOpenChange={(open) => !open && close()}
-      title={provider ? `Use your own ${provider.name} key` : "Add a key"}
+      title={provider ? `Use your own ${provider.label} key` : "Add a key"}
       description="BudByte checks the key with the provider, then stores it encrypted. It's only used for your messages, and you can remove it any time."
     >
       <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
