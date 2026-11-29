@@ -4,14 +4,14 @@ Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each l
 
 ## Verdict
 **Code: done and merged** (PR #1 `b7dbeba` 2026-11-15, review fixes PR #2 `01b4bd8` 2026-11-21; CI green on `main`).
-**Update 2026-11-29: api live on Render** (see [deploy-log-2026-11-29.md](deploy-log-2026-11-29.md)); Vercel live too (https://budbyte.vercel.app). Original note: **Live deploy: not done.** Three of the four exit criteria need the app hosted (now **Render** + Vercel; Northflank was dropped 2026-11-29 because it requires a card), and those accounts don't exist yet. Phase 1 is therefore **code-complete, deploy-pending**. Phase 2 can start in parallel: nothing in it depends on hosting until its own exit check.
+**Phase 1: DONE 2026-11-29.** All four exit criteria verified live (table below). Hosting moved from Northflank (needs a card) to Render + Upstash, with the web app on Vercel; details in `docs/services/`. Record of the deploy work: [deploy-log-2026-11-29.md](deploy-log-2026-11-29.md).
 
 ## Exit criteria
 | Criterion | Status | Evidence / what's missing |
 |---|---|---|
 | Telegram message -> worker replies "pong + DB time" | **Done** (**confirmed 2026-11-29 03:37 IST**: `/start` + 4 messages to @prod_budbyte_bot, 5 `pong 🏓 DB time: …` replies, each within seconds) | Code path exists and is unit-tested (`test_queue_worker.py`: pong with DB time, pong when DB is down). Needs a public api URL for the Telegram webhook (Render). |
 | Vercel page shows api health | **Done** 2026-11-29 | https://budbyte.vercel.app/status shows "All systems go"; `/api/readyz` through the Vercel rewrite returns database, redis, worker ok. |
-| Green CI auto-deploys | **Pending: Render proof** | CI is green on `main`. Completion condition: a push to `main` deploys on Render only after CI went green (`autoDeployTrigger: checksPass`). Vercel is **not** required to wait for CI (accepted exception: it builds every push to `main`, and `main` only receives PRs that passed CI; see known issues). |
+| Green CI auto-deploys | **Done** 2026-11-29 | PR #9 merged as `cb6bcfe`: CI on `main` ran 00:10:18-00:12:23 UTC (success); Render started the deploy at 00:12:29 UTC, after CI (`autoDeployTrigger: checksPass`), and it went live. Vercel is not CI-gated (accepted exception: it builds every push to `main`, and `main` only receives PRs that passed CI). |
 | Playwright smoke passes | **Done** | Passes in CI on every PR and on `main`. |
 
 ## Deliverables
@@ -60,6 +60,6 @@ Audited 2026-11-29 against the approved plan (§10 roadmap, Phase 1 row). Each l
 1. ~~In-process worker flag (PR #7); Render sign-up and blueprint~~ **done 2026-11-29.**
 2. ~~Set the Telegram webhook~~ done 2026-11-29 (prod bot). Pong **confirmed 2026-11-29 03:37 IST**: `/start` + 4 messages to @prod_budbyte_bot, 5 `pong 🏓 DB time: …` replies, each within seconds.
 3. ~~Vercel~~ done 2026-11-29 by Claude via the Vercel CLI; `/status` shows "All systems go".
-4. Prove "green CI auto-deploys": push a commit to `main` and record that the Render deploy started only after CI went green (`autoDeployTrigger: checksPass`). **Vercel is not CI-gated**: it builds every push to `main` at once (see known issues); accepted because `main` only receives PRs that passed CI.
+4. ~~Prove "green CI auto-deploys"~~ done 2026-11-29 (`cb6bcfe`: Render deployed 6 s after CI went green). Vercel exception accepted.
 5. Optional: Sentry DSN (send a test error).
 These can happen at any point; the code doesn't change.

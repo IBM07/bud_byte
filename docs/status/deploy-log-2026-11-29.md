@@ -1,6 +1,6 @@
 # Deploy log: getting the backend live (2026-11-28 to 2026-11-29)
 
-One place for everything done in this stretch, so nothing is forgotten. No secrets here: values live in `.env` (dev) and `.env.prod` (production), both gitignored.
+**Snapshot, not kept up to date.** Current facts live in `docs/services/` and the status pages (see `docs/status/README.md`). This file records what was done in this stretch, so nothing is forgotten. No secrets here: values live in `.env` (dev) and `.env.prod` (production), both gitignored.
 
 ## Where things stand
 - **Backend live:** https://budbyte-api.onrender.com (Render, workspace IBM_Space, service `budbyte-api`, free, Virginia). `/readyz`: database ok, redis ok, worker ok.

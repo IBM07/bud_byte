@@ -2,6 +2,19 @@
 
 Each file covers one thing. Claude updates them after every increment, so they always match the code.
 
+## One home per fact
+Every fact lives in exactly one file; other files **link** to it instead of repeating it, so a change is a one-file edit.
+
+| Fact | Its home |
+|---|---|
+| A service's setup: URLs, IDs, region, env var names, verification, what's still to configure | `docs/services/<service>.md` (one-line status in `docs/services/README.md`) |
+| Whether a phase is done, item by item | `phase-<n>-audit.md` (one line per phase in `current-phase.md`) |
+| Why we chose something | `decisions.md` (long-term ones also in `docs/adr/`) |
+| What landed when | `changelog.md` |
+| Rules for working in the repo | `CLAUDE.md` (pointers only) |
+
+Dated records (`deploy-log-*.md`, `docs/retros/`) are snapshots: they are not updated afterwards.
+
 | File | Answers |
 |---|---|
 | [current-phase.md](current-phase.md) | Which phase are we on, and how far along is it? |
@@ -19,4 +32,4 @@ Each file covers one thing. Claude updates them after every increment, so they a
 
 Detailed tickets live in `.scratch/<phase>/issues/` (one file each). The feature index is `.scratch/BACKLOG.md`. The full plan is in `docs/` plus the approved plan file (see `CLAUDE.md`).
 
-Last updated: 2026-11-29 (Render live, PRs #6-#8, deploy log)
+Last updated: 2026-11-29 (Phase 1 closed; retro fixes)
