@@ -2,6 +2,9 @@
 
 Newest first. Architecture decisions with long-term weight also get an ADR in `docs/adr/`.
 
+- **2026-11-29** Vercel: project `budbyte` in the owner's existing Hobby team, created by Claude with the Vercel CLI at the owner's request; Node pinned to 22.x to match CI.
+- **2026-11-29** Render setup: service in the **IBM_Space** workspace; `BUDBYTE_WEB_ORIGIN` starts as a localhost placeholder and `BUDBYTE_SENTRY_DSN` stays unset until Vercel and Sentry exist (owner-approved). Production uses the same Neon database as dev for now.
+- **2026-11-29** Claude says so before running anything against the owner's real Upstash, Neon or Telegram (the owner was surprised by dev Redis usage from verification runs).
 - **2026-11-29** Production Redis **shares the dev Upstash database (`budbyte-dev`) for now**; no separate `budbyte-prod`. Before real users, create a new Upstash account with its own database and switch Render to it. Cost meanwhile: no local worker while production is live (it would take real jobs), and dev and production share the 500k commands/month. User-chosen.
 - **2026-11-29** Backend host: **Render free instead of Northflank.** Northflank's create-service form required a payment method, which breaks the no-card rule. Render (ADR 0001's fallback, `infra/render.yaml`) runs one web service: the worker runs in-process behind `BUDBYTE_INPROCESS_WORKER` (Phase 2 ticket 02, pulled forward), crons become scheduled GitHub Actions. Costs: the service sleeps after 15 min idle, so the first Telegram message after a quiet spell takes ~30-60 s. Redis stays on Upstash. User-chosen.
 - **2026-11-28** Dev Redis = Upstash free (us-east-1). The worker waits up to 25 s per idle BLPOP (configurable, max 25 to fit a ~30 s shutdown grace period), which keeps a 24/7 worker under the 500k commands/month free limit; so Upstash may also replace Northflank Redis in production (decide at deploy). Cost: a stop/redeploy can take up to 25 s.

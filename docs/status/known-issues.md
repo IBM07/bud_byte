@@ -3,6 +3,10 @@
 | Issue | Impact | Plan |
 |---|---|---|
 | `/readyz` reports `database: timeout` when the api runs on the dev PC | Local only. The PC is ~200 ms from Neon US East, a fresh connection takes ~4.6 s, and the 2 s check cancels it every time, so the pool never warms. Migrations and real queries work. On Render (Virginia, same region) a round trip is a few ms. | Ignore locally. If it ever shows up when hosted: warm the pool at startup, or don't cancel an in-progress connect. Found 2026-11-29. |
+| sentry-sdk deprecates `send_default_pii` (use `data_collection`) | A DeprecationWarning in one test; no effect while Sentry is off | Switch the option when Sentry is set up |
+| gitleaks-action sometimes fails with "missing gitleaks license" | False failure: GitHub's user API returned a server error, so the action assumed an org account | Re-run the failed job (`gh run rerun <id> --failed`) |
+| `BUDBYTE_WEB_ORIGIN` is set (`https://budbyte.vercel.app`) but no code reads it yet | None today: the browser reaches the api only through Vercel's same-origin `/api/*` rewrite | Phase 2 uses it for sign-in links; add CORS middleware only if a browser calls the api directly |
+| Vercel deploys every push to `main` without waiting for CI | A broken commit on `main` would still deploy the web app | `main` only gets PRs that passed CI; add Vercel Deployment Checks if we want a hard gate |
 | GitGuardian incident 40831949 (old local compose password, commit 67a175c) | Dashboard only; PR #1 is merged | False positive; the user may mark it |
 | Production and dev share one Upstash database (`budbyte-dev`) | A local worker, or a local api receiving dev-bot updates, can mix jobs with production; dedupe and rate-limit keys are shared too | Nothing local talks to Telegram while production is live. Before real users, move production to a new Upstash account (`docs/services/upstash.md`). If sharing lasts, prefix Redis keys with the environment |
 | Upstash free tier: 500k Redis commands/month | A 24/7 worker uses ~105k at the 25 s idle wait; health probes and later crons add more | Watch the Upstash usage tab after deploy |

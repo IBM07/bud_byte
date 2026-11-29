@@ -1,8 +1,8 @@
-# Northflank (api, worker, cron jobs, Redis)
+# Northflank (history only: not used)
 
 **Status: dropped 2026-11-29.** Creating a service requires a payment method (shown on the create-service form), which breaks the no-card rule. Hosting moved to Render: see [render.md](render.md). Kept for reference in case the rule changes.
 
-Hosts the FastAPI api, the worker and the two cron jobs on the free Sandbox plan (no card). Redis: Upstash ([upstash.md](upstash.md)), shared by dev and production for now. (Northflank itself was dropped; this page is history.) Full click-by-click: [../runbooks/deploy.md](../runbooks/deploy.md) section 3.
+Was planned to host the FastAPI api, the worker and the two cron jobs on the free Sandbox plan. **Nothing runs here.** Redis: Upstash ([upstash.md](upstash.md)), shared by dev and production for now. (Northflank itself was dropped; this page is history.) Full click-by-click: [../runbooks/deploy.md](../runbooks/deploy.md) section 3.
 
 ## To record here when done
 - Project name and region (choose a **US East** region to match Neon).

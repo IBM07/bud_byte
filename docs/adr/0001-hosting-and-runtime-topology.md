@@ -10,11 +10,20 @@ The whole system has to run on free tiers with no credit card, stay always reach
 - Cloudflare Workers have a 10 ms CPU limit, which rules out Python agents.
 
 ## Decision
-| Piece | Host |
+> **Superseded in part on 2026-11-29:** Northflank needs a card, so the api runs on Render. The table shows what runs **now**; the original Northflank plan is kept below it for history.
+
+| Piece | Host now (2026-11-29) |
 |---|---|
-| `api` + `worker` (same Docker image) | Northflank Sandbox, 2 services, always on |
-| `cron-nightly`, `cron-maint` | Northflank, 2 cron jobs (same image) |
-| Redis (queues, rate limits, locks, cache) | Northflank addon (the single database slot) |
+| `api` with the worker in-process (one Docker image) | **Render free** web service, Virginia, sleeps after 15 min idle (`infra/render.yaml`) |
+| `cron-nightly`, `cron-maint` | Not scheduled yet (no-ops); scheduled GitHub Actions in Phases 3 and 7 |
+| Redis (queues, rate limits, locks, cache) | **Upstash free**, us-east-1 (shared with dev for now; new account before real users) |
+| Postgres 17 + pgvector | Neon Free |
+| Web (Next.js) | Vercel Hobby, https://budbyte.vercel.app (`/api/*` rewritten to the api) |
+
+Original plan (2026-11-15): `api` + `worker` as 2 always-on Northflank Sandbox services, 2 Northflank cron jobs, and Redis as the Northflank addon.
+
+| Piece | Host (original) |
+|---|---|
 | Postgres 17 + pgvector | Neon Free |
 | Web (Next.js) | Vercel Hobby. `/api/*` is rewritten to the api so cookies stay first-party. |
 

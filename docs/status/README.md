@@ -14,8 +14,9 @@ Each file covers one thing. Claude updates them after every increment, so they a
 | [decisions.md](decisions.md) | Decisions made along the way (with dates) |
 | [known-issues.md](known-issues.md) | Bugs, false positives and rough edges we know about |
 | [changelog.md](changelog.md) | What landed, increment by increment |
+| [deploy-log-2026-11-29.md](deploy-log-2026-11-29.md) | Everything done to get the backend live (inputs, PRs, decisions, Render, gotchas) |
 | [../services/](../services/README.md) | One file per external service: what we set up, non-secret details, how we verified it |
 
 Detailed tickets live in `.scratch/<phase>/issues/` (one file each). The feature index is `.scratch/BACKLOG.md`. The full plan is in `docs/` plus the approved plan file (see `CLAUDE.md`).
 
-Last updated: 2026-11-29 (Phase 1 audit, PR #5, status refresh)
+Last updated: 2026-11-29 (Render live, PRs #6-#8, deploy log)
