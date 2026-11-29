@@ -1,6 +1,7 @@
 import asyncio
 import json
 from datetime import UTC, datetime
+from typing import Any
 
 import fakeredis
 import httpx
@@ -9,10 +10,10 @@ import respx
 from pydantic import SecretStr
 from redis.asyncio import Redis
 
-from budbyte_api import queue as queue_mod
 from budbyte_api.queue import (
-    RESCAN_SECONDS,
+    MAX_REDELIVERIES,
     STALE_AFTER_SECONDS,
+    TICK_SECONDS,
     Claimed,
     Consumer,
     Job,
@@ -22,7 +23,7 @@ from budbyte_api.queue import (
 )
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.telegram.client import TelegramClient
-from budbyte_api.worker import MAX_ATTEMPTS, handle_job, maintain_once, process_one
+from budbyte_api.worker import MAX_ATTEMPTS, handle_job, process_one
 
 from .conftest import stored_keys
 
@@ -109,7 +110,7 @@ async def test_idle_polls_do_not_rescan_the_lanes(
     for _ in range(3):
         await c.next(0.05)
     assert scans == len(Lane)  # further idle polls only block
-    clock.t += RESCAN_SECONDS  # the safety-net rescan covers a lost wake token
+    clock.t += TICK_SECONDS  # the safety-net rescan covers a lost wake token
     await c.next(0.05)
     assert scans == 2 * len(Lane)
 
@@ -122,7 +123,7 @@ async def test_rescan_finds_a_job_whose_wake_token_was_lost(
     assert await c.next(0.05) is None
     await fake_redis.rpush(keys.queue("nudge"), '{"type":"orphan"}')  # type: ignore[misc]
     assert await c.next(0.05) is None
-    clock.t += RESCAN_SECONDS
+    clock.t += TICK_SECONDS
     got = await c.next(0.05)
     assert got is not None
     assert got.job["type"] == "orphan"
@@ -515,34 +516,9 @@ async def test_crashed_worker_job_is_redelivered_to_another_worker(
 
     clock.t += STALE_AFTER_SECONDS + 1
     await b.heartbeat()
-    await maintain_once(b, 0.0, clock)  # heartbeat + reaper due
     await process_one(b, handler=handler, block_seconds=1)
-    assert seen == [{"type": "important"}]
+    assert seen == [{"type": "important", "_redeliveries": 1}]
     assert await _processing_types(fake_redis, keys, "b") == []
-
-
-async def test_maintenance_heartbeats_and_reaps_only_when_due(
-    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    clock = Clock()
-    c = Consumer(fake_redis, keys, "w1", now=clock)
-    reaps: list[float] = []
-
-    async def spy_reap(*_a: object, **_k: object) -> int:
-        reaps.append(clock.t)
-        return 0
-
-    from budbyte_api import worker
-
-    monkeypatch.setattr(worker, "reap", spy_reap)
-    last = await maintain_once(c, 0.0, clock)
-    assert last == clock.t
-    assert await fake_redis.zscore(keys.workers(), "w1") == clock.t
-    clock.t += 10
-    assert await maintain_once(c, last, clock) == last  # not due
-    clock.t += queue_mod.REAP_EVERY_SECONDS
-    assert await maintain_once(c, last, clock) == clock.t
-    assert len(reaps) == 2
 
 
 async def test_release_all_returns_everything_a_stopping_worker_still_holds(
@@ -568,11 +544,163 @@ async def test_every_redis_key_carries_the_prefix(
     await c.heartbeat()
     claimed = await c.next(1)
     assert claimed is not None
+    found = set(await stored_keys(fake_redis))  # in flight: processing list + workers ZSET
     await c.retry(claimed, {"type": "a", "_attempts": 1})
     other = await c.next(1)
     assert other is not None
     await c.release(other)
-    await maintain_once(c, 0.0, clock)
-    found = await stored_keys(fake_redis)
-    assert len(found) >= 4
+    found |= set(await stored_keys(fake_redis))
+    assert len(found) >= 5
     assert all(k.startswith(keys.prefix) for k in found), found
+
+
+class CountingRedis(fakeredis.FakeAsyncRedis):
+    """Records the name of every command sent to the server (pipelines excluded)."""
+
+    commands: list[str]
+
+    async def execute_command(self, *args: Any, **options: Any) -> Any:  # pyright: ignore[reportIncompatibleMethodOverride]
+        self.commands.append(str(args[0]).upper())
+        return await super().execute_command(*args, **options)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+
+
+async def test_idle_worker_command_budget_and_no_heartbeat_writes(keys: RedisKeys) -> None:
+    r = CountingRedis(decode_responses=True)
+    r.commands = []
+    clock = Clock()
+    c = Consumer(r, keys, "w1", now=clock)
+    block = 25.0
+    periods = int(TICK_SECONDS / block) + 1  # one full tick plus the startup tick
+    for _ in range(periods):
+        assert await c.next(0.01) is None  # a short real wait stands in for the 25 s BLPOP
+        clock.t += block
+    counts = {name: r.commands.count(name) for name in set(r.commands)}
+    assert counts == {
+        "BLPOP": periods,  # the Phase 1 baseline: one blocking poll per block period
+        "ZRANGEBYSCORE": 2,  # reaper, startup tick + one 300 s tick
+        "LMOVE": 2 * len(Lane),  # lane rescan, same two ticks
+    }
+    for write in ("ZADD", "ZREM", "LPUSH", "RPUSH", "LREM"):
+        assert write not in counts  # an idle worker writes nothing
+    assert await stored_keys(r) == []
+
+
+async def test_worker_is_registered_only_while_it_owns_jobs(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys
+) -> None:
+    clock = Clock()
+    c = Consumer(fake_redis, keys, "w1", now=clock)
+    await enqueue(fake_redis, keys, Lane.INTERACTIVE, {"type": "a"})
+    claimed = await c.next(1)
+    assert claimed is not None
+    assert await fake_redis.zscore(keys.workers(), "w1") == clock.t  # heartbeat on claim
+    await c.ack(claimed)
+    assert await fake_redis.zscore(keys.workers(), "w1") is None  # removed once empty
+    assert await c.next(0.01) is None  # draining ends without leaving an entry behind
+    assert await fake_redis.zscore(keys.workers(), "w1") is None
+
+
+async def test_retry_and_release_also_unregister_an_empty_worker(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys
+) -> None:
+    c = Consumer(fake_redis, keys, "w1")
+    await enqueue(fake_redis, keys, Lane.INTERACTIVE, {"type": "a"})
+    claimed = await c.next(1)
+    assert claimed is not None
+    await c.retry(claimed, {"type": "a", "_attempts": 1})
+    assert await fake_redis.zscore(keys.workers(), "w1") is None
+    claimed = await c.next(1)
+    assert claimed is not None
+    await c.release(claimed)
+    assert await fake_redis.zscore(keys.workers(), "w1") is None
+
+
+async def test_heartbeat_is_refreshed_while_a_handler_runs(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys
+) -> None:
+    beats = 0
+    refreshed = asyncio.Event()
+
+    class Counting(Consumer):
+        async def heartbeat(self) -> None:
+            nonlocal beats
+            beats += 1
+            if beats >= 3:  # claim + two refreshes
+                refreshed.set()
+            await super().heartbeat()
+
+    c = Counting(fake_redis, keys, "w1", heartbeat_seconds=0.01)
+    await enqueue(fake_redis, keys, Lane.INTERACTIVE, {"type": "long"})
+
+    async def handler(_job: Job) -> None:
+        await asyncio.wait_for(refreshed.wait(), 5)
+
+    await process_one(c, handler=handler, block_seconds=1)
+    assert beats >= 3
+    assert await fake_redis.zscore(keys.workers(), "w1") is None
+
+
+async def test_reaper_counts_redeliveries_and_keeps_the_job_under_the_cap(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys
+) -> None:
+    clock = Clock()
+    for i in range(MAX_REDELIVERIES):
+        crashing = Consumer(fake_redis, keys, f"c{i}", now=clock)
+        await enqueue_if_empty(fake_redis, keys)
+        assert await crashing.next(1) is not None  # claims, then dies
+        clock.t += STALE_AFTER_SECONDS + 1
+        assert await reap(fake_redis, keys, now=clock) == 1
+    raw = await fake_redis.lrange(keys.queue("nudge"), 0, -1)  # type: ignore[misc]
+    assert json.loads(raw[0])["_redeliveries"] == MAX_REDELIVERIES
+
+
+async def enqueue_if_empty(r: fakeredis.FakeAsyncRedis, keys: RedisKeys) -> None:
+    if not await r.llen(keys.queue("nudge")):  # type: ignore[misc]
+        await enqueue(r, keys, Lane.NUDGE, {"type": "poison", "update_id": 77, "text": "SECRET"})
+
+
+async def test_job_past_the_redelivery_cap_is_dropped_as_poisoned(
+    fake_redis: fakeredis.FakeAsyncRedis,
+    keys: RedisKeys,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sentry_sdk
+    from structlog.testing import capture_logs
+
+    messages: list[str] = []
+    monkeypatch.setattr(
+        sentry_sdk,
+        "capture_message",
+        lambda msg, *a, **k: messages.append(msg),  # pyright: ignore[reportUnknownLambdaType,reportUnknownArgumentType]
+    )
+    clock = Clock()
+    for i in range(MAX_REDELIVERIES):
+        crashing = Consumer(fake_redis, keys, f"c{i}", now=clock)
+        await enqueue_if_empty(fake_redis, keys)
+        assert await crashing.next(1) is not None
+        clock.t += STALE_AFTER_SECONDS + 1
+        await reap(fake_redis, keys, now=clock)
+    last = Consumer(fake_redis, keys, "last", now=clock)
+    assert await last.next(1) is not None  # the 4th claim
+    clock.t += STALE_AFTER_SECONDS + 1
+    with capture_logs() as logs:
+        assert await reap(fake_redis, keys, now=clock) == 0
+    assert await _lane_types(fake_redis, keys, Lane.NUDGE) == []
+    assert await _processing_types(fake_redis, keys, "last") == []
+    assert messages == ["worker.job_poisoned"]
+    (entry,) = [e for e in logs if e["event"] == "worker.job_poisoned"]
+    assert entry["type"] == "poison"
+    assert entry["lane"] == "nudge"
+    assert entry["update_id"] == 77
+    assert "SECRET" not in json.dumps(entry, default=str)  # never the payload body
+
+
+async def test_graceful_release_does_not_count_as_a_redelivery(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys
+) -> None:
+    c = Consumer(fake_redis, keys, "w1")
+    await enqueue(fake_redis, keys, Lane.NUDGE, {"type": "n"})
+    await c.next(1)
+    await c.release_all()
+    raw = await fake_redis.lrange(keys.queue("nudge"), 0, -1)  # type: ignore[misc]
+    assert "_redeliveries" not in json.loads(raw[0])

@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import signal
-import time
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime
@@ -21,12 +20,9 @@ from budbyte_api.db import make_engine
 from budbyte_api.logging import configure_logging
 from budbyte_api.observability import init_sentry
 from budbyte_api.queue import (
-    HEARTBEAT_SECONDS,
-    REAP_EVERY_SECONDS,
     Claimed,
     Consumer,
     Job,
-    reap,
 )
 from budbyte_api.redis_conn import close, redis_from_url
 from budbyte_api.redis_keys import RedisKeys
@@ -93,7 +89,8 @@ async def process_one(
         await _release(consumer, claimed)
         return
     try:
-        await handler(job)
+        async with consumer.keepalive():
+            await handler(job)
     except asyncio.CancelledError:
         # Shutdown ran out of grace mid-job: hand the job back instead of dropping it.
         await asyncio.shield(_release(consumer, claimed))
@@ -160,28 +157,6 @@ async def _release(consumer: Consumer, claimed: Claimed) -> None:
         log.exception("worker.job_return_failed", type=claimed.job.get("type"))
 
 
-async def maintain_once(consumer: Consumer, last_reap: float, now: Callable[[], float]) -> float:
-    """Heartbeat, and reap stale workers when due. Returns the (possibly new) last-reap time."""
-    await consumer.heartbeat()
-    t = now()
-    if t - last_reap >= REAP_EVERY_SECONDS:
-        await reap(consumer.redis, consumer.keys, now=now)
-        return t
-    return last_reap
-
-
-async def _maintain(consumer: Consumer, stop: asyncio.Event) -> None:
-    """Background loop: keeps this worker's heartbeat fresh (even mid-job) and runs the reaper."""
-    last_reap = 0.0
-    while not stop.is_set():
-        try:
-            last_reap = await maintain_once(consumer, last_reap, time.time)
-        except (RedisError, OSError) as exc:
-            log.warning("worker.maintenance_failed", error=type(exc).__name__)
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), HEARTBEAT_SECONDS)
-
-
 async def run_worker(
     settings: Settings,
     stop: asyncio.Event,
@@ -205,25 +180,15 @@ async def run_worker(
     consumer = Consumer(redis, keys, worker_id)
 
     log.info("worker.started", block_seconds=block_seconds, worker_id=worker_id)
-    maintainer: asyncio.Task[None] | None = None
     try:
         async with TelegramClient(token) as tg:
 
             async def handler(job: Job) -> None:
                 await handle_job(job, tg=tg, db_now=db_now)
 
-            try:
-                await consumer.heartbeat()  # the reaper must know us before our first claim
-            except (RedisError, OSError) as exc:
-                log.warning("worker.heartbeat_failed", error=type(exc).__name__)
-            maintainer = asyncio.create_task(_maintain(consumer, stop))
             while not stop.is_set():
                 await process_one(consumer, handler=handler, block_seconds=block_seconds, stop=stop)
     finally:
-        if maintainer is not None:
-            maintainer.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await maintainer
         try:
             returned = await asyncio.shield(consumer.release_all())
             await consumer.deregister()
