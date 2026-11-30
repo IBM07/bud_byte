@@ -33,7 +33,9 @@ from budbyte_api.llm.types import (
 )
 
 ROUTE_TEMPERATURE = 0.0
-ROUTE_MAX_TOKENS = 100
+# Reasoning models (gpt-oss) spend hidden tokens before the JSON; 100 left Groq with an empty
+# reply (json_validate_failed) on every route call. 500 is plenty and still cheap.
+ROUTE_MAX_TOKENS = 500
 ROUTE_HISTORY_TURNS = 6
 MAX_TEXT_CHARS = 2000
 MAX_HISTORY_CHARS = 300

@@ -27,7 +27,7 @@ log = structlog.get_logger()
 HISTORY_TURNS = 20
 CLARIFY_BELOW = 0.6
 COMPANION_TEMPERATURE = 0.6
-COMPANION_MAX_TOKENS = 500
+COMPANION_MAX_TOKENS = 1200  # includes hidden reasoning tokens on gpt-oss
 NOT_YET_BUILT = frozenset(
     {"memory_save", "memory_recall", "commitment", "context_restore", "desktop_action"}
 )

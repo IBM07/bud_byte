@@ -7,7 +7,7 @@ Intents:
 - memory_save: the user hands over a fact to keep for later (a code, a name, where something is, a preference, an allergy). Cue words: remember, note, save, jot down, "btw ...", "don't forget that ...". If a message both saves something and asks something else, the save wins.
 - memory_recall: the user asks for a fact they told you earlier, or what was said or decided in the past. Cue words: "what was", "where did I put", "did I tell you", "what's my ...". A "remind me what ..." question is recall, not a commitment.
 - commitment: something the user must do or promised to do, with or without a time, or a request to be nudged later. Cue words: remind me to, ping me, I need to ... by, I promised, every week. "Remind me TO <do something>" is a commitment.
-- context_restore: the user lost their thread and wants to know what they were doing or what is still open ("where was I", "catch me up", "what was I in the middle of").
+- context_restore: the user lost their thread and wants to know what they were doing, working on, or what is still open ("where was I", "where did I leave off", "catch me up", "what was I in the middle of", "remind me what I was working on"). Questions about their own recent activity or progress are context_restore, even when they start with "remind me what"; memory_recall is for a specific stored fact (a place, a number, a name, a decision).
 - desktop_action: the user wants something done on their own computer (open or close apps, take a screenshot, lock the machine, fetch or send a file from it, control media).
 - help: the user asks what you can do, how this works, how to connect things, or about commands.
 
