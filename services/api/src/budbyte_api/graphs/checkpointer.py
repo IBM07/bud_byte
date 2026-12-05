@@ -6,12 +6,20 @@ from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
 _SSLMODES = {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
-POOL_MIN = 1
-POOL_MAX = 4
+# Neon closes idle connections (and suspends an idle compute after 5 min), so a pooled
+# connection can be dead by the time a request borrows it. `check` pings it on checkout and
+# reconnects if needed; min_size=0 + max_idle<300 s close idle ones before Neon does.
+POOL_OPTIONS: dict[str, Any] = {
+    "min_size": 0,
+    "max_size": 4,
+    "max_idle": 240.0,
+    "check": AsyncConnectionPool.check_connection,
+}
 
 
 def to_psycopg_conninfo(database_url: str) -> tuple[str, dict[str, Any]]:
@@ -41,16 +49,22 @@ def to_psycopg_conninfo(database_url: str) -> tuple[str, dict[str, Any]]:
     return conninfo, kwargs
 
 
+def checkpoint_serde() -> JsonPlusSerializer:
+    """Serializer that allows our own state types. LangGraph warns on (and will later refuse)
+    unregistered types loaded from a checkpoint; the graph state stores a ``Route``."""
+    return JsonPlusSerializer(allowed_msgpack_modules=[("budbyte_api.graphs.state", "Route")])
+
+
 async def open_checkpointer(
     database_url: str,
 ) -> tuple[AsyncPostgresSaver, AsyncConnectionPool[Any]]:
     """Open a small pool and wrap it in a saver. The caller closes the pool on shutdown."""
     conninfo, kwargs = to_psycopg_conninfo(database_url)
     pool: AsyncConnectionPool[Any] = AsyncConnectionPool(
-        conninfo, min_size=POOL_MIN, max_size=POOL_MAX, kwargs=kwargs, open=False
+        conninfo, kwargs=kwargs, open=False, **POOL_OPTIONS
     )
     await pool.open(wait=True)
-    return AsyncPostgresSaver(pool), pool  # pyright: ignore[reportArgumentType]
+    return AsyncPostgresSaver(pool, serde=checkpoint_serde()), pool  # pyright: ignore[reportArgumentType]
 
 
 async def setup_checkpointer(database_url: str) -> None:

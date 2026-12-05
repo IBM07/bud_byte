@@ -45,7 +45,8 @@ Graph = CompiledStateGraph[AgentState, None, AgentState, AgentState]
 
 def _route_request(text: str, history: Sequence[Turn], user_id: str | None) -> LLMRequest:
     lines = [
-        f"{'user' if t['role'] == 'user' else 'buddy'}: {t['text'][:MAX_HISTORY_CHARS]}"
+        (f"user [{t['channel']}]" if t["role"] == "user" else "buddy")
+        + f": {t['text'][:MAX_HISTORY_CHARS]}"
         for t in list(history)[-ROUTE_HISTORY_TURNS:]
     ]
     context = "\n".join(lines) if lines else "(no earlier messages)"
@@ -156,14 +157,18 @@ async def run_turn(
     channel: str,
     text: str,
     message_id: str | None = None,
+    timezone: str = "UTC",
 ) -> AsyncIterator[TurnEvent]:
     """Run one user turn. Yields TurnDelta(s), then exactly one TurnDone."""
     state_in: AgentState = {
         "incoming": {"id": message_id or uuid4().hex, "text": text, "channel": channel}
     }
     final: dict[str, Any] = {}
+    config: RunnableConfig = {
+        "configurable": {**thread_config(user_id).get("configurable", {}), "timezone": timezone}
+    }
     stream: AsyncIterator[Any] = graph.astream(  # pyright: ignore[reportUnknownMemberType]
-        state_in, thread_config(user_id), stream_mode=["custom", "values"]
+        state_in, config, stream_mode=["custom", "values"]
     )
     async for item in stream:
         mode, chunk = item

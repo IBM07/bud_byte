@@ -33,6 +33,7 @@ class ProviderSpec(BaseModel):
     base_url: str
     key: str  # name of the Settings field holding the shared API key
     family: str  # model family; the judge chain must differ from the agent's first step
+    own_keys: bool = True  # whether a user may bring their own key for this provider
 
     def resolve_base_url(self, settings: Settings) -> str | None:
         """Fill ``{settings_field}`` placeholders (Cloudflare's account id). None if unset."""
@@ -327,8 +328,13 @@ class OpenAICompatClient:
         if usage is not None:
             yield usage
 
-    async def list_models(self, *, base_url: str, api_key: str) -> httpx.Response:
+    async def probe(self, *, base_url: str, api_key: str, model: str) -> httpx.Response:
+        """The smallest completion there is, to find out whether a key works."""
+        body = _body(model, [{"role": "user", "content": "hi"}], 0.0, 1, False, False)
         with _map_transport_errors():
-            return await self._http.get(
-                f"{base_url}/models", headers=_headers(api_key), timeout=self._timeout
+            return await self._http.post(
+                f"{base_url}/chat/completions",
+                headers=_headers(api_key),
+                json=body,
+                timeout=self._timeout,
             )

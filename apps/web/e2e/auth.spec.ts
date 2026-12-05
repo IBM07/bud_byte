@@ -13,22 +13,44 @@ const stubWindowOpen = () => {
 test.describe("Telegram sign-in", () => {
   test.use({ signedIn: false, onboarded: false });
 
-  test("opens the deep link, waits calmly, polls, then lands on set-up on a first sign-in", async ({ page }) => {
+  test("shows the number to tap, opens Telegram on request, then lands on set-up on a first sign-in", async ({ page }) => {
     await page.addInitScript(stubWindowOpen);
     await page.goto("/sign-in");
     await page.getByRole("button", { name: "Continue with Telegram" }).click();
 
-    await expect(page.getByText("Waiting for you in Telegram")).toBeVisible();
+    // The number comes first: nothing may cover it before the user has seen it.
+    await expect(page.getByTestId("match-number")).toHaveText("47");
     await expect(page.getByText(/This link works for \d+:\d\d/)).toBeVisible();
-    const again = page.getByRole("link", { name: "Open Telegram again" });
-    await expect(again).toHaveAttribute("href", /^https:\/\/t\.me\/budbyte_mock_bot\?start=login_[\w-]+$/);
-    const opened = await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
-    expect(opened).toHaveLength(1);
-    expect(opened[0]).toMatch(/^https:\/\/t\.me\/budbyte_mock_bot\?start=login_/);
+    await expect(page.getByRole("link", { name: "Open Telegram" })).toHaveAttribute(
+      "href",
+      /^https:\/\/t\.me\/budbyte_mock_bot\?start=login_[\w-]+$/,
+    );
+    expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toHaveLength(0);
 
     // The mock flips to "done" on the second poll (about 3 s).
     await expect(page).toHaveURL(/\/onboarding$/, { timeout: 15_000 });
     await expect(page.getByRole("heading", { level: 1, name: "Your buddy remembers, so you don't have to" })).toBeVisible();
+  });
+
+  test("a cancelled or wrong number is explained", async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: "mock_login", value: "denied", url: baseURL! }]);
+    await page.goto("/sign-in");
+    await page.getByRole("button", { name: "Continue with Telegram" }).click();
+    await expect(page.getByRole("alert").getByText("Sign-in was cancelled")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("button", { name: "Get a new link" })).toBeVisible();
+  });
+
+  test("finishes even if the tab stays hidden and never reports becoming visible", async ({ page }) => {
+    // Embedded browsers (VS Code's, some in-app webviews) report the tab hidden after Telegram
+    // opens and never fire visibilitychange on return: polling must not stop for good.
+    await page.addInitScript(stubWindowOpen);
+    await page.addInitScript(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    });
+    await page.goto("/sign-in");
+    await page.getByRole("button", { name: "Continue with Telegram" }).click();
+    await expect(page).toHaveURL(/\/onboarding$/, { timeout: 20_000 });
   });
 
   test("cancel returns to the button", async ({ page }) => {
@@ -95,6 +117,16 @@ test.describe("Signed-out guard", () => {
     await page.goto("/chat");
     await expect(page).toHaveURL(/\/sign-in\?expired=1$/);
     await expect(page.getByText("Your session ended")).toBeVisible();
+  });
+});
+
+test.describe("Sign-in return address", () => {
+  test.use({ signedIn: false });
+
+  test("a next link cannot lead off the site", async ({ page }) => {
+    await page.goto("/sign-in?next=/%09/evil.example");
+    await page.getByRole("button", { name: "Continue with Telegram" }).click();
+    await expect(page).toHaveURL(/localhost:\d+\/today$/, { timeout: 15_000 });
   });
 });
 

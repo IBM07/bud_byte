@@ -76,3 +76,4 @@ eval:
 # Re-record cassettes with LIVE provider calls (manual; needs provider keys)
 eval-record:
     uv run python -m evals.harness --mode record --tasks route,injection,companion
+    uv run python -m evals.harness --mode replay --tasks route,injection,companion --prune

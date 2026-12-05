@@ -43,10 +43,21 @@ class TgMessage(BaseModel):
     from_: TgUser | None = Field(default=None, alias="from")
 
 
+class TgCallback(BaseModel):
+    """An inline button press."""
+
+    model_config = ConfigDict(extra="ignore")
+    id: str
+    from_: TgUser = Field(alias="from")
+    message: TgMessage | None = None
+    data: str | None = None
+
+
 class TgUpdate(BaseModel):
     model_config = ConfigDict(extra="ignore")
     update_id: int
     message: TgMessage | None = None
+    callback_query: TgCallback | None = None
 
 
 class Ack(BaseModel):
@@ -113,7 +124,8 @@ async def ingest_update(redis: Any, keys: RedisKeys, raw: object) -> None:
         log.warning("tg.update.unparseable")
         return
 
-    msg = update.message
+    press = update.callback_query
+    msg = press.message if press else update.message
     # v1 handles private chats only; groups are ignored (abuse surface).
     if msg is None or msg.chat.type != "private":
         return
@@ -128,16 +140,21 @@ async def ingest_update(redis: Any, keys: RedisKeys, raw: object) -> None:
         log.warning("tg.update.rate_limited", chat_id=msg.chat.id)
         return
 
+    # For a button press the message is the bot's own, so the sender comes from the press.
+    sender = press.from_ if press else msg.from_
     job: dict[str, Any] = {
-        "type": "tg.message",
+        "type": "tg.callback" if press else "tg.message",
         "update_id": update.update_id,
         "chat_id": msg.chat.id,
         "message_id": msg.message_id,
-        "text": msg.text or "",
-        "from_id": msg.from_.id if msg.from_ else msg.chat.id,
-        "username": msg.from_.username if msg.from_ else None,
-        "first_name": msg.from_.first_name if msg.from_ else None,
+        "from_id": sender.id if sender else msg.chat.id,
+        "username": sender.username if sender else None,
+        "first_name": sender.first_name if sender else None,
     }
+    if press:
+        job |= {"callback_id": press.id, "data": press.data or ""}
+    else:
+        job["text"] = msg.text or ""
     # Any exception propagates with nothing claimed, so a retry is processed.
     if not await _claim_and_enqueue(redis, keys, dedupe_key, job):
         log.info("tg.update.duplicate", update_id=update.update_id)

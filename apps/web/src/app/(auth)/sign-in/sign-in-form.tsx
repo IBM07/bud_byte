@@ -21,12 +21,25 @@ import {
 import { EmailForm } from "./email-form";
 
 const POLL_MS = 1500;
+const HIDDEN_POLL_MS = 4000;
 const SLOW_AFTER_MS = 5000;
 const RESUME_KEY = "bb_login";
 // Feature flag: the magic-link email form stays in the code but is hidden until the API supports it.
 const EMAIL_LOGIN = process.env.NEXT_PUBLIC_EMAIL_LOGIN === "true";
 
-type Stage = "idle" | "starting" | "waiting" | "expired" | "conflict" | "error";
+type Stage = "idle" | "starting" | "waiting" | "expired" | "conflict" | "denied" | "error";
+
+const FAILURES = {
+  expired: { title: "That link expired", body: "Sign-in links work for ten minutes. Get a fresh one and tap Start again." },
+  conflict: {
+    title: "That Telegram account is linked elsewhere",
+    body: "It already belongs to a different BudByte account, and nothing was merged. Sign in with that account, or ask for help.",
+  },
+  denied: {
+    title: "Sign-in was cancelled",
+    body: "The number tapped in Telegram didn't match, or you tapped Cancel. Nobody was signed in. Get a new link to try again.",
+  },
+} as const;
 
 const swap = {
   initial: { opacity: 0, y: 8 },
@@ -38,12 +51,6 @@ const swap = {
 function formatRemaining(seconds: number) {
   const m = Math.floor(seconds / 60);
   return `${m}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
-/** Phones open the Telegram app from a same-tab navigation; desktops get a new tab so this page keeps polling. */
-function openTelegram(url: string) {
-  if (window.matchMedia("(pointer: coarse)").matches) window.location.assign(url);
-  else window.open(url, "_blank", "noopener");
 }
 
 function clearResume() {
@@ -88,7 +95,6 @@ export function SignInForm() {
       setFlow(started);
       setRemaining(Math.max(0, Math.round((Date.parse(started.expires_at) - Date.now()) / 1000)));
       setStage("waiting");
-      openTelegram(started.deep_link);
     } catch (err) {
       if (ctl.signal.aborted) return;
       setStage("error");
@@ -114,6 +120,7 @@ export function SignInForm() {
         const saved = window.sessionStorage.getItem(RESUME_KEY);
         if (!saved) return;
         const f = JSON.parse(saved) as LoginStart;
+        if (!f.match_number) return;
         const left = Math.round((Date.parse(f.expires_at) - Date.now()) / 1000);
         if (left <= 0) return;
         setFlow(f);
@@ -144,7 +151,8 @@ export function SignInForm() {
     return () => window.clearTimeout(id);
   }, [awake, stage]);
 
-  // Poll every 1.5 s; pause while the tab is hidden and resume (immediately) on focus.
+  // Poll every 1.5 s, slower while the tab is hidden (never stop: embedded browsers such as
+  // VS Code's can stay "hidden" and never fire visibilitychange), and check at once on return.
   useEffect(() => {
     if (stage !== "waiting" || !flow) return;
     const ctl = new AbortController();
@@ -153,7 +161,8 @@ export function SignInForm() {
     let failures = 0;
 
     const tick = async () => {
-      if (inFlight || ctl.signal.aborted || document.hidden) return;
+      if (inFlight || ctl.signal.aborted) return;
+      window.clearTimeout(timer);
       inFlight = true;
       try {
         const res = await pollTelegramLogin(flow.code, ctl.signal);
@@ -162,6 +171,7 @@ export function SignInForm() {
         if (res.status === "done") return finish();
         if (res.status === "expired") return setStage("expired");
         if (res.status === "conflict") return setStage("conflict");
+        if (res.status === "denied") return setStage("denied");
       } catch (err) {
         if (ctl.signal.aborted) return;
         // Keep going through hiccups: a cold API or a flaky phone connection is not a failure.
@@ -169,19 +179,23 @@ export function SignInForm() {
       } finally {
         inFlight = false;
       }
-      timer = window.setTimeout(() => void tick(), Math.min(POLL_MS * (1 + failures), 8000));
+      const base = document.hidden ? HIDDEN_POLL_MS : POLL_MS;
+      timer = window.setTimeout(() => void tick(), Math.min(base * (1 + failures), 8000));
     };
 
-    const onVisibility = () => {
-      window.clearTimeout(timer);
+    const onReturn = () => {
       if (!document.hidden) void tick();
     };
-    document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
+    window.addEventListener("pageshow", onReturn);
     timer = window.setTimeout(() => void tick(), POLL_MS);
     return () => {
       ctl.abort();
       window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
+      window.removeEventListener("pageshow", onReturn);
     };
   }, [stage, flow, finish]);
 
@@ -194,7 +208,7 @@ export function SignInForm() {
           <motion.div key="form" {...swap} className="flex flex-col gap-6">
             <div>
               <Button size="lg" className="w-full" disabled={stage === "starting"} onClick={() => void begin()}>
-                {stage === "starting" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}
+                {stage === "starting" ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Send aria-hidden="true" />}
                 {stage === "starting" ? "Getting your link…" : "Continue with Telegram"}
               </Button>
               <p className="mt-2 text-[0.9375rem] text-fg-muted">
@@ -218,29 +232,33 @@ export function SignInForm() {
 
         {stage === "waiting" && flow && (
           <motion.div key="waiting" {...swap} className="flex flex-col gap-4">
-            <Card className="flex items-start gap-4" role="status" aria-live="polite">
-              <Loader2 className="mt-0.5 size-6 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
-              <div className="min-w-0">
-                <p className="font-semibold">Waiting for you in Telegram</p>
-                <p className="text-fg-muted">
-                  Tap <strong className="font-semibold text-fg">Start</strong> in the BudByte chat that just opened. This page moves on by
-                  itself.
+            <Card className="flex flex-col gap-4">
+              <div>
+                <p className="font-semibold">Tap this number in Telegram</p>
+                <p className="font-display text-6xl font-bold tabular-nums text-primary" data-testid="match-number">
+                  {flow.match_number}
                 </p>
-                {waking && (
-                  <p className="mt-2 text-fg-muted">
-                    Waking BudByte up, this can take up to a minute the first time. Keep this page open.
+              </div>
+              <p className="text-fg-muted">
+                Open Telegram, tap <strong className="font-semibold text-fg">Start</strong>, then pick the same number. Never confirm a
+                sign-in you didn&apos;t start here.
+              </p>
+              <div role="status" aria-live="polite" className="flex items-start gap-3">
+                <Loader2 className="mt-0.5 size-5 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p>Waiting for you in Telegram. This page moves on by itself.</p>
+                  {waking && <p className="mt-1 text-fg-muted">Waking BudByte up, this can take up to a minute the first time.</p>}
+                  <p className="mt-1 text-[0.875rem] text-fg-muted">
+                    This link works for <span className="tabular-nums">{formatRemaining(remaining)}</span>.
                   </p>
-                )}
-                <p className="mt-2 text-[0.875rem] text-fg-muted">
-                  This link works for <span className="tabular-nums">{formatRemaining(remaining)}</span>.
-                </p>
+                </div>
               </div>
             </Card>
             <div className="flex flex-wrap gap-2">
-              <Button asChild variant="secondary">
+              <Button asChild>
                 <a href={flow.deep_link} target="_blank" rel="noopener noreferrer">
                   <ExternalLink aria-hidden="true" />
-                  Open Telegram again
+                  Open Telegram
                 </a>
               </Button>
               <Button variant="ghost" onClick={cancel}>
@@ -250,17 +268,13 @@ export function SignInForm() {
           </motion.div>
         )}
 
-        {(stage === "expired" || stage === "conflict") && (
+        {(stage === "expired" || stage === "conflict" || stage === "denied") && (
           <motion.div key={stage} {...swap} className="flex flex-col gap-4">
             <Card className="flex items-start gap-4" role="alert">
               <TriangleAlert className="mt-0.5 size-6 shrink-0 text-warning" aria-hidden="true" />
               <div>
-                <p className="font-semibold">{stage === "expired" ? "That link expired" : "That Telegram account is linked elsewhere"}</p>
-                <p className="text-fg-muted">
-                  {stage === "expired"
-                    ? "Sign-in links work for ten minutes. Get a fresh one and tap Start again."
-                    : "It already belongs to a different BudByte account, and nothing was merged. Sign in with that account, or ask for help."}
-                </p>
+                <p className="font-semibold">{FAILURES[stage].title}</p>
+                <p className="text-fg-muted">{FAILURES[stage].body}</p>
               </div>
             </Card>
             <div className="flex flex-wrap gap-2">

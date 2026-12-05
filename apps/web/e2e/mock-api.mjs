@@ -6,7 +6,7 @@
 // sending a cookie `bb_session=e2e-<anything>` (see e2e/fixtures.ts); real sign-in flows create `mock-*` ones.
 //
 // Test controls (not part of the real API):
-//   POST /__mock/state  with header x-mock-session: JSON {tier, creditsUsed, creditsLimit}
+//   POST /__mock/state  with header x-mock-session: JSON {tier, creditsUsed, creditsLimit, messages}
 //   cookie mock_login=expired|conflict|fast-expiry|hold   changes how the next login code resolves
 //   chat text "!error:<busy|quota|providers_down|internal>" answers with an SSE error event
 //   chat text "!drop" ends the stream without a done event
@@ -41,6 +41,7 @@ const ME = {
 function newState() {
   const now = Date.now();
   return {
+    timezone: ME.timezone,
     keys: new Map(), // provider id -> last4
     tier: "full",
     creditsUsed: 37,
@@ -121,6 +122,11 @@ async function chat(req, res, state) {
 
   const now = Date.now();
   state.messages.push({ id: `u${now}`, role: "user", text, at: new Date(now).toISOString(), channel: "web" });
+  if (text.startsWith("!lost")) {
+    // The server got the message, then the connection dropped before the first token.
+    await sleep(TOKEN_DELAY_MS);
+    return res.end();
+  }
   const tokens =
     state.tier === "no_llm"
       ? ["I'm on a tight budget right now, so I can't think deeply until tomorrow. I still logged your message."]
@@ -169,11 +175,12 @@ const server = http.createServer(async (req, res) => {
       code,
       deep_link: `https://t.me/budbyte_mock_bot?start=login_${code}`,
       expires_at: new Date(Date.now() + ttl).toISOString(),
+      match_number: "47",
     });
   }
 
-  if (path === "/auth/telegram/status" && method === "GET") {
-    const code = url.searchParams.get("code") ?? "";
+  if (path === "/auth/telegram/status" && method === "POST") {
+    const { code = "" } = await readJson(req);
     const entry = codes.get(code);
     if (!entry || entry.expiresAt < Date.now()) return send(res, 200, { status: "expired" });
     entry.polls += 1;
@@ -181,6 +188,7 @@ const server = http.createServer(async (req, res) => {
     if (entry.polls < 2) return send(res, 200, { status: "pending" });
     if (entry.mode === "expired") return send(res, 200, { status: "expired" });
     if (entry.mode === "conflict") return send(res, 200, { status: "conflict" });
+    if (entry.mode === "denied") return send(res, 200, { status: "denied" });
     if (entry.mode === "fast-expiry" || entry.mode === "hold") return send(res, 200, { status: "pending" });
     codes.delete(code);
     const token = `mock-${crypto.randomBytes(12).toString("base64url")}`;
@@ -191,7 +199,20 @@ const server = http.createServer(async (req, res) => {
   const state = sessionFor(req);
   if (!state) return send(res, 401, { detail: "Not authenticated" });
 
-  if (path === "/me" && method === "GET") return send(res, 200, ME);
+  if (path === "/me" && method === "GET") return send(res, 200, { ...ME, timezone: state.timezone });
+  if (path === "/me" && method === "PATCH") {
+    const { timezone } = await readJson(req);
+    // Like the real API: only real IANA names are accepted.
+    let valid = typeof timezone === "string" && timezone.length <= 64;
+    try {
+      if (valid) new Intl.DateTimeFormat("en", { timeZone: timezone });
+    } catch {
+      valid = false;
+    }
+    if (!valid) return send(res, 422, { detail: "unknown time zone" });
+    state.timezone = timezone;
+    return send(res, 200, { ...ME, timezone });
+  }
 
   if (path === "/auth/logout" && method === "POST") {
     const token = cookies(req).bb_session;

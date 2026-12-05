@@ -25,7 +25,7 @@ from budbyte_api.models import Identity, User
 from budbyte_api.models import Session as SessionRow
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
-from budbyte_api.telegram.commands import CommandContext, handle_command
+from budbyte_api.telegram.commands import CommandContext, handle_callback, handle_command
 
 from .conftest import HEADER_SECRET, PATH_SECRET, stored_keys, tg_update
 
@@ -126,7 +126,11 @@ class FakeDb:
         async def get_user(_db: Any, user_id: UUID) -> User | None:
             return self.users.get(user_id)
 
+        async def set_timezone(_db: Any, *, user_id: UUID, timezone: str) -> None:
+            self.users[user_id].timezone = timezone
+
         for name, fn in {
+            "set_timezone": set_timezone,
             "get_or_create_telegram_user": get_or_create,
             "link_identity": link,
             "create_session": create_session,
@@ -142,9 +146,21 @@ class FakeDb:
 class FakeTg:
     def __init__(self) -> None:
         self.sent: list[tuple[int, str]] = []
+        self.keyboards: list[list[list[tuple[str, str]]]] = []
+        self.answered: list[str] = []
 
-    async def send_message(self, chat_id: int, text: str) -> None:
+    async def send_message(
+        self, chat_id: int, text: str, *, buttons: list[list[tuple[str, str]]] | None = None
+    ) -> None:
         self.sent.append((chat_id, text))
+        if buttons is not None:
+            self.keyboards.append(buttons)
+
+    async def edit_message_text(self, chat_id: int, message_id: int, text: str) -> None:
+        self.sent.append((chat_id, text))
+
+    async def answer_callback_query(self, callback_id: str) -> None:
+        self.answered.append(callback_id)
 
 
 class _Scope:
@@ -165,6 +181,38 @@ class Env:
     db: FakeDb
     tg: FakeTg
     ctx: CommandContext
+    numbers: dict[str, str] = field(default_factory=dict[str, str])
+
+    async def press(self, data: str, *, from_id: int = 42, username: str | None = "ann") -> None:
+        job = {
+            "type": "tg.callback",
+            "chat_id": from_id,
+            "from_id": from_id,
+            "username": username,
+            "first_name": "Ann",
+            "callback_id": "cb1",
+            "message_id": 7,
+            "data": data,
+        }
+        await handle_callback(self.ctx, job)
+
+    def button(self, label: str) -> str:
+        return next(data for row in self.tg.keyboards[-1] for text, data in row if text == label)
+
+    async def confirm(self, code: str, *, from_id: int = 42, username: str | None = "ann") -> None:
+        """Open the link in Telegram and tap the number the web page shows."""
+        await self.bot(f"/start login_{code}", from_id=from_id, username=username)
+        await self.press(self.button(self.numbers[code]), from_id=from_id, username=username)
+
+    async def status(self, code: str, client: httpx.AsyncClient | None = None) -> httpx.Response:
+        return await (client or self.client).post("/auth/telegram/status", json={"code": code})
+
+    async def start(self, **body: Any) -> str:
+        r = await self.client.post("/auth/telegram/start", json=body)
+        assert r.status_code == 200, r.text
+        code = str(r.json()["code"])
+        self.numbers[code] = str(r.json()["match_number"])
+        return code
 
     async def bot(
         self, text: str, *, from_id: int = 42, username: str | None = "ann", first: str = "Ann"
@@ -180,14 +228,12 @@ class Env:
         assert await handle_command(self.ctx, job)
 
     async def start_login(self) -> str:
-        r = await self.client.post("/auth/telegram/start", json={})
-        assert r.status_code == 200, r.text
-        return str(r.json()["code"])
+        return await self.start()
 
     async def sign_in(self, from_id: int = 42) -> str:
         code = await self.start_login()
-        await self.bot(f"/start login_{code}", from_id=from_id)
-        r = await self.client.get("/auth/telegram/status", params={"code": code})
+        await self.confirm(code, from_id=from_id)
+        r = await self.status(code)
         assert r.json()["status"] == "done"
         return code
 
@@ -231,15 +277,19 @@ async def test_full_login_flow(env: Env) -> None:
     assert body["deep_link"] == f"https://t.me/BudByteBot?start=login_{body['code']}"
     assert body["expires_at"]
     code = body["code"]
+    env.numbers[code] = body["match_number"]
+    assert "bb_login_flow=" in r.headers["set-cookie"]
+    assert "HttpOnly" in r.headers["set-cookie"]
 
-    pending = await env.client.get("/auth/telegram/status", params={"code": code})
+    pending = await env.status(code)
     assert pending.json() == {"status": "pending", "user": None}
     assert "set-cookie" not in pending.headers
 
-    await env.bot(f"/start login_{code}")
+    await env.confirm(code)
     assert env.tg.sent[-1][1].startswith("Signed in on the web")
+    assert env.tg.answered == ["cb1"]
 
-    done = await env.client.get("/auth/telegram/status", params={"code": code})
+    done = await env.status(code)
     assert done.status_code == 200
     assert done.json()["status"] == "done"
     assert done.json()["user"]["display_name"] == "Ann"
@@ -265,7 +315,7 @@ async def test_session_token_is_stored_hashed(env: Env) -> None:
 
 async def test_code_is_single_use(env: Env) -> None:
     code = await env.sign_in()
-    again = await env.client.get("/auth/telegram/status", params={"code": code})
+    again = await env.status(code)
     assert again.json()["status"] == "expired"
     assert await stored_keys(env.redis, "*auth:login:*") == []
 
@@ -284,13 +334,13 @@ async def test_expired_code(env: Env) -> None:
     await env.redis.delete(env.keys.login_code(codes.hash_code(code)))
     await env.bot(f"/start login_{code}")
     assert env.tg.sent[-1][1] == "That sign-in link expired. Tap the button on the web again."
-    r = await env.client.get("/auth/telegram/status", params={"code": code})
+    r = await env.status(code)
     assert r.json()["status"] == "expired"
     assert env.db.users == {}
 
 
 async def test_unknown_code_status_is_expired(env: Env) -> None:
-    r = await env.client.get("/auth/telegram/status", params={"code": "nope"})
+    r = await env.status("nope")
     assert r.json()["status"] == "expired"
 
 
@@ -321,16 +371,18 @@ async def test_link_requires_a_session(env: Env) -> None:
 async def test_link_flow_adds_identity_without_new_session(env: Env) -> None:
     await env.sign_in(from_id=42)
     session_count = len(env.db.sessions)
-    r = await env.client.post("/auth/telegram/start", json={"link": True})
-    code = r.json()["code"]
+    code = await env.start(link=True)
     state = await codes.lookup(env.redis, env.keys, code)
     assert state is not None
     assert state.get("mode") == "link"
 
     # A different Telegram account sends the code (simulates linking a second identity).
     await env.bot(f"/start login_{code}", from_id=99, username="ann2")
+    assert "Ann" in env.tg.sent[-1][1]  # names the account this Telegram would join
+    assert {i.subject for i in env.db.identities} == {"42"}  # nothing until the number is tapped
+    await env.press(env.button(env.numbers[code]), from_id=99, username="ann2")
     assert env.tg.sent[-1][1].startswith("Linked")
-    done = await env.client.get("/auth/telegram/status", params={"code": code})
+    done = await env.status(code)
     assert done.json() == {"status": "done", "user": None}
     assert len(env.db.sessions) == session_count
     subjects = {i.subject for i in env.db.identities}
@@ -340,19 +392,41 @@ async def test_link_flow_adds_identity_without_new_session(env: Env) -> None:
 
 async def test_link_conflict(env: Env) -> None:
     await env.sign_in(from_id=42)
-    other = await env.client.post("/auth/telegram/start", json={})
+    other = await env.start()
     # Telegram account 55 already belongs to another BudByte user.
-    await env.bot(f"/start login_{other.json()['code']}", from_id=55)
-    r = await env.client.post("/auth/telegram/start", json={"link": True})
-    code = r.json()["code"]
-    await env.bot(f"/start login_{code}", from_id=55)
+    await env.confirm(other, from_id=55)
+    code = await env.start(link=True)
+    await env.confirm(code, from_id=55)
     assert "already belongs" in env.tg.sent[-1][1]
-    status = await env.client.get("/auth/telegram/status", params={"code": code})
+    status = await env.status(code)
     assert status.json()["status"] == "conflict"
     assert {i.subject for i in env.db.identities} == {"42", "55"}
 
 
 # --- sessions -----------------------------------------------------------------------------
+
+
+async def test_patch_me_saves_the_browser_time_zone(env: Env) -> None:
+    await env.sign_in()
+    r = await env.client.patch("/me", json={"timezone": "Asia/Dubai"})
+    assert r.status_code == 200, r.text
+    assert r.json()["timezone"] == "Asia/Dubai"
+    assert (await env.client.get("/me")).json()["timezone"] == "Asia/Dubai"
+
+
+@pytest.mark.parametrize("bad", ["Mars/Base", "", "../etc/passwd", "Europe", "x" * 200])
+async def test_patch_me_rejects_unknown_time_zones(env: Env, bad: str) -> None:
+    await env.sign_in()
+    assert (await env.client.patch("/me", json={"timezone": bad})).status_code == 422
+    assert (await env.client.get("/me")).json()["timezone"] == "UTC"
+
+
+async def test_patch_me_needs_a_session_and_the_web_origin(env: Env) -> None:
+    body = {"timezone": "Asia/Dubai"}
+    assert (await env.client.patch("/me", json=body)).status_code == 401
+    await env.sign_in()
+    r = await env.client.patch("/me", json=body, headers={"Origin": "https://evil.test"})
+    assert r.status_code == 403
 
 
 async def test_me_requires_session(env: Env) -> None:
@@ -476,9 +550,9 @@ async def test_status_rate_limit(env: Env) -> None:
     from budbyte_api.routes.auth import STATUS_LIMIT
 
     for _ in range(STATUS_LIMIT):
-        r = await env.client.get("/auth/telegram/status", params={"code": "x"})
+        r = await env.status("x")
         assert r.status_code == 200
-    r = await env.client.get("/auth/telegram/status", params={"code": "x"})
+    r = await env.status("x")
     assert r.status_code == 429
 
 
@@ -505,7 +579,7 @@ async def test_codes_and_tokens_never_logged(env: Env, caplog: pytest.LogCapture
         token = env.client.cookies["bb_session"]
         await env.client.get("/me")
         await env.client.post("/auth/logout")
-        await env.client.get("/auth/telegram/status", params={"code": code})
+        await env.status(code)
     blob = repr(events) + caplog.text
     assert code not in blob
     assert token not in blob
@@ -588,6 +662,112 @@ async def test_worker_runs_commands_before_the_chat_reply(env: Env) -> None:
         {"type": "tg.message", "chat_id": 42, "from_id": 42, "text": f"/start login_{code}"},
         ctx=env.ctx,
     )
-    assert [t for _, t in env.tg.sent] == [
-        "Signed in on the web ✅ You can go back to the browser."
-    ]
+    assert len(env.tg.sent) == 1  # the question, and no chat reply
+    await handle_job(
+        {
+            "type": "tg.callback",
+            "chat_id": 42,
+            "from_id": 42,
+            "callback_id": "c",
+            "message_id": 1,
+            "data": env.button(env.numbers[code]),
+        },
+        ctx=env.ctx,
+    )
+    assert env.tg.sent[-1][1].startswith("Signed in on the web")
+
+
+# --- confirming the request (a forwarded link must not sign anyone in) ----------------------
+
+
+async def test_opening_the_link_only_asks_which_number(env: Env) -> None:
+    code = await env.start()
+    await env.bot(f"/start login_{code}")
+    assert "only if you started this yourself" in env.tg.sent[-1][1]
+    labels = [text for row in env.tg.keyboards[-1] for text, _ in row]
+    numbers = labels[:3]
+    assert env.numbers[code] in numbers
+    assert len(set(numbers)) == 3
+    assert all(len(n) == 2 and n.isdigit() for n in numbers)
+    assert labels[3:] == ["Cancel"]
+    assert all(len(d.encode()) <= 64 for row in env.tg.keyboards[-1] for _, d in row)
+    assert (await env.status(code)).json()["status"] == "pending"
+    assert env.db.users == {}
+
+
+@pytest.mark.parametrize("pick", ["wrong", "Cancel"])
+async def test_a_wrong_number_or_cancel_ends_the_request(env: Env, pick: str) -> None:
+    code = await env.start()
+    await env.bot(f"/start login_{code}")
+    right = env.button(env.numbers[code])
+    if pick == "wrong":
+        labels = [text for text, _ in env.tg.keyboards[-1][0]]
+        pick = next(n for n in labels if n != env.numbers[code])
+    await env.press(env.button(pick))
+    assert "didn't sign anyone in" in env.tg.sent[-1][1]
+    await env.press(right)  # one try only
+    r = await env.status(code)
+    assert r.json()["status"] == "denied"
+    assert env.db.users == {}
+    assert env.db.sessions == {}
+
+
+@pytest.mark.parametrize("data", ["", "nonsense", "login:", "login:abc", "login:nope:12"])
+async def test_unknown_button_data_changes_nothing(env: Env, data: str) -> None:
+    await env.press(data)
+    assert env.tg.answered == ["cb1"]
+    assert env.db.users == {}
+
+
+async def test_only_the_browser_that_asked_can_collect_the_session(env: Env) -> None:
+    code = await env.start()
+    await env.confirm(code)
+    transport = httpx.ASGITransport(app=env.app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://test", headers={"Origin": WEB}
+    ) as other:
+        r = await env.status(code, other)
+        assert r.json()["status"] == "expired"
+        assert "set-cookie" not in r.headers
+    assert (await env.status(code)).json()["status"] == "done"  # the code was not consumed
+
+
+async def test_one_browser_can_have_two_requests_open(env: Env) -> None:
+    first = await env.start()
+    second = await env.start()
+    await env.confirm(first)
+    assert (await env.status(first)).json()["status"] == "done"
+    assert (await env.status(second)).json()["status"] == "pending"
+
+
+async def test_the_status_check_cannot_be_a_plain_link(env: Env) -> None:
+    code = await env.start()
+    await env.confirm(code)
+    r = await env.client.get("/auth/telegram/status", params={"code": code})
+    assert r.status_code == 405
+    assert (await env.status(code)).json()["status"] == "done"
+
+
+async def test_webhook_queues_button_presses_from_private_chats_only(env: Env) -> None:
+    import json
+
+    def press(update_id: int, kind: str) -> dict[str, Any]:
+        return {
+            "update_id": update_id,
+            "callback_query": {
+                "id": "q1",
+                "from": {"id": 42, "is_bot": False, "first_name": "Ann"},
+                "message": {"message_id": 7, "chat": {"id": 42, "type": kind}},
+                "data": "login:abc:12",
+            },
+        }
+
+    headers = {"X-Telegram-Bot-Api-Secret-Token": HEADER_SECRET}
+    for update in (press(601, "group"), press(602, "private")):
+        r = await env.client.post(f"/tg/webhook/{PATH_SECRET}", json=update, headers=headers)
+        assert r.status_code == 200
+    [lane] = await stored_keys(env.redis, "*queue:interactive")
+    raw: list[str] = await env.redis.lrange(lane, 0, -1)  # type: ignore[misc]
+    [job] = [json.loads(item) for item in raw]
+    assert (job["type"], job["data"], job["from_id"]) == ("tg.callback", "login:abc:12", 42)
+    assert (job["callback_id"], job["message_id"], job["chat_id"]) == ("q1", 7, 42)

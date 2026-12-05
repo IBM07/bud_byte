@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ from budbyte_api.auth import codes
 from budbyte_api.queue import Job
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
-from budbyte_api.telegram.client import TelegramClient
+from budbyte_api.telegram.client import TelegramClient, TelegramError
 
 log = structlog.get_logger()
 
@@ -26,6 +27,19 @@ SessionScope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 DbNow = Callable[[], Awaitable[datetime]]
 
 LOGIN_PREFIX = "login_"
+CALLBACK_PREFIX = "login:"
+CANCEL = "no"
+
+CONFIRM_LOGIN = "Someone is signing in to BudByte on the web."
+CONFIRM_LINK = (
+    'Connect this Telegram account to the BudByte account "{name}"? '
+    "Anyone signed in to that account will see your messages."
+)
+CONFIRM_HOW = (
+    "Tap the number shown on the web page. Continue only if you started this yourself: "
+    "if somebody sent you this link, tap Cancel."
+)
+DENIED = "Cancelled: I didn't sign anyone in. If it was you, start again from the web page."
 
 WELCOME = (
     "Hi, I'm BudByte, your memory buddy 👋\n"
@@ -63,7 +77,7 @@ async def handle_command(ctx: CommandContext, job: Job) -> bool:
     if command == "/start":
         payload = rest.strip()
         if payload.startswith(LOGIN_PREFIX) and len(payload) > len(LOGIN_PREFIX):
-            await _sign_in(ctx, job, chat_id, payload[len(LOGIN_PREFIX) :])
+            await _ask_to_confirm(ctx, chat_id, payload[len(LOGIN_PREFIX) :])
         else:
             await ctx.tg.send_message(chat_id, WELCOME)
         return True
@@ -84,7 +98,20 @@ async def pong_text(db_now: DbNow | None) -> str:
         return "pong 🏓\n(database unavailable)"
 
 
-async def _sign_in(ctx: CommandContext, job: Job, chat_id: int, code: str) -> None:
+def _sender(job: Job, chat_id: int) -> tuple[int, str | None, str | None]:
+    """(telegram id, username, first name). In a private chat the sender id equals the chat id;
+    older queued jobs lack from_id."""
+    username = job.get("username")
+    first_name = job.get("first_name")
+    return (
+        int(job.get("from_id") or chat_id),
+        str(username) if username else None,
+        str(first_name) if first_name else None,
+    )
+
+
+async def _ask_to_confirm(ctx: CommandContext, chat_id: int, code: str) -> None:
+    """Opening a sign-in link does nothing by itself: ask for the number on the web page."""
     state = await codes.lookup(ctx.redis, ctx.keys, code)
     if state is None or state.get("status") != "pending":
         await ctx.tg.send_message(chat_id, EXPIRED)
@@ -92,16 +119,59 @@ async def _sign_in(ctx: CommandContext, job: Job, chat_id: int, code: str) -> No
     if ctx.session_scope is None:
         await ctx.tg.send_message(chat_id, DB_DOWN)
         return
-    # In a private chat the sender id equals the chat id; older queued jobs lack from_id.
-    from_id = int(job.get("from_id") or chat_id)
-    username = job.get("username")
-    first_name = job.get("first_name")
-    username = str(username) if username else None
-    first_name = str(first_name) if first_name else None
-
+    question = CONFIRM_LOGIN
     if state.get("mode") == "link":
-        await _link(ctx, chat_id, code, state, from_id, username)
+        async with ctx.session_scope() as db:
+            target = await repo.get_user(db, UUID(state.get("link_user_id", "")))
+        if target is None:
+            await ctx.tg.send_message(chat_id, EXPIRED)
+            return
+        question = CONFIRM_LINK.format(name=target.display_name)
+    numbers = [(n, f"{CALLBACK_PREFIX}{code}:{n}") for n in state.get("options", [])]
+    cancel = [("Cancel", f"{CALLBACK_PREFIX}{code}:{CANCEL}")]
+    await ctx.tg.send_message(chat_id, f"{question}\n\n{CONFIRM_HOW}", buttons=[numbers, cancel])
+
+
+async def handle_callback(ctx: CommandContext, job: Job) -> None:
+    """A tapped confirmation button. One try: any answer but the right number ends the request."""
+    chat_id = int(job["chat_id"])
+    with contextlib.suppress(TelegramError, OSError):  # only stops the spinner
+        await ctx.tg.answer_callback_query(str(job.get("callback_id") or ""))
+    data = str(job.get("data") or "")
+    if not data.startswith(CALLBACK_PREFIX):
         return
+    code, sep, choice = data.removeprefix(CALLBACK_PREFIX).rpartition(":")
+    if not sep or not code:
+        return
+
+    async def close(text: str) -> None:
+        try:
+            await ctx.tg.edit_message_text(chat_id, int(job["message_id"]), text)
+        except TelegramError:  # too old to edit: say it in a new message
+            await ctx.tg.send_message(chat_id, text)
+
+    state = await codes.lookup(ctx.redis, ctx.keys, code)
+    if state is None:
+        await close(EXPIRED)
+        return
+    if state.get("status") != "pending":
+        return  # already answered; leave the earlier outcome on screen
+    if choice != state.get("number"):
+        if await codes.transition(ctx.redis, ctx.keys, code, status="denied"):
+            await close(DENIED)
+        return
+    if ctx.session_scope is None:
+        await ctx.tg.send_message(chat_id, DB_DOWN)
+        return
+    if state.get("mode") == "link":
+        await close(await _link(ctx, job, chat_id, code, state))
+    else:
+        await close(await _sign_in(ctx, job, chat_id, code))
+
+
+async def _sign_in(ctx: CommandContext, job: Job, chat_id: int, code: str) -> str:
+    assert ctx.session_scope is not None
+    from_id, username, first_name = _sender(job, chat_id)
     async with ctx.session_scope() as db:
         user = await repo.get_or_create_telegram_user(
             db,
@@ -112,24 +182,18 @@ async def _sign_in(ctx: CommandContext, job: Job, chat_id: int, code: str) -> No
         )
         user_id = str(user.id)
     if await codes.transition(ctx.redis, ctx.keys, code, status="done", user_id=user_id):
-        await ctx.tg.send_message(chat_id, SIGNED_IN)
-    else:
-        await ctx.tg.send_message(chat_id, EXPIRED)
+        return SIGNED_IN
+    return EXPIRED
 
 
 async def _link(
-    ctx: CommandContext,
-    chat_id: int,
-    code: str,
-    state: codes.CodeState,
-    from_id: int,
-    username: str | None,
-) -> None:
+    ctx: CommandContext, job: Job, chat_id: int, code: str, state: codes.CodeState
+) -> str:
     assert ctx.session_scope is not None
+    from_id, username, _ = _sender(job, chat_id)
     target = state.get("link_user_id")
     if target is None:
-        await ctx.tg.send_message(chat_id, EXPIRED)
-        return
+        return EXPIRED
     try:
         async with ctx.session_scope() as db:
             await repo.link_identity(
@@ -141,9 +205,7 @@ async def _link(
             )
     except repo.IdentityConflict:
         await codes.transition(ctx.redis, ctx.keys, code, status="conflict")
-        await ctx.tg.send_message(chat_id, CONFLICT)
-        return
+        return CONFLICT
     if await codes.transition(ctx.redis, ctx.keys, code, status="done", user_id=target):
-        await ctx.tg.send_message(chat_id, LINKED)
-    else:
-        await ctx.tg.send_message(chat_id, EXPIRED)
+        return LINKED
+    return EXPIRED

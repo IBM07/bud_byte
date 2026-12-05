@@ -1,9 +1,11 @@
 """Redis quota guard: per-model daily headroom, per-user credits, degradation ladder (spec).
 
 All counters are per UTC day (the day comes from the injected clock). Keys expire after 2 days.
-Ladder: ``full`` if credits are left and headroom > 0.25 (> 0.4 on the eval lane); ``small`` if
-credits are left and headroom > 0.05; otherwise ``no_llm`` (interactive) or ``queued`` (other
-lanes). BYOK users skip the credit cap (the headroom ladder still applies to shared models).
+Headroom is what is left on the best step of the task's chain, so one used-up model does not block
+its backups. Ladder: ``full`` if credits are left and headroom > 0.25 (> 0.4 on the eval lane);
+``small`` if credits are left and headroom > 0.05; otherwise ``no_llm`` (interactive) or
+``queued`` (other lanes). This guards the *shared* keys only: calls on a user's own key are
+neither limited nor counted.
 """
 
 from __future__ import annotations
@@ -84,7 +86,7 @@ class RedisQuotaGuard:
             min(1.0, int(u or 0) / self._chains.daily_limits[s.id])
             for s, u in zip(steps, used, strict=True)
         ]
-        return round(1.0 - max(ratios, default=0.0), 6), credits_used
+        return round(1.0 - min(ratios, default=0.0), 6), credits_used
 
     def _credits_limit(self, headroom: float) -> int:
         scale = min(1.0, max(MIN_CREDIT_FRACTION, headroom / CREDIT_SCALE_AT))
@@ -99,16 +101,9 @@ class RedisQuotaGuard:
             return "small"
         return "no_llm" if lane is Lane.INTERACTIVE else "queued"
 
-    async def decide(
-        self, *, user_id: str | None, lane: Lane, task: Task, byok: bool
-    ) -> QuotaDecision:
-        if byok and user_id is not None:
-            # The user's own key goes first in the chain, so shared scarcity must not degrade
-            # them: owner decision 2026-11-29 (BYOK always gets the full tier).
-            return QuotaDecision(tier="full")
+    async def decide(self, *, user_id: str | None, lane: Lane, task: Task) -> QuotaDecision:
         headroom, credits_used = await self._snapshot(user_id, task)
-        capped = user_id is not None and not byok
-        credits_left = not capped or credits_used < self._credits_limit(headroom)
+        credits_left = user_id is None or credits_used < self._credits_limit(headroom)
         tier = self._tier(headroom, credits_left, lane)
         retry_at = next_utc_midnight(self._clock()) if tier in ("no_llm", "queued") else None
         return QuotaDecision(tier=tier, retry_at=retry_at)
@@ -116,12 +111,14 @@ class RedisQuotaGuard:
     async def record(
         self, *, user_id: str | None, provider: str, model: str, usage: Usage, byok: bool
     ) -> None:
+        if byok:  # the user's own quota: nothing shared was spent
+            return
         day = _day(self._clock())
         async with self._redis.pipeline(transaction=False) as pipe:
             usage_key = self._keys.model_usage(day, provider, model)
             pipe.incr(usage_key)
             pipe.expire(usage_key, KEY_TTL_SECONDS)
-            if user_id is not None and not byok:
+            if user_id is not None:
                 credit_key = self._keys.user_credits(day, user_id)
                 pipe.incr(credit_key)
                 pipe.expire(credit_key, KEY_TTL_SECONDS)
@@ -130,8 +127,9 @@ class RedisQuotaGuard:
     async def today(self, user_id: str, byok: bool) -> UsageToday:
         headroom, credits_used = await self._snapshot(user_id, "agent")
         credits_limit = self._credits_limit(headroom)
-        credits_left = byok or credits_used < credits_limit
-        tier = self._tier(headroom, credits_left, Lane.INTERACTIVE)
+        tier = (
+            "full" if byok else self._tier(headroom, credits_used < credits_limit, Lane.INTERACTIVE)
+        )
         return UsageToday(
             tier=tier, credits_used=credits_used, credits_limit=credits_limit, byok=byok
         )

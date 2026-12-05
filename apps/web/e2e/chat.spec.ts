@@ -103,4 +103,15 @@ test.describe("Chat", () => {
     await expect(toasts(page).getByText(/Couldn't reach BudByte/)).toBeVisible();
     await expect(input).toHaveValue("!drop");
   });
+
+  test("a connection lost after the server got the message does not invite a duplicate", async ({ page }) => {
+    await page.goto("/chat");
+    const log = page.getByRole("log", { name: "Conversation" });
+    const input = page.getByLabel("Message BudByte");
+    await input.fill("!lost call the plumber");
+    await input.press("Enter");
+    await expect(toasts(page).getByText(/BudByte got your message/)).toBeVisible();
+    await expect(log.getByText("!lost call the plumber")).toHaveCount(1);
+    await expect(input).toHaveValue("");
+  });
 });

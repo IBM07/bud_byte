@@ -6,9 +6,11 @@ export interface LoginStart {
   code: string;
   deep_link: string;
   expires_at: string;
+  /** Shown on this page; the user taps the same number in Telegram. */
+  match_number: string;
 }
 
-export type LoginStatus = { status: "pending" | "expired" | "conflict" } | { status: "done"; user?: Me };
+export type LoginStatus = { status: "pending" | "expired" | "conflict" | "denied" } | { status: "done"; user?: Me };
 
 export class RateLimited extends Error {}
 
@@ -25,7 +27,13 @@ export async function startTelegramLogin(signal?: AbortSignal): Promise<LoginSta
 }
 
 export async function pollTelegramLogin(code: string, signal?: AbortSignal): Promise<LoginStatus> {
-  const res = await fetch(`/api/auth/telegram/status?code=${encodeURIComponent(code)}`, { cache: "no-store", signal });
+  const res = await fetch("/api/auth/telegram/status", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code }),
+    cache: "no-store",
+    signal,
+  });
   if (res.status === 429) throw new RateLimited();
   if (!res.ok) throw new Error(`status failed: ${res.status}`);
   return (await res.json()) as LoginStatus;
@@ -72,7 +80,15 @@ export function rememberedBot(): string | null {
 
 /** Only same-site paths: never follow `?next=` to another origin. */
 export function safeNext(raw: string | null): string | null {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) return null;
-  if (raw.startsWith("/sign-in")) return null;
-  return raw;
+  if (!raw || !raw.startsWith("/")) return null;
+  // Browsers drop tabs and newlines and read "\\" as "/", so ask the URL parser where this leads.
+  const base = "https://budbyte.invalid";
+  let url: URL;
+  try {
+    url = new URL(raw, base);
+  } catch {
+    return null;
+  }
+  if (url.origin !== base || url.pathname.startsWith("//") || url.pathname.startsWith("/sign-in")) return null;
+  return url.pathname + url.search + url.hash;
 }

@@ -90,7 +90,7 @@ export function EmailForm() {
           </p>
         )}
         <Button type="submit" variant="secondary" size="lg" disabled={sending}>
-          {sending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Mail aria-hidden="true" />}
+          {sending ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Mail aria-hidden="true" />}
           {sending ? "Sending…" : "Email me a sign-in link"}
         </Button>
         <p className="text-[0.9375rem] text-fg-muted">No password. The link works once and expires in 15 minutes.</p>

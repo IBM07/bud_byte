@@ -5,3 +5,4 @@ One line per feature: `status | feature | link`. See `docs/agents/issue-tracker.
 - done (PR #1 open, deploy pending user) | Phase 1: Foundations | [spec](phase-1-foundations/spec.md) · [retro](../docs/retros/01-phase-1-foundations.md)
 - in progress (branch feat/phase-2-auth-gateway-chat) | Phase 2: Auth, LLM gateway, chat | [issues](phase-2-auth-gateway-chat/issues/)
 - in progress (pulled forward 2026-11-17) | Phase 5: Design system and app UI | [spec](phase-5-ui/spec.md) · [issues](phase-5-ui/issues/)
+- deferred until the whole product is built (remind the owner then) | After-product polish | [spec](after-launch/spec.md) · [issues](after-launch/issues/)

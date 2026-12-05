@@ -107,9 +107,7 @@ class QuotaDecision:
 
 
 class QuotaGuard(Protocol):
-    async def decide(
-        self, *, user_id: str | None, lane: Lane, task: Task, byok: bool
-    ) -> QuotaDecision: ...
+    async def decide(self, *, user_id: str | None, lane: Lane, task: Task) -> QuotaDecision: ...
 
     async def record(
         self, *, user_id: str | None, provider: str, model: str, usage: Usage, byok: bool
@@ -133,9 +131,7 @@ class UnlimitedQuota:
     tier: Tier = "full"
     recorded: list[tuple[str | None, str, str, Usage]] = field(default_factory=lambda: [])
 
-    async def decide(
-        self, *, user_id: str | None, lane: Lane, task: Task, byok: bool
-    ) -> QuotaDecision:
+    async def decide(self, *, user_id: str | None, lane: Lane, task: Task) -> QuotaDecision:
         return QuotaDecision(tier=self.tier)
 
     async def record(

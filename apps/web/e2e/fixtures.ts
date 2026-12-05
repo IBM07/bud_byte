@@ -8,7 +8,14 @@ export interface MockControls {
   /** Session token of this test; the mock API keeps its state (keys, usage, chat) per token. */
   token: string;
   /** Change this session's mock state, e.g. { tier: "small" }. */
-  set(patch: { tier?: "full" | "small" | "no_llm" | "queued"; creditsUsed?: number; creditsLimit?: number }): Promise<void>;
+  set(patch: {
+    tier?: "full" | "small" | "no_llm" | "queued";
+    creditsUsed?: number;
+    creditsLimit?: number;
+    messages?: { id: string; role: "user" | "buddy"; text: string; at: string; channel: string }[];
+  }): Promise<void>;
+  /** What GET /me returns for this session right now. */
+  me(): Promise<{ timezone: string }>;
 }
 
 /**
@@ -31,6 +38,11 @@ export const test = base.extend<{ signedIn: boolean; onboarded: boolean; mock: M
           body: JSON.stringify(patch),
         });
         if (!res.ok) throw new Error(`mock state update failed: ${res.status}`);
+      },
+      async me() {
+        const res = await fetch(`http://localhost:${MOCK_API_PORT}/me`, { headers: { "x-mock-session": token } });
+        if (!res.ok) throw new Error(`mock /me failed: ${res.status}`);
+        return (await res.json()) as { timezone: string };
       },
     });
   },

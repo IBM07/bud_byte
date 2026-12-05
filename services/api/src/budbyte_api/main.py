@@ -86,7 +86,7 @@ def create_app(
         app.state.redis = r
         app.state.keys = keys
         app.state.engine = eng
-        gw = gateway or build_gateway(settings, r, RedisKeys(settings.redis_key_prefix), eng)
+        gw = gateway or build_gateway(settings, r, keys, eng)
         app.state.gateway = gw
         close_chat = None
         if chat is None:

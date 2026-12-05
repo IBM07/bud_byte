@@ -9,7 +9,7 @@ providers:
   mistral: {base_url: "https://api.mistral.ai/v1", key: mistral_api_key, family: mistral}
   openrouter: {base_url: "https://openrouter.ai/api/v1", key: openrouter_api_key, family: mixed}
   nvidia: {base_url: "https://integrate.api.nvidia.com/v1", key: nvidia_nim_api_key, family: mixed}
-  cloudflare: {base_url: "https://api.cloudflare.com/client/v4/accounts/{cloudflare_account_id}/ai/v1", key: cloudflare_api_token, family: mixed}
+  cloudflare: {base_url: "https://api.cloudflare.com/client/v4/accounts/{cloudflare_account_id}/ai/v1", key: cloudflare_api_token, family: mixed, own_keys: false}
 
 chains:
   route:

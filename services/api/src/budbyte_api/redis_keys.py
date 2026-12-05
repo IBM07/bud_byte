@@ -36,6 +36,10 @@ class RedisKeys:
     def tg_update(self, update_id: int) -> str:
         return self._k("tg", "update", update_id)
 
+    def tg_turn_reply(self, update_id: int) -> str:
+        """The finished reply and how much of it was sent, kept until delivery succeeds."""
+        return self._k("tg", "reply", update_id)
+
     def tg_chat_rate(self, chat_id: int) -> str:
         return self._k("rl", "tg", "chat", chat_id)
 

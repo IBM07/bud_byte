@@ -28,6 +28,9 @@ Use **(a) the bot deep link with web polling** (spec D2). The flow and operation
 - Origin check on every state-changing request except the Telegram webhook and health probes.
 - No silent account merges: linking a Telegram id that already belongs to another user is refused with an explicit conflict.
 
+## Amendment 2026-12-05 (security review)
+Deep-link login is open to forwarding: the recipient's tap signed in the sender. Added number matching in the bot, a cookie binding the result to the requesting browser, and `POST` for the status check. Details: [../auth/telegram-login.md](../auth/telegram-login.md).
+
 ## Consequences
 - Sign-in needs the Telegram app, which is the product's main client anyway.
 - On Render free the api may be asleep; the web shows a patient waiting state (see the flow doc).

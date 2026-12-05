@@ -42,11 +42,15 @@ class Tg:
 
 class Chat:
     def __init__(self) -> None:
+        self.zones: list[str] = []
         self.reply = "hello there"
         self.error: Exception | None = None
         self.calls: list[tuple[str, str, str]] = []
 
-    async def turn(self, user_id: str, channel: str, text: str) -> AsyncIterator[TurnEvent]:
+    async def turn(
+        self, user_id: str, channel: str, text: str, *, timezone: str = "UTC"
+    ) -> AsyncIterator[TurnEvent]:
+        self.zones.append(timezone)
         self.calls.append((user_id, channel, text))
         if self.error is not None:
             raise self.error
@@ -97,7 +101,7 @@ def env(
 
     async def get_or_create(_db: object, **kw: Any) -> User:
         created.append(kw)
-        return User(id=uid, display_name="Ann", timezone="UTC", is_admin=kw["is_admin"])
+        return User(id=uid, display_name="Ann", timezone="Asia/Dubai", is_admin=kw["is_admin"])
 
     monkeypatch.setattr(repo, "get_or_create_telegram_user", get_or_create)
     tg = Tg()
@@ -118,6 +122,7 @@ async def test_message_creates_user_types_and_replies(env: Env) -> None:
     assert env.tg.order == ["typing", "message"]  # typing comes first
     assert env.tg.sent == [(42, "hello there")]
     assert [c[1:] for c in env.chat.calls] == [("telegram", "remember milk")]
+    assert env.chat.zones == ["Asia/Dubai"]
 
 
 async def test_commands_still_win_over_chat(env: Env) -> None:
@@ -190,3 +195,28 @@ def test_split_prefers_paragraph_then_line_then_word_boundaries() -> None:
     assert split_message(f"{a} {b}") == [a, b]
     hard = split_message("z" * 9000)
     assert [len(p) for p in hard] == [4096, 4096, 808]
+
+
+async def test_a_failed_send_is_resent_without_running_the_turn_again(env: Env) -> None:
+    env.chat.reply = "a" * 3000 + "\n\n" + "b" * 3000
+    real, calls = env.tg.send_message, 0
+
+    async def second_send_fails(chat_id: int, text: str) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise TelegramError("send failed")
+        await real(chat_id, text)
+
+    env.tg.send_message = second_send_fails  # type: ignore[method-assign]
+    with pytest.raises(TelegramError):
+        await env.run(update_id=9)
+    await env.run(update_id=9)  # the worker's retry
+    assert len(env.chat.calls) == 1
+    assert [text[0] for _, text in env.tg.sent] == ["a", "b"]  # nothing sent twice
+    assert await env.redis.exists(env.keys.tg_turn_reply(9)) == 0
+    assert await env.redis.exists(env.keys.tg_turn_done(9)) == 1
+
+
+def test_the_busy_reply_asks_for_the_message_again() -> None:
+    assert "send that one again" in BUSY

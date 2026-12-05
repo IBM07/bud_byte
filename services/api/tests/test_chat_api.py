@@ -22,7 +22,7 @@ from budbyte_api.main import create_app
 from budbyte_api.models import User
 from budbyte_api.settings import Settings
 
-USER = User(id=uuid4(), display_name="Ann", timezone="UTC", is_admin=False)
+USER = User(id=uuid4(), display_name="Ann", timezone="Asia/Dubai", is_admin=False)
 
 
 class FakeChat:
@@ -31,9 +31,13 @@ class FakeChat:
         self.error: Exception | None = None
         self.calls: list[tuple[str, str, str]] = []
         self.turns: list[dict[str, str]] = []
+        self.zones: list[str] = []
 
-    async def turn(self, user_id: str, channel: str, text: str) -> AsyncIterator[TurnEvent]:
+    async def turn(
+        self, user_id: str, channel: str, text: str, *, timezone: str = "UTC"
+    ) -> AsyncIterator[TurnEvent]:
         self.calls.append((user_id, channel, text))
+        self.zones.append(timezone)
         if self.error is not None:
             raise self.error
         for e in self.script:
@@ -98,6 +102,7 @@ async def test_streams_tokens_then_done(web: httpx.AsyncClient, chat: FakeChat) 
         ("done", {"message_id": "m1", "tier": "small", "chips": []}),
     ]
     assert chat.calls == [(str(USER.id), "web", "hi")]
+    assert chat.zones == ["Asia/Dubai"]
 
 
 @pytest.mark.parametrize(
@@ -190,14 +195,14 @@ async def test_turn_finishes_even_if_the_client_disconnects() -> None:
     finished = asyncio.Event()
 
     class SlowChat:
-        async def turn(self, user_id: str, channel: str, text: str):  # type: ignore[no-untyped-def]
+        async def turn(self, user_id: str, channel: str, text: str, **_kw: str):  # type: ignore[no-untyped-def]
             yield TurnDelta("Hel")
             await gate.wait()
             yield TurnDelta("lo")
             finished.set()
             yield TurnDone(message_id="m1", tier="full", text="Hello")
 
-    stream = chat_routes._stream(cast(ChatService, SlowChat()), "u1", "hi")  # pyright: ignore[reportPrivateUsage]
+    stream = chat_routes._stream(cast(ChatService, SlowChat()), "u1", "hi", "UTC")  # pyright: ignore[reportPrivateUsage]
     assert await anext(stream) == ": ok\n\n"
     assert "Hel" in await anext(stream)
     await stream.aclose()  # the client went away

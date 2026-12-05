@@ -30,6 +30,10 @@ async def get_user(db: AsyncSession, user_id: UUID) -> User | None:
     return result.scalar_one_or_none()
 
 
+async def set_timezone(db: AsyncSession, *, user_id: UUID, timezone: str) -> None:
+    await db.execute(update(User).where(User.id == user_id).values(timezone=timezone))
+
+
 async def _user_by_identity(db: AsyncSession, kind: str, subject: str) -> User | None:
     result = await db.execute(
         select(User)

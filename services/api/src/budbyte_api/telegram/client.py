@@ -46,8 +46,28 @@ class TelegramClient:
             raise TelegramError(f"{method} failed: {data.get('description', resp.status_code)}")
         return data.get("result")
 
-    async def send_message(self, chat_id: int, text: str) -> Any:
-        return await self.call("sendMessage", {"chat_id": chat_id, "text": text})
+    async def send_message(
+        self, chat_id: int, text: str, *, buttons: list[list[tuple[str, str]]] | None = None
+    ) -> Any:
+        """``buttons`` are inline keyboard rows of (label, callback data)."""
+        payload: dict[str, Any] = {"chat_id": chat_id, "text": text}
+        if buttons is not None:
+            payload["reply_markup"] = {
+                "inline_keyboard": [
+                    [{"text": label, "callback_data": data} for label, data in row]
+                    for row in buttons
+                ]
+            }
+        return await self.call("sendMessage", payload)
+
+    async def edit_message_text(self, chat_id: int, message_id: int, text: str) -> Any:
+        """Replace a message; its inline keyboard goes away."""
+        payload = {"chat_id": chat_id, "message_id": message_id, "text": text}
+        return await self.call("editMessageText", payload)
+
+    async def answer_callback_query(self, callback_id: str) -> Any:
+        """Stop the button's loading spinner."""
+        return await self.call("answerCallbackQuery", {"callback_query_id": callback_id})
 
     async def send_chat_action(self, chat_id: int, action: str = "typing") -> Any:
         return await self.call("sendChatAction", {"chat_id": chat_id, "action": action})

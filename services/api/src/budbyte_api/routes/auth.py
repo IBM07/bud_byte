@@ -8,24 +8,25 @@ from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from budbyte_api import repo
 from budbyte_api.auth import codes, sessions
 from budbyte_api.auth.deps import current_user, optional_user
 from budbyte_api.auth.net import client_ip
-from budbyte_api.deps import get_db
+from budbyte_api.auth.rate import check_rate
+from budbyte_api.deps import Db
 from budbyte_api.models import User
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
+from budbyte_api.timezones import is_timezone
 
 router = APIRouter(tags=["auth"])
 log = structlog.get_logger()
 
 START_LIMIT = 10
 STATUS_LIMIT = 500  # 1.5 s polling over a 10-min code needs ~400
-RATE_WINDOW_SECONDS = 600
 
 
 class StartRequest(BaseModel):
@@ -36,6 +37,11 @@ class StartResponse(BaseModel):
     code: str
     deep_link: str
     expires_at: str
+    match_number: str  # shown on the page; the user taps the same one in Telegram
+
+
+class StatusRequest(BaseModel):
+    code: str = Field(max_length=64)
 
 
 class IdentityOut(BaseModel):
@@ -51,8 +57,19 @@ class Me(BaseModel):
     identities: list[IdentityOut]
 
 
+class MeUpdate(BaseModel):
+    timezone: str = Field(max_length=64)
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_zone(cls, value: str) -> str:
+        if not is_timezone(value):
+            raise ValueError("unknown time zone")
+        return value
+
+
 class StatusResponse(BaseModel):
-    status: Literal["pending", "done", "expired", "conflict"]
+    status: Literal["pending", "done", "expired", "conflict", "denied"]
     user: Me | None = None
 
 
@@ -67,23 +84,10 @@ async def _build_me(db: AsyncSession, user: User) -> Me:
     )
 
 
-async def _check_rate(request: Request, scope: str, limit: int) -> None:
-    settings: Settings = request.app.state.settings
-    keys: RedisKeys = request.app.state.keys
-    redis: Any = request.app.state.redis
-    key = keys.auth_rate(scope, client_ip(request, settings))
-    async with redis.pipeline(transaction=True) as pipe:
-        pipe.set(key, 0, ex=RATE_WINDOW_SECONDS, nx=True)
-        pipe.incr(key)
-        _, count = await pipe.execute()
-    if int(count) > limit:
-        log.warning("auth.rate_limited", scope=scope)
-        raise HTTPException(status_code=429, detail="too many requests")
-
-
 @router.post("/auth/telegram/start", response_model=StartResponse)
 async def telegram_start(
     request: Request,
+    response: Response,
     user: Annotated[User | None, Depends(optional_user)],
     body: StartRequest | None = None,
 ) -> StartResponse:
@@ -91,38 +95,47 @@ async def telegram_start(
     keys: RedisKeys = request.app.state.keys
     if not settings.telegram_bot_username:
         raise HTTPException(status_code=503, detail="telegram sign-in is not configured")
-    await _check_rate(request, "start", START_LIMIT)
+    await check_rate(request, "start", client_ip(request, settings), START_LIMIT)
     link = body.link if body else False
     if link and user is None:
         raise HTTPException(status_code=401, detail="sign in first to link an account")
-    code = await codes.create_code(
+    # Reused if present, so two sign-in tabs in one browser do not cancel each other.
+    browser = request.cookies.get(sessions.FLOW_COOKIE_NAME) or sessions.new_token()
+    code, number = await codes.create_code(
         request.app.state.redis,
         keys,
         mode="link" if link else "login",
         ttl_seconds=settings.login_code_ttl_seconds,
+        browser_token=browser,
         link_user_id=str(user.id) if link and user is not None else None,
     )
+    sessions.set_flow_cookie(response, settings, browser)
     expires = sessions.utcnow() + timedelta(seconds=settings.login_code_ttl_seconds)
     return StartResponse(
         code=code,
         deep_link=f"https://t.me/{settings.telegram_bot_username}?start=login_{code}",
         expires_at=expires.isoformat(),
+        match_number=number,
     )
 
 
-@router.get("/auth/telegram/status", response_model=StatusResponse)
+# POST, not GET: it sets the session cookie, so no link or image may trigger it.
+@router.post("/auth/telegram/status", response_model=StatusResponse)
 async def telegram_status(
     request: Request,
     response: Response,
-    code: str,
-    db: Annotated[AsyncSession, Depends(get_db)],
+    body: StatusRequest,
+    db: Db,
 ) -> StatusResponse:
     settings: Settings = request.app.state.settings
     keys: RedisKeys = request.app.state.keys
     redis: Any = request.app.state.redis
-    await _check_rate(request, "status", STATUS_LIMIT)
+    await check_rate(request, "status", client_ip(request, settings), STATUS_LIMIT)
+    code = body.code
     state = await codes.lookup(redis, keys, code)
-    if state is None:
+    if state is None or not codes.same_browser(
+        state, request.cookies.get(sessions.FLOW_COOKIE_NAME)
+    ):
         return StatusResponse(status="expired")
     status = state.get("status")
     if status == "pending":
@@ -130,8 +143,8 @@ async def telegram_status(
     taken = await codes.consume(redis, keys, code)  # single use: only one poller wins
     if taken is None:
         return StatusResponse(status="expired")
-    if status == "conflict":
-        return StatusResponse(status="conflict")
+    if status == "conflict" or status == "denied":
+        return StatusResponse(status=status)
     if taken.get("mode") == "link":
         return StatusResponse(status="done")
     user_id = taken.get("user_id")
@@ -150,14 +163,23 @@ async def telegram_status(
 
 
 @router.get("/me", response_model=Me)
-async def me(
-    user: Annotated[User, Depends(current_user)], db: Annotated[AsyncSession, Depends(get_db)]
-) -> Me:
+async def me(user: Annotated[User, Depends(current_user)], db: Db) -> Me:
     return await _build_me(db, user)
 
 
+@router.patch("/me", response_model=Me)
+async def update_me(
+    body: MeUpdate,
+    user: Annotated[User, Depends(current_user)],
+    db: Db,
+) -> Me:
+    await repo.set_timezone(db, user_id=user.id, timezone=body.timezone)
+    updated = await _build_me(db, user)
+    return updated.model_copy(update={"timezone": body.timezone})
+
+
 @router.post("/auth/logout", status_code=204)
-async def logout(request: Request, db: Annotated[AsyncSession, Depends(get_db)]) -> Response:
+async def logout(request: Request, db: Db) -> Response:
     settings: Settings = request.app.state.settings
     token = request.cookies.get(sessions.COOKIE_NAME)
     if token:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from typing import Any, cast
 
 import structlog
@@ -21,6 +21,7 @@ from budbyte_api.llm.types import (
     TextDelta,
     Tier,
 )
+from budbyte_api.timezones import zone_of
 
 log = structlog.get_logger()
 
@@ -71,24 +72,70 @@ def system_prompt(route: Route | None, canary: str) -> str:
     return f"{base}\n\n{note}".replace("{canary}", canary)
 
 
-def build_messages(turns: Sequence[Turn], route: Route | None, canary: str) -> list[ChatMessage]:
+def _day_label(at: str, now: str, zone: tzinfo) -> str:
+    """The day a message was sent, as the user would call it on the day of ``now``."""
+    day = datetime.fromisoformat(at).astimezone(zone).date()
+    today = datetime.fromisoformat(now).astimezone(zone).date()
+    ago = (today - day).days
+    if ago == 0:
+        return "today"
+    if ago == 1:
+        return "yesterday"
+    label = f"{day.day} {day:%b}"
+    return label if day.year == today.year else f"{label} {day.year}"
+
+
+def _today_note(recent: Sequence[Turn], zone: tzinfo) -> str:
+    """Spell out which messages are from today: tags alone were ignored 3 times in 5 (live)."""
+    now = datetime.fromisoformat(recent[-1]["at"]).astimezone(zone)
+    head = f"Today is {now:%A} {now.day} {now:%B}."
+    users = [t for t in recent if t["role"] == "user"]
+    today = [t for t in users if _day_label(t["at"], recent[-1]["at"], zone) == "today"]
+    if len(today) == len(users):
+        return f"{head} Every message you can see was sent today."
+    n = len(today)
+    noun = "message was" if n == 1 else "messages were"
+    return (
+        f"{head} Only the last {n} user {noun} sent today; "
+        "every message before them is from an earlier day."
+    )
+
+
+def build_messages(
+    turns: Sequence[Turn], route: Route | None, canary: str, *, timezone: str = "UTC"
+) -> list[ChatMessage]:
+    zone = zone_of(timezone)
     recent = list(turns)[-HISTORY_TURNS:]
     while recent and recent[0]["role"] != "user":
         recent = recent[1:]
-    messages: list[ChatMessage] = [{"role": "system", "content": system_prompt(route, canary)}]
+    system = system_prompt(route, canary)
+    if recent:
+        system = f"{system}\n\n{_today_note(recent, zone)}"
+    messages: list[ChatMessage] = [{"role": "system", "content": system}]
     for t in recent:
-        role = "user" if t["role"] == "user" else "assistant"
-        messages.append({"role": role, "content": t["text"]})
+        if t["role"] == "user":
+            # One thread spans Telegram and web and many days; the tag lets the buddy answer
+            # "what did I ask on the web today?". The newest turn is "now". Buddy turns stay
+            # untagged so the model never learns to write tags.
+            tag = f"[{t['channel']}, {_day_label(t['at'], recent[-1]['at'], zone)}]"
+            messages.append({"role": "user", "content": f"{tag} {t['text']}"})
+        else:
+            messages.append({"role": "assistant", "content": t["text"]})
     return messages
 
 
 def companion_request(
-    turns: Sequence[Turn], route: Route | None, canary: str, user_id: str | None
+    turns: Sequence[Turn],
+    route: Route | None,
+    canary: str,
+    user_id: str | None,
+    *,
+    timezone: str = "UTC",
 ) -> LLMRequest:
     """The one request shape used by production and by the injection eval."""
     return LLMRequest(
         task="agent",
-        messages=build_messages(turns, route, canary),
+        messages=build_messages(turns, route, canary, timezone=timezone),
         user_id=user_id,
         temperature=COMPANION_TEMPERATURE,
         max_tokens=COMPANION_MAX_TOKENS,
@@ -133,8 +180,14 @@ def make_companion_node(
             write({"delta": text})
             parts.append(text)
         else:
-            user_id = (config.get("configurable") or {}).get("user_id")
-            req = companion_request(state.get("messages", []), state.get("route"), canary, user_id)
+            configurable = config.get("configurable") or {}
+            req = companion_request(
+                state.get("messages", []),
+                state.get("route"),
+                canary,
+                configurable.get("user_id"),
+                timezone=configurable.get("timezone") or "UTC",
+            )
             try:
                 async for event in gateway.stream(req):
                     if isinstance(event, TextDelta):

@@ -45,10 +45,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Telegram Status */
-        get: operations["telegram_status_auth_telegram_status_get"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Telegram Status */
+        post: operations["telegram_status_auth_telegram_status_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -107,7 +107,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Update Me */
+        patch: operations["update_me_me_patch"];
         trace?: never;
     };
     "/readyz": {
@@ -241,6 +242,11 @@ export interface components {
             /** Timezone */
             timezone: string;
         };
+        /** MeUpdate */
+        MeUpdate: {
+            /** Timezone */
+            timezone: string;
+        };
         /** ProviderKeyIn */
         ProviderKeyIn: {
             /** Api Key */
@@ -284,6 +290,13 @@ export interface components {
             deep_link: string;
             /** Expires At */
             expires_at: string;
+            /** Match Number */
+            match_number: string;
+        };
+        /** StatusRequest */
+        StatusRequest: {
+            /** Code */
+            code: string;
         };
         /** StatusResponse */
         StatusResponse: {
@@ -291,7 +304,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "pending" | "done" | "expired" | "conflict";
+            status: "pending" | "done" | "expired" | "conflict" | "denied";
             user?: components["schemas"]["Me"] | null;
         };
         /** TurnOut */
@@ -397,16 +410,18 @@ export interface operations {
             };
         };
     };
-    telegram_status_auth_telegram_status_get: {
+    telegram_status_auth_telegram_status_post: {
         parameters: {
-            query: {
-                code: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -528,6 +543,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    update_me_me_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -60,13 +60,17 @@ class ChatService:
         self._heartbeat_sleep = heartbeat_sleep
         self._clock = clock
 
-    async def turn(self, user_id: str, channel: str, text: str) -> AsyncIterator[TurnEvent]:
+    async def turn(
+        self, user_id: str, channel: str, text: str, *, timezone: str = "UTC"
+    ) -> AsyncIterator[TurnEvent]:
         """Run one turn under the user's lock. Raises ``TurnBusy`` before yielding anything."""
         key = self._keys.turn_lock(user_id)
         token = await self._acquire(key)
         heartbeat = asyncio.create_task(self._heartbeat(key, token))
         try:
-            async for event in run_turn(self._graph, user_id=user_id, channel=channel, text=text):
+            async for event in run_turn(
+                self._graph, user_id=user_id, channel=channel, text=text, timezone=timezone
+            ):
                 yield event
         finally:
             heartbeat.cancel()

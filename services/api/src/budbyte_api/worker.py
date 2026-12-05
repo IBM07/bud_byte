@@ -33,7 +33,7 @@ from budbyte_api.redis_conn import close, redis_from_url
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings, secret
 from budbyte_api.telegram.client import TelegramClient
-from budbyte_api.telegram.commands import CommandContext, handle_command
+from budbyte_api.telegram.commands import CommandContext, handle_callback, handle_command
 
 log = structlog.get_logger()
 
@@ -50,6 +50,8 @@ async def handle_job(job: Job, *, ctx: CommandContext, chat: ChatService | None 
         if await handle_command(ctx, job):
             return
         await reply_to_message(ctx, chat, job)
+    elif kind == "tg.callback":
+        await handle_callback(ctx, job)
     else:
         log.warning("worker.unknown_job", type=kind)
 

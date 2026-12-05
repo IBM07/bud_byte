@@ -23,10 +23,12 @@ from budbyte_api.graphs import (
 from budbyte_api.graphs.companion import (
     APOLOGY_TEMPLATE,
     NOT_YET_BUILT,
+    build_messages,
     quota_reply,
     system_prompt,
 )
 from budbyte_api.graphs.prompts import load_prompt, prompt_version
+from budbyte_api.graphs.state import Turn
 from budbyte_api.llm.types import (
     AllProvidersFailed,
     LLMRequest,
@@ -148,6 +150,40 @@ async def test_not_yet_built_intents_get_coming_soon_instruction(intent: str) ->
     assert events[-1].text == "That's coming soon, nothing saved."  # reply came from the LLM
 
 
+async def test_both_steps_see_which_channel_each_message_came_from() -> None:
+    # Battle test 2026-12-01: "what did I just ask you on the web?" asked on Telegram got a
+    # "coming soon" refusal although the answer was in the shared thread.
+    gw = FakeGateway()
+    graph = make_graph(gw, InMemorySaver())
+    await turn(graph, "plan my evening", channel="telegram")
+    await turn(graph, "what did I just ask on telegram?", channel="web")
+    agent = gw.by_task("agent")[-1].messages
+    users = [m["content"] for m in agent if m["role"] == "user"]
+    assert users == [
+        "[telegram, today] plan my evening",
+        "[web, today] what did I just ask on telegram?",
+    ]
+    assistant = [m["content"] for m in agent if m["role"] == "assistant"]
+    assert assistant == ["ok"]  # buddy replies are never tagged (the model would copy it)
+    route_context = gw.by_task("route")[-1].messages[1]["content"]
+    assert "user [telegram]: plan my evening" in route_context
+
+
+def test_companion_may_answer_from_the_recent_conversation() -> None:
+    for intent in ("chat", *sorted(NOT_YET_BUILT)):
+        prompt = system_prompt(Route.model_validate({"intent": intent, "confidence": 0.9}), CANARY)
+        assert "recent conversation" in prompt
+        assert "[telegram" in prompt
+        assert "[web" in prompt
+    soon = system_prompt(Route(intent="memory_recall", confidence=0.9), CANARY)
+    assert "already in the recent conversation" in soon
+
+
+def test_router_treats_questions_about_this_conversation_as_chat() -> None:
+    router = load_prompt("router")
+    assert "what did I just ask you on the web?" in router
+
+
 async def test_help_and_chat_sections() -> None:
     assert "what you can do" in system_prompt(Route(intent="help", confidence=0.9), CANARY)
     chat = system_prompt(Route(intent="chat", confidence=0.9), CANARY)
@@ -246,7 +282,11 @@ async def test_history_spans_channels_on_one_thread() -> None:
     assert [t["at"] for t in turns] == sorted(t["at"] for t in turns)
     # the second companion call saw the first exchange
     second = gw.by_task("agent")[1].messages
-    assert [m["content"] for m in second[1:]] == ["from telegram", "one", "from web"]
+    assert [m["content"] for m in second[1:]] == [
+        "[telegram, today] from telegram",
+        "one",
+        "[web, today] from web",
+    ]
     assert await history(graph, "u1", limit=2) == turns[-2:]
     assert await history(graph, "someone-else") == []
 
@@ -270,7 +310,7 @@ async def test_companion_uses_only_last_20_turns() -> None:
         await turn(graph, f"m{i}")
     messages = gw.by_task("agent")[-1].messages
     assert len(messages) - 1 <= 20
-    assert messages[-1]["content"] == "m13"
+    assert messages[-1]["content"] == "[web, today] m13"
     assert messages[1]["role"] == "user"
 
 
@@ -306,3 +346,96 @@ def test_prompts_are_line_ending_independent(
         assert prompt_mod.prompt_version("companion") == expected_version
     finally:
         prompt_mod._bytes.cache_clear()  # pyright: ignore[reportPrivateUsage]
+
+
+def _said(at: str, text: str, channel: str = "telegram") -> Turn:
+    return {"id": text, "role": "user", "text": text, "at": at, "channel": channel}
+
+
+def _user_lines(turns: list[Turn], timezone: str) -> list[str]:
+    messages = build_messages(turns, None, CANARY, timezone=timezone)
+    return [m["content"] for m in messages if m["role"] == "user"]
+
+
+def test_user_messages_are_labelled_with_the_day_they_were_sent() -> None:
+    turns = [
+        _said("2025-12-31T09:00:00+00:00", "last year"),
+        _said("2026-02-25T09:00:00+00:00", "old"),
+        _said("2026-02-28T09:00:00+00:00", "before"),
+        _said("2026-03-01T12:00:00+00:00", "now", "web"),
+    ]
+    assert _user_lines(turns, "UTC") == [
+        "[telegram, 31 Dec 2025] last year",
+        "[telegram, 25 Feb] old",
+        "[telegram, yesterday] before",
+        "[web, today] now",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("timezone", "label"),
+    [("UTC", "yesterday"), ("Asia/Dubai", "today"), ("Not/AZone", "yesterday")],
+)
+def test_the_day_is_judged_in_the_users_time_zone(timezone: str, label: str) -> None:
+    turns = [
+        _said("2026-02-28T21:00:00+00:00", "late"),
+        _said("2026-03-01T12:00:00+00:00", "now"),
+    ]
+    assert _user_lines(turns, timezone)[0] == f"[telegram, {label}] late"
+
+
+async def test_run_turn_hands_the_users_time_zone_to_the_buddy() -> None:
+    gw = FakeGateway()
+    times = iter(
+        datetime.fromisoformat(t)
+        for t in (
+            "2026-02-28T21:00:00+00:00",
+            "2026-02-28T21:00:01+00:00",
+            "2026-03-01T12:00:00+00:00",
+            "2026-03-01T12:00:01+00:00",
+        )
+    )
+    graph = build_graph(gw, InMemorySaver(), canary=CANARY, clock=lambda: next(times))
+    for text in ("late", "now"):
+        _ = [
+            e
+            async for e in run_turn(
+                graph, user_id="u1", channel="web", text=text, timezone="Asia/Dubai"
+            )
+        ]
+    sent = [m["content"] for m in gw.by_task("agent")[-1].messages if m["role"] == "user"]
+    assert sent == ["[web, today] late", "[web, today] now"]
+
+
+def test_the_companion_prompt_explains_the_day_labels() -> None:
+    prompt = system_prompt(Route(intent="chat", confidence=0.9), CANARY)
+    assert "[telegram, today]" in prompt
+    assert "never describe an older message as today" in prompt.lower()
+
+
+def _system(turns: list[Turn], timezone: str = "UTC") -> str:
+    return build_messages(turns, None, CANARY, timezone=timezone)[0]["content"]
+
+
+def test_the_buddy_is_told_how_many_messages_are_from_today() -> None:
+    turns = [
+        _said("2026-02-25T09:00:00+00:00", "old one"),
+        _said("2026-02-26T09:00:00+00:00", "old two"),
+        _said("2026-03-01T08:00:00+00:00", "this morning"),
+        _said("2026-03-01T12:00:00+00:00", "now", "web"),
+    ]
+    assert (
+        "Today is Sunday 1 March. Only the last 2 user messages were sent today; "
+        "every message before them is from an earlier day."
+    ) in _system(turns)
+
+
+def test_when_everything_is_from_today_the_buddy_is_told_so() -> None:
+    turns = [_said("2026-03-01T08:00:00+00:00", "hi"), _said("2026-03-01T12:00:00+00:00", "now")]
+    assert "Today is Sunday 1 March. Every message you can see was sent today." in _system(turns)
+
+
+def test_today_in_the_note_follows_the_users_time_zone() -> None:
+    turns = [_said("2026-02-28T21:00:00+00:00", "late"), _said("2026-03-01T12:00:00+00:00", "now")]
+    assert "Only the last 1 user message was sent today" in _system(turns, "UTC")
+    assert "Every message you can see was sent today." in _system(turns, "Asia/Dubai")

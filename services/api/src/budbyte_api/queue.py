@@ -32,16 +32,6 @@ Upstash command budget (idle worker, ``block_seconds`` = 25):
 
 Per job: ~4 extra commands (ZADD, LREM, LLEN, ZREM) plus ZADD every 30 s while it runs. The
 4-command lane scan otherwise only runs after a wake token or while draining, never per poll.
-
-Priority vs. blocking. BLMOVE takes ONE source key, so it cannot wait on four lanes at once.
-Instead the consumer scans the lanes with non-blocking LMOVE in priority order, and when they
-are all empty it waits with a single BLPOP on a wake list (``keys.queue_wake()``): every push
-adds one wake token, so a job landing on ANY lane wakes an idle worker at once. A wake never
-carries the job itself; the worker re-scans, so priority is always honoured.
-
-Upstash command budget. An idle worker costs one BLPOP per ``block_seconds`` (the same as the
-old BLPOP loop). The 4-command lane scan only runs after a wake token, after a claimed job,
-and as a safety net every ``RESCAN_SECONDS`` (covers a lost token), never on every poll.
 """
 
 from __future__ import annotations

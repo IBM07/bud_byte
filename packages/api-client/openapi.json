@@ -149,6 +149,20 @@
         "title": "Me",
         "type": "object"
       },
+      "MeUpdate": {
+        "properties": {
+          "timezone": {
+            "maxLength": 64,
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timezone"
+        ],
+        "title": "MeUpdate",
+        "type": "object"
+      },
       "ProviderKeyIn": {
         "properties": {
           "api_key": {
@@ -253,14 +267,33 @@
           "expires_at": {
             "title": "Expires At",
             "type": "string"
+          },
+          "match_number": {
+            "title": "Match Number",
+            "type": "string"
           }
         },
         "required": [
           "code",
           "deep_link",
-          "expires_at"
+          "expires_at",
+          "match_number"
         ],
         "title": "StartResponse",
+        "type": "object"
+      },
+      "StatusRequest": {
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "StatusRequest",
         "type": "object"
       },
       "StatusResponse": {
@@ -270,7 +303,8 @@
               "pending",
               "done",
               "expired",
-              "conflict"
+              "conflict",
+              "denied"
             ],
             "title": "Status",
             "type": "string"
@@ -474,19 +508,18 @@
       }
     },
     "/auth/telegram/status": {
-      "get": {
-        "operationId": "telegram_status_auth_telegram_status_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "code",
-            "required": true,
-            "schema": {
-              "title": "Code",
-              "type": "string"
+      "post": {
+        "operationId": "telegram_status_auth_telegram_status_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusRequest"
+              }
             }
-          }
-        ],
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -642,6 +675,45 @@
           }
         },
         "summary": "Me",
+        "tags": [
+          "auth"
+        ]
+      },
+      "patch": {
+        "operationId": "update_me_me_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Me",
         "tags": [
           "auth"
         ]

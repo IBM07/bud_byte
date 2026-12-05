@@ -10,12 +10,11 @@ import structlog
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from budbyte_api import repo
 from budbyte_api.auth.deps import current_user
 from budbyte_api.chat.service import ChatService, TurnBusy
-from budbyte_api.deps import get_db
+from budbyte_api.deps import Db
 from budbyte_api.graphs import TurnDelta
 from budbyte_api.llm.quota import RedisQuotaGuard
 from budbyte_api.llm.types import AllProvidersFailed, QuotaExhausted, Tier
@@ -25,7 +24,6 @@ router = APIRouter(tags=["chat"])
 log = structlog.get_logger()
 
 CurrentUser = Annotated[User, Depends(current_user)]
-Db = Annotated[AsyncSession, Depends(get_db)]
 
 ErrorCode = Literal["busy", "quota", "providers_down", "internal"]
 ERROR_MESSAGES: dict[ErrorCode, str] = {
@@ -88,10 +86,12 @@ _DETACHED: set[asyncio.Task[None]] = set()
 _END = object()
 
 
-async def _produce(chat: ChatService, user_id: str, text: str, out: asyncio.Queue[object]) -> None:
+async def _produce(
+    chat: ChatService, user_id: str, text: str, timezone: str, out: asyncio.Queue[object]
+) -> None:
     """Run the whole turn regardless of the client, pushing SSE frames into ``out``."""
     try:
-        async for event in chat.turn(user_id, "web", text):
+        async for event in chat.turn(user_id, "web", text, timezone=timezone):
             if isinstance(event, TurnDelta):
                 out.put_nowait(_sse("token", TokenEvent(text=event.text)))
             else:
@@ -112,11 +112,11 @@ async def _produce(chat: ChatService, user_id: str, text: str, out: asyncio.Queu
         out.put_nowait(_END)
 
 
-async def _stream(chat: ChatService, user_id: str, text: str) -> AsyncGenerator[str]:
+async def _stream(chat: ChatService, user_id: str, text: str, timezone: str) -> AsyncGenerator[str]:
     """Relay frames to the client. If the client disconnects, the turn keeps running to the
     end so the buddy's reply is still saved (it shows up in history and on Telegram)."""
     out: asyncio.Queue[object] = asyncio.Queue()
-    task = asyncio.create_task(_produce(chat, user_id, text, out))
+    task = asyncio.create_task(_produce(chat, user_id, text, timezone, out))
     _DETACHED.add(task)
     task.add_done_callback(_DETACHED.discard)
     yield ": ok\n\n"  # flushes headers through buffering proxies at once
@@ -150,7 +150,7 @@ async def _stream(chat: ChatService, user_id: str, text: str) -> AsyncGenerator[
 async def post_message(body: ChatIn, request: Request, user: CurrentUser) -> StreamingResponse:
     chat: ChatService = request.app.state.chat
     return StreamingResponse(
-        _stream(chat, str(user.id), body.text),
+        _stream(chat, str(user.id), body.text, user.timezone),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

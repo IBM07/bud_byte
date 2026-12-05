@@ -83,6 +83,14 @@ class ChainConfig(BaseModel):
             raise ValueError("judge must use a different model family than the agent's first step")
         return self
 
+    def first_model(self, provider: str) -> str | None:
+        """The first model any chain uses on ``provider`` (cheap tasks are looked at first)."""
+        for task in ("route", "extract", "agent", "judge"):
+            for step in self.chains[task].full:
+                if step.provider == provider:
+                    return step.model
+        return None
+
     def chain(self, task: Task, tier: ChainTier) -> list[Step]:
         task_chains = self.chains[task]
         if tier == "small" and task_chains.small:

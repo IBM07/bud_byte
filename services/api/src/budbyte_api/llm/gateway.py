@@ -70,6 +70,7 @@ class _Candidate:
     api_key: str | None
     base_url: str | None
     byok: bool
+    tier: Tier
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,7 +187,7 @@ class Gateway:
                     parsed=parsed,
                     provider=cand.step.provider,
                     model=cand.step.model,
-                    tier=plan.tier,
+                    tier=cand.tier,
                     usage=completion.usage,
                     latency_ms=self._elapsed_ms(started),
                     cached=False,
@@ -231,14 +232,14 @@ class Gateway:
                 await self._note_failure(cand, exc, attempts, req)
                 if parts:  # the user already saw text: can not switch model mid-reply
                     self._failed(req, plan, attempts, started)
-                    raise
+                    raise AllProvidersFailed(attempts) from exc
                 continue
             result = LLMResult(
                 text="".join(parts),
                 parsed=None,
                 provider=cand.step.provider,
                 model=cand.step.model,
-                tier=plan.tier,
+                tier=cand.tier,
                 usage=usage,
                 latency_ms=self._elapsed_ms(started),
             )
@@ -249,18 +250,25 @@ class Gateway:
         raise AllProvidersFailed(attempts)
 
     async def validate_key(self, provider: str, api_key: str) -> bool:
-        """True on 200, False on 401/403, raises a ``ProviderError`` on anything else."""
+        """True if a tiny completion succeeds, False if the key is refused, raises a
+        ``ProviderError`` on anything else. Listing models is not enough: some providers serve
+        that list to anyone."""
         spec = self._chains.providers.get(provider)
         if spec is None:
             raise ValueError(f"unknown provider {provider!r}")
+        if not spec.own_keys:
+            raise ValueError(f"provider {provider!r} does not take a user's own key")
         base_url = spec.resolve_base_url(self._settings)
-        if base_url is None:
+        model = self._chains.first_model(provider)
+        if base_url is None or model is None:
             raise ValueError(f"provider {provider!r} is not configured on this server")
-        response = await self._client.list_models(base_url=base_url, api_key=api_key)
+        response = await self._client.probe(base_url=base_url, api_key=api_key, model=model)
         if response.status_code == 200:
             return True
         if response.status_code in (401, 403):
             return False
+        if response.status_code == 400 and "api key" in response.text.lower():
+            return False  # Gemini's way of refusing a key
         raise_for_status(response)
         raise BadResponse(f"unexpected status {response.status_code}")
 
@@ -273,28 +281,32 @@ class Gateway:
                 user_keys = await self._key_resolver.user_keys(req.user_id)
             except Exception:
                 log.warning("llm_key_resolver_failed")
-        decision = await self._quota.decide(
-            user_id=req.user_id, lane=req.lane, task=req.task, byok=bool(user_keys)
-        )
-        if decision.tier in ("no_llm", "queued"):
+        # The user's own keys come first and are never limited. The shared keys behind them
+        # follow the quota ladder like anyone else's.
+        own = [
+            self._candidate(step, user_keys[step.provider], byok=True, tier="full")
+            for step in self._chains.chain(req.task, "full")
+            if user_keys.get(step.provider)
+        ]
+        decision = await self._quota.decide(user_id=req.user_id, lane=req.lane, task=req.task)
+        exhausted = decision.tier in ("no_llm", "queued")
+        if exhausted and not own:
             raise QuotaExhausted(decision.tier, decision.retry_at)
-        steps = self._chains.chain(req.task, "small" if decision.tier == "small" else "full")
-        candidates: list[_Candidate] = []
-        for step in steps:  # BYOK first: the user key, the models configured for the provider
-            user_key = user_keys.get(step.provider)
-            spec = self._chains.providers[step.provider]
-            if user_key:
-                candidates.append(
-                    _Candidate(step, user_key, spec.resolve_base_url(self._settings), byok=True)
+        shared: list[_Candidate] = []
+        if not exhausted:
+            size = "small" if decision.tier == "small" else "full"
+            for step in self._chains.chain(req.task, size):
+                secret: object = getattr(
+                    self._settings, self._chains.providers[step.provider].key, None
                 )
-        for step in steps:
-            spec = self._chains.providers[step.provider]
-            secret: object = getattr(self._settings, spec.key, None)
-            shared = secret.get_secret_value() if isinstance(secret, SecretStr) else None
-            candidates.append(
-                _Candidate(step, shared or None, spec.resolve_base_url(self._settings), byok=False)
-            )
-        return _Plan(tier=decision.tier, candidates=candidates, messages=req.messages)
+                value = secret.get_secret_value() if isinstance(secret, SecretStr) else None
+                shared.append(self._candidate(step, value or None, byok=False, tier=decision.tier))
+        tier: Tier = "full" if own else decision.tier
+        return _Plan(tier=tier, candidates=own + shared, messages=req.messages)
+
+    def _candidate(self, step: Step, api_key: str | None, *, byok: bool, tier: Tier) -> _Candidate:
+        base_url = self._chains.providers[step.provider].resolve_base_url(self._settings)
+        return _Candidate(step, api_key, base_url, byok=byok, tier=tier)
 
     # --- cooldowns --------------------------------------------------------------------
 

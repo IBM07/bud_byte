@@ -162,6 +162,40 @@ async def test_recording_is_idempotent_and_stable(tmp_path: Path) -> None:
     assert list(json.loads(lines[0])) == sorted(json.loads(lines[0]))
 
 
+async def test_a_recording_run_starts_fresh_and_replays_its_own_answers(tmp_path: Path) -> None:
+    # Battle test 2026-12-01: re-recording called the live router again for a digest already
+    # in the file but kept the OLD answer; the companion request built from the NEW answer
+    # then missed on replay. A run now starts from an empty file, and a repeat request within
+    # the run gets the answer it was first given.
+    path = tmp_path / "c.jsonl"
+    await RecordingGateway(FakeLive(), path).complete(_req("old prompt"))
+    live = FakeLive()
+    rec = RecordingGateway(live, path)
+    first = await rec.complete(_req("q"))
+    again = await rec.complete(_req("q"))
+    assert again == first
+    assert live.calls == 1
+    replay = CassetteGateway(path)
+    assert await replay.complete(_req("q")) == first
+    with pytest.raises(CassetteMiss):
+        await replay.complete(_req("old prompt"))
+
+
+async def test_prune_keeps_only_entries_replay_used(tmp_path: Path) -> None:
+    # Recording appends; after a prompt change the old digests are unreachable dead weight.
+    path = tmp_path / "c.jsonl"
+    rec = RecordingGateway(FakeLive(), path)
+    await rec.complete(_req("stale"))
+    await rec.complete(_req("live"))
+    replay = CassetteGateway(path)
+    await replay.complete(_req("live"))
+    assert replay.prune() == 1
+    fresh = CassetteGateway(path)
+    assert (await fresh.complete(_req("live"))).text == "live"
+    with pytest.raises(CassetteMiss):
+        await fresh.complete(_req("stale"))
+
+
 async def test_validate_key_not_implemented(tmp_path: Path) -> None:
     with pytest.raises(NotImplementedError):
         await CassetteGateway(tmp_path / "x").validate_key("groq", "k")

@@ -20,8 +20,14 @@ _BOT_TOKEN = re.compile(r"\d{6,}:[A-Za-z0-9_-]{20,}")
 _WEBHOOK_PATH_SECRET = re.compile(r"(/tg/webhook/)[^/\s?#\"']+")
 
 
+# Login codes and magic-link tokens travel in query strings (/auth/telegram/status?code=...);
+# a pending code read from the logs could be redeemed for a session.
+_QUERY_SECRET = re.compile(r"([?&](?:code|token|login_code)=)[^&\s#\"']+", re.I)
+
+
 def redact_text(value: str) -> str:
     value = _WEBHOOK_PATH_SECRET.sub(r"\1[REDACTED]", value)
+    value = _QUERY_SECRET.sub(r"\1[REDACTED]", value)
     return _BOT_TOKEN.sub("[REDACTED_BOT_TOKEN]", value)
 
 

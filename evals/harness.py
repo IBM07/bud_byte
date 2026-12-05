@@ -205,21 +205,38 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--tasks", required=True, help="comma-separated, e.g. route,injection")
     parser.add_argument("--split", choices=["dev", "test", "all"], default="all")
     parser.add_argument("--allow-missing", action="store_true")
+    parser.add_argument(
+        "--prune",
+        action="store_true",
+        help="replay only: drop cassette rows the full set no longer uses (needs --split all)",
+    )
     args = parser.parse_args(argv)
+    if args.prune and (args.mode != "replay" or args.split != "all"):
+        parser.error("--prune needs --mode replay and --split all")
     tasks = [t.strip() for t in args.tasks.split(",") if t.strip()]
     load_registered_tasks()
 
     cassettes = EVALS_DIR / "cassettes"
     try:
         if args.mode == "replay":
-            return asyncio.run(
+            replays: dict[str, CassetteGateway] = {}
+
+            def replay_for(task: str) -> CassetteGateway:
+                replays[task] = CassetteGateway(cassettes / f"{task}.jsonl")
+                return replays[task]
+
+            code = asyncio.run(
                 run_all(
                     tasks,
-                    gateway_for=lambda task: CassetteGateway(cassettes / f"{task}.jsonl"),
+                    gateway_for=replay_for,
                     split=args.split,
                     allow_missing=args.allow_missing,
                 )
             )
+            if args.prune:
+                for task, gw in replays.items():
+                    print(f"pruned {gw.prune()} unused rows from {task}.jsonl")
+            return code
         return asyncio.run(_record(tasks, cassettes, args.split, args.allow_missing))
     except CassetteMiss as exc:
         print(f"CASSETTE MISS: {exc}", file=sys.stderr)
@@ -233,7 +250,9 @@ async def _record(tasks: Sequence[str], cassettes: Path, split: str, allow_missi
     try:
         return await run_all(
             tasks,
-            gateway_for=lambda task: RecordingGateway(live, cassettes / f"{task}.jsonl"),
+            gateway_for=lambda task: RecordingGateway(
+                live, cassettes / f"{task}.jsonl", fresh=split == "all"
+            ),
             split=split,
             allow_missing=allow_missing,
         )

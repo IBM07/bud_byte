@@ -195,3 +195,18 @@ async def test_submitted_key_never_logged(ctx: Ctx, capsys: pytest.CaptureFixtur
     out = capsys.readouterr()
     assert SUBMITTED not in repr(captured)
     assert SUBMITTED not in out.out + out.err
+
+
+async def test_cloudflare_is_not_offered_for_own_keys(ctx: Ctx) -> None:
+    listed = [p["id"] for p in (await ctx.client.get("/settings/providers")).json()]
+    assert "groq" in listed
+    assert "cloudflare" not in listed
+
+
+async def test_saving_keys_is_rate_limited(ctx: Ctx) -> None:
+    codes = [
+        (await ctx.client.put("/settings/providers/groq", json={"api_key": SUBMITTED})).status_code
+        for _ in range(21)
+    ]
+    assert codes == [204] * 20 + [429]
+    assert len(ctx.validated) == 20

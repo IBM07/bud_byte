@@ -13,7 +13,7 @@ from pydantic import BaseModel, SecretStr
 
 from budbyte_api.llm.chains import ChainConfig, load_chains
 from budbyte_api.llm.gateway import Gateway
-from budbyte_api.llm.providers import AuthError, BadResponse, ConnectFailed
+from budbyte_api.llm.providers import AuthError, BadResponse, ConnectFailed, ProviderError
 from budbyte_api.llm.types import (
     AllProvidersFailed,
     LLMRequest,
@@ -126,7 +126,7 @@ class RecordingQuota:
         self.tier = tier
         self.records: list[tuple[str, str, bool]] = []
 
-    async def decide(self, *, user_id: str | None, lane: Lane, task: str, byok: bool) -> Any:
+    async def decide(self, *, user_id: str | None, lane: Lane, task: str) -> Any:
         return QuotaDecision(tier=self.tier)  # type: ignore[arg-type]
 
     async def record(
@@ -580,8 +580,9 @@ async def test_stream_error_after_first_delta_propagates_without_fallback(
         async for event in gw.stream(req()):
             seen.append(event)
 
-    with pytest.raises(ConnectFailed):
+    with pytest.raises(AllProvidersFailed) as info:
         await drain()
+    assert isinstance(info.value.__cause__, ConnectFailed)
     assert [e.text for e in seen if isinstance(e, TextDelta)] == ["partial"]
     assert gemini.call_count == 0
 
@@ -616,23 +617,40 @@ async def test_stream_strips_think_tags_split_across_chunks(
 
 
 @respx.mock
-async def test_validate_key(
+async def test_validate_key_makes_a_call_that_needs_the_key(
     http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
 ) -> None:
+    """Some providers list models without a key (OpenRouter), so ask for a tiny completion."""
     gw = gateway(http, clock, rkeys, fake_redis)
-    models = respx.get("https://groq.test/v1/models")
-    models.mock(return_value=httpx.Response(200, json={"data": []}))
+    chat = respx.post(GROQ)
+    chat.mock(return_value=ok(""))
     assert await gw.validate_key("groq", "k1") is True
-    assert models.calls.last.request.headers["authorization"] == "Bearer k1"
-    models.mock(return_value=httpx.Response(401))
-    assert await gw.validate_key("groq", "bad") is False
-    models.mock(return_value=httpx.Response(403))
-    assert await gw.validate_key("groq", "bad") is False
-    models.mock(return_value=httpx.Response(500))
-    with pytest.raises(Exception, match="server error"):
-        await gw.validate_key("groq", "k")
+    sent = chat.calls.last.request
+    assert sent.headers["authorization"] == "Bearer k1"
+    body = json.loads(sent.content)
+    assert (body["model"], body["max_tokens"]) == ("m-a", 1)
+    for status in (401, 403):
+        chat.mock(return_value=httpx.Response(status))
+        assert await gw.validate_key("groq", "bad") is False
+    chat.mock(
+        return_value=httpx.Response(400, text='[{"error": {"message": "API key not valid."}}]')
+    )
+    assert await gw.validate_key("groq", "bad") is False  # how Gemini rejects a key
+    for status in (400, 429, 500):
+        chat.mock(return_value=httpx.Response(status))
+        with pytest.raises(ProviderError):
+            await gw.validate_key("groq", "k")
     with pytest.raises(ValueError, match="unknown provider"):
         await gw.validate_key("nope", "k")
+
+
+async def test_cloudflare_cannot_take_a_user_key(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    """Its URL carries the server's account id, so someone else's token could never work."""
+    gw = gateway(http, clock, rkeys, fake_redis, chains=load_chains())
+    with pytest.raises(ValueError, match="own key"):
+        await gw.validate_key("cloudflare", "token")
 
 
 @respx.mock
@@ -704,3 +722,71 @@ async def test_tracer_errors_never_break_a_call(
 def test_error_types_carry_reasons() -> None:
     assert AuthError(401).reason == "401"
     assert BadResponse("x", reason="400").reason == "400"
+
+
+@respx.mock
+async def test_own_key_works_when_the_shared_allowance_is_used_up(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(GEMINI).mock(return_value=ok("mine"))
+    gw = gateway(
+        http,
+        clock,
+        rkeys,
+        fake_redis,
+        quota=RecordingQuota("no_llm"),
+        key_resolver=FakeKeys({"gemini": USER_KEY}),
+    )
+    result = await gw.complete(req(user_id="u1"))
+    assert (result.text, result.tier) == ("mine", "full")
+
+
+@respx.mock
+async def test_own_key_failure_cannot_spend_a_used_up_shared_allowance(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    groq = respx.post(GROQ).mock(return_value=ok("shared"))
+    gemini = respx.post(GEMINI).mock(return_value=httpx.Response(500))
+    gw = gateway(
+        http,
+        clock,
+        rkeys,
+        fake_redis,
+        quota=RecordingQuota("no_llm"),
+        key_resolver=FakeKeys({"gemini": USER_KEY}),
+    )
+    with pytest.raises(AllProvidersFailed):
+        await gw.complete(req(user_id="u1"))
+    assert (groq.call_count, gemini.call_count) == (0, 1)
+
+
+@respx.mock
+async def test_own_key_for_another_task_does_not_lift_the_allowance(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    gw = gateway(
+        http,
+        clock,
+        rkeys,
+        fake_redis,
+        quota=RecordingQuota("no_llm"),
+        key_resolver=FakeKeys({"mistral": USER_KEY}),  # not in the route chain
+    )
+    with pytest.raises(QuotaExhausted):
+        await gw.complete(req(user_id="u1"))
+
+
+@respx.mock
+async def test_shared_fallback_after_an_own_key_uses_the_shared_tier(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(GEMINI).mock(return_value=httpx.Response(500))
+    groq = respx.post(GROQ).mock(return_value=ok("shared"))
+    quota = RecordingQuota("small")
+    gw = gateway(
+        http, clock, rkeys, fake_redis, quota=quota, key_resolver=FakeKeys({"gemini": USER_KEY})
+    )
+    result = await gw.complete(req(user_id="u1"))
+    assert (result.tier, result.model) == ("small", "m-small")
+    assert json.loads(groq.calls.last.request.content)["model"] == "m-small"
+    assert quota.records == [("groq", "m-small", False)]

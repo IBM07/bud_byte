@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from typing import Annotated
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from budbyte_api.db import session_factory
@@ -23,3 +24,8 @@ async def get_db(request: Request) -> AsyncIterator[AsyncSession]:
         except BaseException:
             await session.rollback()
             raise
+
+
+# ``scope="function"``: commit (or fail) before the response goes out, and never hold a pooled
+# connection while a reply streams.
+Db = Annotated[AsyncSession, Depends(get_db, scope="function")]

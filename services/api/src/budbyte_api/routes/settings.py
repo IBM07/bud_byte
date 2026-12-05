@@ -8,11 +8,11 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from budbyte_api import repo
 from budbyte_api.auth.deps import current_user
-from budbyte_api.deps import get_db
+from budbyte_api.auth.rate import check_rate
+from budbyte_api.deps import Db
 from budbyte_api.llm.byok import (
     EncryptionNotConfiguredError,
     encrypt_key,
@@ -27,6 +27,7 @@ from budbyte_api.models import User
 from budbyte_api.settings import Settings
 
 router = APIRouter(tags=["settings"])
+KEY_SAVE_LIMIT = 20  # per user per window: each save makes a provider call
 log = structlog.get_logger()
 
 LABELS = {
@@ -39,7 +40,6 @@ LABELS = {
 }
 
 CurrentUser = Annotated[User, Depends(current_user)]
-Db = Annotated[AsyncSession, Depends(get_db)]
 
 
 class ByokInfo(BaseModel):
@@ -84,7 +84,8 @@ async def list_providers(request: Request, user: CurrentUser, db: Db) -> list[Pr
             shared_available=pid in shared,
             byok=ByokInfo(last4=mine[pid]) if pid in mine else None,
         )
-        for pid in gateway.chains.providers
+        for pid, spec in gateway.chains.providers.items()
+        if spec.own_keys
     ]
 
 
@@ -103,6 +104,7 @@ async def put_provider(
     settings = _settings(request)
     if not encryption_configured(settings):
         raise HTTPException(status_code=503, detail="key storage is not configured")
+    await check_rate(request, "byok", str(user.id), KEY_SAVE_LIMIT)
     api_key = body.api_key.strip()
     try:
         valid = await gateway.validate_key(provider, api_key)

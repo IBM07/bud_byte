@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 
 import structlog
 
@@ -20,7 +21,7 @@ TG_MESSAGE_LIMIT = 4096
 MAX_INPUT_CHARS = 4000
 DONE_TTL_SECONDS = 24 * 3600
 
-BUSY = "Still thinking about your last message, one sec!"
+BUSY = "I'm still working on your last message. Please send that one again in a moment."
 FAILED = "Sorry, something went wrong on my side. Please try again in a moment."
 TEXT_ONLY = "I can only read text messages for now."
 # Telegram shows "typing" for ~5 s per chat action, so refresh it while the turn runs.
@@ -51,10 +52,18 @@ async def reply_to_message(ctx: CommandContext, chat: ChatService | None, job: J
     """Run the turn for a ``tg.message`` job and send the reply. Idempotent per update_id."""
     chat_id = int(job["chat_id"])
     update_id = job.get("update_id")
-    done_key = ctx.keys.tg_turn_done(int(update_id)) if update_id is not None else None
-    if done_key is not None and await ctx.redis.exists(done_key):
-        log.info("worker.turn_already_done", update_id=update_id)
-        return
+    done_key = reply_key = None
+    if update_id is not None:
+        done_key = ctx.keys.tg_turn_done(int(update_id))
+        reply_key = ctx.keys.tg_turn_reply(int(update_id))
+        if await ctx.redis.exists(done_key):
+            log.info("worker.turn_already_done", update_id=update_id)
+            return
+        saved = await ctx.redis.get(reply_key)
+        if saved is not None:  # the turn ran, delivery failed: finish delivering
+            pending = json.loads(saved)
+            await _deliver(ctx, chat_id, pending["parts"], pending["sent"], done_key, reply_key)
+            return
     if chat is None or ctx.session_scope is None:
         await ctx.tg.send_message(chat_id, DB_DOWN)
         return
@@ -76,11 +85,12 @@ async def reply_to_message(ctx: CommandContext, chat: ChatService | None, job: J
             is_admin=from_id == ctx.settings.admin_telegram_id,
         )
         user_id = str(user.id)
+        timezone = user.timezone
 
     await _send_typing(ctx, chat_id)
     typing = asyncio.create_task(_keep_typing(ctx, chat_id))
     try:
-        reply = await _run(chat, user_id, text[:MAX_INPUT_CHARS])
+        reply = await _run(chat, user_id, text[:MAX_INPUT_CHARS], timezone)
     except TurnBusy:
         reply = BUSY
     except Exception as exc:
@@ -91,9 +101,26 @@ async def reply_to_message(ctx: CommandContext, chat: ChatService | None, job: J
         typing.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await typing
-    for part in split_message(reply):
-        await ctx.tg.send_message(chat_id, part)
+    await _deliver(ctx, chat_id, split_message(reply), 0, done_key, reply_key)
+
+
+async def _deliver(
+    ctx: CommandContext,
+    chat_id: int,
+    parts: list[str],
+    sent: int,
+    done_key: str | None,
+    reply_key: str | None,
+) -> None:
+    """Send ``parts[sent:]``, recording progress so a retried job repeats nothing."""
+    for index in range(sent, len(parts)):
+        if reply_key is not None:
+            progress = json.dumps({"parts": parts, "sent": index})
+            await ctx.redis.set(reply_key, progress, ex=DONE_TTL_SECONDS)
+        await ctx.tg.send_message(chat_id, parts[index])
     await _mark_done(ctx, done_key)
+    if reply_key is not None:
+        await ctx.redis.delete(reply_key)
 
 
 async def _send_typing(ctx: CommandContext, chat_id: int) -> None:
@@ -108,10 +135,10 @@ async def _keep_typing(ctx: CommandContext, chat_id: int) -> None:
         await _send_typing(ctx, chat_id)
 
 
-async def _run(chat: ChatService, user_id: str, text: str) -> str:
+async def _run(chat: ChatService, user_id: str, text: str, timezone: str) -> str:
     streamed: list[str] = []
     final: str | None = None
-    async for event in chat.turn(user_id, "telegram", text):
+    async for event in chat.turn(user_id, "telegram", text, timezone=timezone):
         if isinstance(event, TurnDelta):
             streamed.append(event.text)
         else:

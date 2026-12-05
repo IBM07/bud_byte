@@ -129,7 +129,7 @@ export function Onboarding({ telegram: tg }: { telegram: TelegramInfo }) {
                 <p className="mt-4 text-fg-muted">
                   {telegram
                     ? "You signed in with Telegram, so you're already linked. Send the bot a message any time to chat from your phone."
-                    : "Open BudByte on Telegram and send /start to link it."}
+                    : "Open BudByte on Telegram and send /start to say hello."}
                 </p>
                 {bot && (
                   <div className="mt-5">
@@ -208,7 +208,7 @@ export function Onboarding({ telegram: tg }: { telegram: TelegramInfo }) {
             {step === 3 && (
               <Panel step={step} title="You're all set">
                 <dl className="mt-5 flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
-                  <Row label="Telegram">{telegram ? (tg.username ? `Connected as @${tg.username}` : "Connected") : "Not connected yet. Send /start to the bot to link it."}</Row>
+                  <Row label="Telegram">{telegram ? (tg.username ? `Connected as @${tg.username}` : "Connected") : "Not connected"}</Row>
                   <Row label="Nudge tone">{TONES.find((t) => t.value === tone)?.label}</Row>
                   <Row label="Quiet hours">
                     {quiet.start} to {quiet.end}
@@ -224,7 +224,7 @@ export function Onboarding({ telegram: tg }: { telegram: TelegramInfo }) {
                 )}
                 <Actions back={() => go(2)}>
                   <Button size="lg" disabled={finishing} onClick={() => void finish()}>
-                    {finishing && <Loader2 className="animate-spin" aria-hidden="true" />}
+                    {finishing && <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
                     {finishing ? "Setting up…" : "Open BudByte"}
                   </Button>
                 </Actions>

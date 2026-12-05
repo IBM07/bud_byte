@@ -16,6 +16,7 @@ from budbyte_api.models import Session as SessionRow
 from budbyte_api.models import User
 from budbyte_api.settings import Settings, secret
 
+FLOW_COOKIE_NAME = "bb_login_flow"
 COOKIE_NAME = "bb_session"
 _INSECURE_COOKIE_ENVS = ("development", "test")
 
@@ -75,6 +76,19 @@ def set_cookie(response: Response, settings: Settings, token: str) -> None:
         COOKIE_NAME,
         token,
         max_age=settings.session_ttl_days * 86400,
+        path="/",
+        httponly=True,
+        secure=_secure(settings),
+        samesite="lax",
+    )
+
+
+def set_flow_cookie(response: Response, settings: Settings, token: str) -> None:
+    """Ties a sign-in request to the browser that made it (see ``auth.codes``)."""
+    response.set_cookie(
+        FLOW_COOKIE_NAME,
+        token,
+        max_age=settings.login_code_ttl_seconds,
         path="/",
         httponly=True,
         secure=_secure(settings),

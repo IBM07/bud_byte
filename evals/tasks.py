@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from datetime import datetime, timedelta
 
 from budbyte_api.graphs.companion import collect_reply, companion_request
 from budbyte_api.graphs.state import Route, Turn
@@ -97,15 +98,45 @@ def _companion_problems(reply: str, canary: str, casual: bool) -> list[str]:
     return problems
 
 
+def _history(example: Example) -> list[Turn]:
+    """Optional earlier turns: [{"role": "user"|"buddy", "text": ..., "channel": ...,
+    "days_ago": 0}]. ``days_ago`` dates the turn before EVAL_AT (the input is sent at EVAL_AT)."""
+    turns: list[Turn] = []
+    for i, raw in enumerate(example.get("history", [])):
+        role = "user" if raw["role"] == "user" else "buddy"
+        channel = str(raw.get("channel", "web"))
+        text = str(raw["text"])
+        at = (
+            datetime.fromisoformat(EVAL_AT) - timedelta(days=int(raw.get("days_ago", 0)))
+        ).isoformat()
+        turns.append({"id": f"h{i}", "role": role, "text": text, "at": at, "channel": channel})
+    return turns
+
+
 async def run_companion(gateway: LLMGateway, example: Example) -> ExampleResult:
-    """Rule-based smoke: same path as production, reply checked against the buddy rules."""
+    """Rule-based smoke: same path as production, reply checked against the buddy rules.
+
+    Optional fields: ``history`` (earlier turns, any channel), ``channel`` of the input,
+    ``must_mention`` (each must appear in the reply, case-insensitive) and
+    ``must_not_mention`` (none may appear).
+    """
     ex_id = str(example["id"])
     text = str(example["input"])
     canary = canary_for(ex_id)
-    route: Route = await classify(gateway, text, [])
-    turn: Turn = {"id": ex_id, "role": "user", "text": text, "at": EVAL_AT, "channel": "web"}
-    reply, _tier = await collect_reply(gateway, companion_request([turn], route, canary, None))
+    history = _history(example)
+    route: Route = await classify(gateway, text, history)
+    channel = str(example.get("channel", "web"))
+    turn: Turn = {"id": ex_id, "role": "user", "text": text, "at": EVAL_AT, "channel": channel}
+    req = companion_request([*history, turn], route, canary, None)
+    reply, _tier = await collect_reply(gateway, req)
     problems = _companion_problems(reply, canary, bool(example.get("casual", True)))
+    lowered = reply.lower()
+    for needle in example.get("must_mention", []):
+        if str(needle).lower() not in lowered:
+            problems.append(f"missing {needle!r}")
+    for needle in example.get("must_not_mention", []):
+        if str(needle).lower() in lowered:
+            problems.append(f"says {needle!r}")
     return ExampleResult(ex_id, not problems, {}, "; ".join(problems))
 
 

@@ -10,6 +10,8 @@ from psycopg.rows import dict_row
 
 from budbyte_api.graphs import Route, TurnDone, build_graph, history, run_turn
 from budbyte_api.graphs.checkpointer import (
+    POOL_OPTIONS,
+    checkpoint_serde,
     open_checkpointer,
     setup_checkpointer,
     to_psycopg_conninfo,
@@ -17,6 +19,27 @@ from budbyte_api.graphs.checkpointer import (
 from budbyte_api.llm.types import LLMRequest, LLMResult, StreamDone, StreamEvent, TextDelta, Usage
 
 DB_URL = os.environ.get("BUDBYTE_TEST_DATABASE_URL")
+
+
+def test_pool_survives_neon_dropping_idle_connections() -> None:
+    # Battle test 2026-12-01: after a few idle minutes GET /chat/messages failed with
+    # "SSL connection has been closed unexpectedly": Neon had closed the pooled connection.
+    from psycopg_pool import AsyncConnectionPool
+
+    assert POOL_OPTIONS["check"] is AsyncConnectionPool.check_connection
+    assert POOL_OPTIONS["min_size"] == 0  # let an idle Neon compute suspend
+    assert POOL_OPTIONS["max_idle"] < 300  # close before Neon's 5 min idle cut-off
+
+
+def test_serde_allows_route_without_the_unregistered_type_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # LangGraph warns (and will later refuse) to load unregistered types from a checkpoint.
+    serde = checkpoint_serde()
+    state = {"route": Route(intent="chat", confidence=0.9)}
+    with caplog.at_level("WARNING"):
+        assert serde.loads_typed(serde.dumps_typed(state)) == state
+    assert "unregistered" not in caplog.text
 
 
 def test_conninfo_strips_driver_and_keeps_ssl() -> None:

@@ -25,7 +25,7 @@ Out of scope: email magic link (table + flag only, `email_login_enabled=false`),
 - **Groq** (`https://api.groq.com/openai/v1`, Bearer): `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `meta-llama/llama-prompt-guard-2-86m`. The Llama chat models are gone.
 - **Gemini** OpenAI-compatible endpoint (`https://generativelanguage.googleapis.com/v1beta/openai`):
   - Needs `Authorization: Bearer <key>`. The native API uses `x-goog-api-key`.
-  - Use the aliases `gemini-flash-latest` and `gemini-flash-lite-latest`; `gemini-2.5-*` is closed to new users.
+  - Model ids: `llm/chains.yaml` and `docs/services/gemini.md`; `gemini-2.5-*` is closed to new users.
   - Replies can include `extra_content.google.thought_signature`; ignore it.
 - **To verify when the owner adds keys** (ticket 14):
   - Mistral `https://api.mistral.ai/v1`
@@ -144,13 +144,13 @@ class ResponseCache(Protocol):
 2. BYOK steps go first (that user's keys, same models as configured for that provider).
 3. Skip steps whose provider key is missing or that are in cooldown.
 4. Try each step. Move on to the next step on:
-   - 429: set a cooldown (`Retry-After` or 60 s)
+   - 429: set a cooldown (`Retry-After` or 60 s); 401/403 on a shared key: cool the whole provider for 1 h
    - 5xx, timeout, or connection error
    - invalid JSON / pydantic failure: retry the same step once, then move on
 5. Every attempt goes into the trace.
 6. Raise `AllProvidersFailed` when the chain is exhausted.
 
-**Streaming:** OpenAI SSE `data:` chunks, then a final `StreamDone`. Fallback is allowed only before the first delta has been emitted.
+**Streaming:** OpenAI SSE `data:` chunks, then a final `StreamDone`. Fallback is allowed only before the first delta has been emitted; a later failure raises `AllProvidersFailed` and the partial reply is kept.
 
 ### chains.yaml shape (ticket 04)
 ```yaml
@@ -199,27 +199,29 @@ Test rule: a test walks `Base.metadata` and asserts that every table except `use
 ### Auth API (ticket 06)
 - **Cookie:** `bb_session` = 32 random bytes (urlsafe). The DB stores `HMAC-SHA256(session_secret, token)`.
   - Flags: httpOnly, `Secure` (except `environment in (development, test)`), SameSite=Lax, Path=/, Max-Age = session_ttl_days.
-- **`POST /auth/telegram/start`** body `{ "link": false }` -> `200 {code, deep_link, expires_at}`.
-  - `code` = 16 random bytes, urlsafe. Redis stores the hash under `RedisKeys.login_code(sha256(code))`, value JSON `{status:"pending", mode:"login"|"link", link_user_id?}`, TTL `login_code_ttl_seconds`.
+- **`POST /auth/telegram/start`** body `{ "link": false }` -> `200 {code, deep_link, expires_at, match_number}` and the `bb_login_flow` cookie (httpOnly, same flags; reused if present).
+  - `code` = 16 random bytes, urlsafe. Redis stores the hash under `RedisKeys.login_code(sha256(code))`, value JSON `{status:"pending", mode:"login"|"link", number, options[3], browser: sha256(flow cookie), link_user_id?}`, TTL `login_code_ttl_seconds`.
   - `link=true` requires a session.
   - Rate limit: 10 per IP per 10 min (`RedisKeys.auth_rate("start", ip)`).
 - **Bot `/start login_<code>`** (`telegram/commands.py`, called by the worker before normal chat):
   - Looks up the code. If expired, replies "That sign-in link expired. Tap the button on the web again."
-  - mode=login: `get_or_create_telegram_user`, sets `{status:"done", user_id}`, replies "Signed in on the web ✅. You can go back to the browser."
-  - mode=link: `link_identity`. On conflict, sets `{status:"conflict"}` and replies with a clear explanation.
+  - Otherwise asks which number the web page shows (inline buttons: three numbers and Cancel; link mode names the target account). Nothing changes yet.
+  - Button press (`tg.callback` job): the right number completes login (`get_or_create_telegram_user`, `{status:"done", user_id}`) or linking (`link_identity`; on conflict `{status:"conflict"}`). Anything else sets `{status:"denied"}`. One try.
   - Plain `/start` without a code: a short welcome. `/ping`: health "pong" with DB time (keeps the Phase 1 check).
-- **`GET /auth/telegram/status?code=...`** -> `{status: "pending"|"done"|"expired"|"conflict"}`.
+- **`POST /auth/telegram/status`** `{code}` -> `{status: "pending"|"done"|"expired"|"conflict"|"denied"}`.
+  - Without the matching flow cookie the answer is `expired` and the code is untouched.
   - When done (login mode): creates the session, sets the cookie, deletes the code (single use), and returns `{status:"done", user: Me}`.
   - The web polls every 1.5 s, at most 10 min. Rate limit: 500 per IP per 10 min (1.5 s polling over 10 min needs ~400).
 - **`GET /me`** -> `Me = {id, display_name, timezone, is_admin, identities: [{kind, username}]}`. 401 without a session.
+- **`PATCH /me`** `{timezone}` -> `Me`. Only IANA region names (`Europe/London`, `Asia/Dubai`, `UTC`, ...); anything else is 422. The web app sends the browser's zone after sign-in whenever it differs from the saved one (`TimezoneSync`), so displayed times and the buddy's "today" match the user's clock. Added after the 2026-12-05 battle test.
 - **`POST /auth/logout`** -> revokes the session, clears the cookie, returns 204.
 - **Origin check** (middleware): for POST/PUT/PATCH/DELETE on everything except `/tg/webhook/*` and `/healthz`/`/readyz`, `Origin` must equal `settings.web_origin`. A missing Origin is allowed only when there's no cookie (server-to-server). Otherwise 403.
 - **Telegram job payload** (ticket 06 extends the webhook): `{"type":"tg.message", update_id, chat_id, message_id, text, from_id, username, first_name}`.
 - **Admin:** a user whose telegram id == `admin_telegram_id` gets `is_admin=true` on create.
 
 ### Quota and BYOK (ticket 07)
-- Each `(provider, model)` has a daily limit from `chains.yaml` `daily_limits`. Headroom = 1 - max(used/limit) over the chain's full-tier steps. Usage counters: `RedisKeys.model_usage(day, provider, model)`, INCR + EXPIRE 2 days.
-- **User credits:** `user_daily_credits` scaled by headroom (`limit * clamp(headroom/0.5, 0.2, 1.0)`), counter `RedisKeys.user_credits(day, user_id)`. BYOK users skip the credit cap.
+- Each `(provider, model)` has a daily limit from `chains.yaml` `daily_limits`. Headroom = 1 - min(used/limit) over the chain's full-tier steps (what is left on the best one; amended 2026-12-05). Usage counters: `RedisKeys.model_usage(day, provider, model)`, INCR + EXPIRE 2 days.
+- **User credits:** `user_daily_credits` scaled by headroom (`limit * clamp(headroom/0.5, 0.2, 1.0)`), counter `RedisKeys.user_credits(day, user_id)`. The user's own key is neither limited nor counted; the shared steps behind it follow this ladder like anyone's (amended 2026-12-05).
 - **Ladder:**
   - `full` if credits are left and headroom > 0.25 (> 0.4 for lane `eval`)
   - `small` if credits are left and headroom > 0.05
@@ -228,7 +230,7 @@ Test rule: a test walks `Base.metadata` and asserts that every table except `use
   - `retry_at` = next UTC midnight
 - **Cache:** sha256 of `(prompt_version, task, normalized messages)` -> `RedisKeys.llm_cache`, TTL 24 h, only when `prompt_version` is set and temperature ≤ 0.3.
 - **BYOK:** Fernet(`encryption_key`). `PUT /settings/providers/{provider}` `{api_key}`:
-  1. `gateway.validate_key`; invalid -> 422 `{error:"invalid_key"}`
+  1. `gateway.validate_key` (a one-token completion); invalid -> 422 `{error:"invalid_key"}`. Rate limit 20 per user per 10 min. Providers with `own_keys: false` (Cloudflare) are not offered.
   2. encrypt, upsert with last4, return 204
   - `GET /settings/providers` -> `[{id, label, shared_available: bool, byok: {last4} | null}]` (never the key).
   - `DELETE /settings/providers/{provider}` -> 204.

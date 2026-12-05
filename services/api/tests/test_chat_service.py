@@ -209,3 +209,18 @@ async def test_history_delegates_to_the_graph(
     svc = _svc(fake_redis, keys, FakeTime())
     assert await svc.history("u1", 7) == [{"id": "1"}]
     assert seen == [("u1", 7)]
+
+
+async def test_turn_passes_the_users_time_zone_to_the_graph(
+    monkeypatch: pytest.MonkeyPatch, fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys
+) -> None:
+    seen: list[object] = []
+
+    async def fake_run_turn(_graph: object, **kw: object) -> AsyncIterator[TurnEvent]:
+        seen.append(kw.get("timezone"))
+        yield TurnDone("m1", "full", "ok")
+
+    monkeypatch.setattr(service_mod, "run_turn", fake_run_turn)
+    svc = _svc(fake_redis, keys, FakeTime())
+    await _drain(svc.turn("u1", "web", "hi", timezone="Asia/Dubai"))
+    assert seen == ["Asia/Dubai"]

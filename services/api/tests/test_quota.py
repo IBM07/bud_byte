@@ -80,8 +80,14 @@ async def spend(
     await redis.set(KEYS.user_credits(day, user), n)
 
 
-async def tier(g: RedisQuotaGuard, lane: Lane = Lane.INTERACTIVE, *, byok: bool = False) -> str:
-    return (await g.decide(user_id="u1", lane=lane, task="agent", byok=byok)).tier
+async def load(redis: fakeredis.FakeAsyncRedis, n: int) -> None:
+    """Put every step of the agent chain at ``n`` of its 100 daily requests."""
+    await use(redis, "groq", "a", n)
+    await use(redis, "gemini", "b", n)
+
+
+async def tier(g: RedisQuotaGuard, lane: Lane = Lane.INTERACTIVE) -> str:
+    return (await g.decide(user_id="u1", lane=lane, task="agent")).tier
 
 
 async def test_fresh_user_gets_full(redis: fakeredis.FakeAsyncRedis, clock: Clock) -> None:
@@ -91,29 +97,33 @@ async def test_fresh_user_gets_full(redis: fakeredis.FakeAsyncRedis, clock: Cloc
 async def test_credits_scale_with_headroom(redis: fakeredis.FakeAsyncRedis, clock: Clock) -> None:
     g = guard(redis, clock)
     assert (await g.today("u1", False)).credits_limit == 100  # headroom 1.0
-    await use(redis, "groq", "a", 75)  # headroom 0.25 -> scale 0.5
+    await load(redis, 75)  # headroom 0.25 -> scale 0.5
     assert (await g.today("u1", False)).credits_limit == 50
-    await use(redis, "groq", "a", 90)  # headroom 0.1 -> scale clamped at 0.2
+    await load(redis, 90)  # headroom 0.1 -> scale clamped at 0.2
     assert (await g.today("u1", False)).credits_limit == 20
 
 
 async def test_ladder_full_small_no_llm(redis: fakeredis.FakeAsyncRedis, clock: Clock) -> None:
     g = guard(redis, clock)
-    await use(redis, "groq", "a", 70)  # headroom 0.30 > 0.25 -> full
+    await load(redis, 70)  # headroom 0.30 > 0.25 -> full
     assert await tier(g) == "full"
-    await use(redis, "groq", "a", 75)  # exactly 0.25 -> small
+    await load(redis, 75)  # exactly 0.25 -> small
     assert await tier(g) == "small"
-    await use(redis, "groq", "a", 94)  # 0.06 -> small (credits limit 20, used 0)
+    await load(redis, 94)  # 0.06 -> small (credits limit 20, used 0)
     assert await tier(g) == "small"
-    await use(redis, "groq", "a", 95)  # 0.05 -> no_llm
-    decision = await g.decide(user_id="u1", lane=Lane.INTERACTIVE, task="agent", byok=False)
+    await load(redis, 95)  # 0.05 -> no_llm
+    decision = await g.decide(user_id="u1", lane=Lane.INTERACTIVE, task="agent")
     assert decision.tier == "no_llm"
     assert decision.retry_at == datetime(2026, 3, 2, tzinfo=UTC)
 
 
-async def test_headroom_uses_worst_step(redis: fakeredis.FakeAsyncRedis, clock: Clock) -> None:
+async def test_one_used_up_step_does_not_block_the_rest_of_the_chain(
+    redis: fakeredis.FakeAsyncRedis, clock: Clock
+) -> None:
+    await use(redis, "groq", "a", 100)
+    assert await tier(guard(redis, clock)) == "full"  # gemini is untouched
     await use(redis, "gemini", "b", 80)
-    assert await tier(guard(redis, clock)) == "small"  # 0.2 headroom
+    assert await tier(guard(redis, clock)) == "small"  # best step has 0.2 left
 
 
 async def test_steps_without_provider_key_are_ignored(
@@ -137,45 +147,36 @@ async def test_credits_exhausted_goes_no_llm_or_queued(
     assert await tier(g) == "no_llm"
     for lane in (Lane.NUDGE, Lane.INGEST, Lane.EVAL):
         assert await tier(g, lane) == "queued"
-    decision = await g.decide(user_id="u1", lane=Lane.NUDGE, task="agent", byok=False)
+    decision = await g.decide(user_id="u1", lane=Lane.NUDGE, task="agent")
     assert decision.retry_at == datetime(2026, 3, 2, tzinfo=UTC)
 
 
 async def test_full_decision_has_no_retry_at(redis: fakeredis.FakeAsyncRedis, clock: Clock) -> None:
-    d = await guard(redis, clock).decide(
-        user_id="u1", lane=Lane.INTERACTIVE, task="agent", byok=False
-    )
+    d = await guard(redis, clock).decide(user_id="u1", lane=Lane.INTERACTIVE, task="agent")
     assert d.retry_at is None
 
 
 async def test_eval_lane_needs_more_headroom(redis: fakeredis.FakeAsyncRedis, clock: Clock) -> None:
     g = guard(redis, clock)
-    await use(redis, "groq", "a", 65)  # headroom 0.35: full for interactive, small for eval
+    await load(redis, 65)  # headroom 0.35: full for interactive, small for eval
     assert await tier(g, Lane.INTERACTIVE) == "full"
     assert await tier(g, Lane.EVAL) == "small"
-    await use(redis, "groq", "a", 55)  # 0.45 > 0.4
+    await load(redis, 55)  # 0.45 > 0.4
     assert await tier(g, Lane.EVAL) == "full"
 
 
-async def test_byok_skips_credit_cap(redis: fakeredis.FakeAsyncRedis, clock: Clock) -> None:
-    g = guard(redis, clock)
-    await spend(redis, "u1", 10_000)
-    assert await tier(g, byok=False) == "no_llm"
-    assert await tier(g, byok=True) == "full"
-    assert (await g.today("u1", True)).byok is True
-
-
-async def test_byok_is_not_degraded_by_shared_scarcity(
+async def test_own_key_users_are_shown_the_full_tier(
     redis: fakeredis.FakeAsyncRedis, clock: Clock
 ) -> None:
     g = guard(redis, clock)
-    await use(redis, "groq", "a", 99)  # shared headroom ~0.01 -> no_llm for shared users
-    assert await tier(g, byok=False) == "no_llm"
-    assert await tier(g, byok=True) == "full"
+    await spend(redis, "u1", 10_000)
+    await load(redis, 100)
+    usage = await g.today("u1", True)
+    assert (usage.tier, usage.byok) == ("full", True)
 
 
 async def test_no_user_is_not_credit_capped(redis: fakeredis.FakeAsyncRedis, clock: Clock) -> None:
-    d = await guard(redis, clock).decide(user_id=None, lane=Lane.NUDGE, task="agent", byok=False)
+    d = await guard(redis, clock).decide(user_id=None, lane=Lane.NUDGE, task="agent")
     assert d.tier == "full"
 
 
@@ -192,17 +193,19 @@ async def test_record_counts_model_and_credits(
     assert (await g.today("u1", False)).credits_used == 2
 
 
-async def test_record_byok_skips_credits(redis: fakeredis.FakeAsyncRedis, clock: Clock) -> None:
+async def test_own_key_calls_do_not_use_the_shared_allowance(
+    redis: fakeredis.FakeAsyncRedis, clock: Clock
+) -> None:
     g = guard(redis, clock)
     await g.record(user_id="u1", provider="groq", model="a", usage=Usage(), byok=True)
     assert await redis.get(KEYS.user_credits("2026-03-01", "u1")) is None
-    assert await redis.get(KEYS.model_usage("2026-03-01", "groq", "a")) == "1"
+    assert await redis.get(KEYS.model_usage("2026-03-01", "groq", "a")) is None
 
 
 async def test_next_utc_day_resets(redis: fakeredis.FakeAsyncRedis, clock: Clock) -> None:
     g = guard(redis, clock)
     await spend(redis, "u1", 100)
-    await use(redis, "groq", "a", 100)
+    await load(redis, 100)
     assert await tier(g) == "no_llm"
     clock.now = DAY2
     assert await tier(g) == "full"

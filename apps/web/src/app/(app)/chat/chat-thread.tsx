@@ -12,7 +12,7 @@ import { Highlight } from "@/components/ui/highlight";
 import { LlmTierBadge } from "@/components/ui/llm-tier-badge";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
-import { CHAT_ERROR_COPY, streamChat } from "@/lib/chat-stream";
+import { CHAT_ERROR_COPY, type ChatErrorCode, findDelivered, streamChat } from "@/lib/chat-stream";
 import type { ChatChip, ChatMessage, LlmTier } from "@/lib/data/types";
 import { formatDay, formatTime } from "@/lib/format";
 import { LLM_TIERS } from "@/lib/llm-tier";
@@ -51,6 +51,26 @@ export function ChatThread({
     endRef.current?.scrollIntoView({ block: "end", behavior: reduce ? "auto" : "smooth" });
   }, [messages]);
 
+  const recover = async (code: ChatErrorCode, body: string, sentId: string, started: boolean, sentAt: number) => {
+    // A dropped connection says nothing about whether the server got the message: ask it.
+    const delivered = code === "network" && !started ? await findDelivered(body, sentAt) : null;
+    if (delivered) {
+      setMessages(delivered);
+      toast({ title: "Connection dropped", description: "BudByte got your message. Reload in a moment to see the reply." });
+      return;
+    }
+    // Nothing streamed yet: roll the optimistic message back and give the text back to the user.
+    if (!started) {
+      setMessages((m) => m.filter((x) => x.id !== sentId));
+      setDraft(body);
+    }
+    toast({
+      title: code === "quota" ? "Daily allowance used" : "Message not sent",
+      description: CHAT_ERROR_COPY[code],
+      tone: "danger",
+    });
+  };
+
   const send = async (text: string) => {
     const body = text.trim();
     if (!body || busy) return;
@@ -66,6 +86,7 @@ export function ChatThread({
     abortRef.current = controller;
     let started = false;
     let failed = false;
+    let failure: ChatErrorCode | null = null;
 
     await streamChat(
       body,
@@ -91,22 +112,14 @@ export function ChatThread({
             router.replace("/sign-in?expired=1");
             return;
           }
-          // Nothing streamed yet: roll the optimistic message back and give the text back to the user.
-          if (!started) {
-            setMessages((m) => m.filter((x) => x.id !== userMsg.id));
-            setDraft(body);
-          }
-          toast({
-            title: code === "quota" ? "Daily allowance used" : "Message not sent",
-            description: CHAT_ERROR_COPY[code],
-            tone: "danger",
-          });
+          failure = code;
         },
       },
       controller.signal,
     );
 
     if (controller.signal.aborted) return; // unmounted: leave state alone
+    if (failure) await recover(failure, body, userMsg.id, started, stamp);
     if (!failed) inputRef.current?.focus();
     setBusy(false);
   };

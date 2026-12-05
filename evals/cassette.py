@@ -84,13 +84,36 @@ class CassetteGateway:
     def __init__(self, path: Path) -> None:
         self.path = path
         self._entries = _load(path)
+        self._used: set[str] = set()
 
     async def complete(self, req: LLMRequest) -> LLMResult:
         digest = request_digest(req)
         data = self._entries.get(digest)
         if data is None:
             raise CassetteMiss(digest, req)
+        self._used.add(digest)
         return _result_from_json(data, req)
+
+    def prune(self) -> int:
+        """Rewrite the cassette with only the entries this replay used; returns rows dropped.
+
+        Recording appends, so every prompt change leaves unreachable rows behind. Only call
+        after replaying the full set (split "all"), or rows for other splits are lost.
+        """
+        if not self.path.exists():
+            return 0
+        kept: list[str] = []
+        dropped = 0
+        for line in self.path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            if json.loads(line)["digest"] in self._used:
+                kept.append(line)
+            else:
+                dropped += 1
+        body = "".join(line + "\n" for line in kept)
+        self.path.write_text(body, encoding="utf-8", newline="\n")
+        return dropped
 
     def stream(self, req: LLMRequest) -> AsyncIterator[StreamEvent]:
         async def gen() -> AsyncIterator[StreamEvent]:
@@ -105,30 +128,51 @@ class CassetteGateway:
 
 
 class RecordingGateway:
-    """Wraps a live gateway and appends every result to the cassette (stable key order)."""
+    """Wraps a live gateway and writes every result to the cassette (stable key order).
 
-    def __init__(self, inner: LLMGateway, path: Path) -> None:
+    A request whose digest is already known gets the known answer, never a fresh live one:
+    later requests are built from earlier answers (route -> companion section), so record and
+    replay must agree. ``fresh=True`` (a full re-record) starts from an empty file, so the
+    cassette never keeps rows the current prompts can no longer reach. ``fresh=False`` (a
+    partial split) keeps the file and reuses its answers.
+    """
+
+    def __init__(self, inner: LLMGateway, path: Path, *, fresh: bool = True) -> None:
         self.inner = inner
         self.path = path
-        self._seen = set(_load(path))
+        self._known: dict[str, dict[str, Any]] = {} if fresh else _load(path)
+        if fresh:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("", encoding="utf-8")
 
     def _record(self, req: LLMRequest, result: LLMResult) -> None:
         digest = request_digest(req)
-        if digest in self._seen:
-            return
-        self._seen.add(digest)
+        data = _result_to_json(result)
+        self._known[digest] = data
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        row = {"digest": digest, "task": req.task, "result": _result_to_json(result)}
+        row = {"digest": digest, "task": req.task, "result": data}
         with self.path.open("a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(row, sort_keys=True, ensure_ascii=False) + "\n")
 
+    def _replay(self, req: LLMRequest) -> LLMResult | None:
+        data = self._known.get(request_digest(req))
+        return None if data is None else _result_from_json(data, req)
+
     async def complete(self, req: LLMRequest) -> LLMResult:
+        known = self._replay(req)
+        if known is not None:
+            return known
         result = await self.inner.complete(req)
         self._record(req, result)
         return result
 
     def stream(self, req: LLMRequest) -> AsyncIterator[StreamEvent]:
         async def gen() -> AsyncIterator[StreamEvent]:
+            known = self._replay(req)
+            if known is not None:
+                yield TextDelta(known.text)
+                yield StreamDone(known)
+                return
             async for event in self.inner.stream(req):
                 if isinstance(event, StreamDone):
                     self._record(req, event.result)
