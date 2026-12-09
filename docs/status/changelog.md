@@ -2,6 +2,12 @@
 
 Newest first. One entry per increment.
 
+## 2026-12-09
+- **Battle test:** number-matching sign-in and the wrong-number refusal passed by hand against the real dev bot.
+- **Web Chat refreshes itself** (polling schedule in decisions.md): Telegram turns appear without a reload; a refresh keeps captured chips and never duplicates a just-sent message; someone reading older messages is not scrolled down when one arrives, and a conversation longer than 50 messages doesn't lose its top. Coming back during a reply refreshes as soon as it ends.
+- **Code review fixes:** messages are matched by id, not time (a PC clock minutes off duplicated sent messages); a reply cut off in the browser is replaced by the full saved one ("The rest of the reply will show up here in a moment" instead of "try again"); an error after the server saved the message keeps it on screen instead of putting the text back in the box; a session that ends during a send goes to sign-in; moving the mouse or scrolling wakes a stopped refresh; returning to a tab sends one request, not two.
+- Checks: lint, typecheck, 82/82 browser tests (11 new); all 23 chat tests 92/92 on repeat.
+
 ## 2026-12-05
 - **Phase 2 reviews (code, security, standards, spec) and fixes:**
   - Security: number matching for Telegram sign-in and linking; sign-in result bound to the requesting browser; `?next=` can no longer leave the site; key saving rate-limited.

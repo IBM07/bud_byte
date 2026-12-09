@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Highlight } from "@/components/ui/highlight";
 import { LlmTierBadge } from "@/components/ui/llm-tier-badge";
 import { useToast } from "@/components/ui/toast";
+import { mergeHistory, useChatRefresh } from "@/lib/chat-refresh";
 import { cn } from "@/lib/cn";
 import { CHAT_ERROR_COPY, type ChatErrorCode, findDelivered, streamChat } from "@/lib/chat-stream";
 import type { ChatChip, ChatMessage, LlmTier } from "@/lib/data/types";
@@ -42,21 +43,65 @@ export function ChatThread({
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const toast = useToast();
+  // Follow new messages only while the reader is at the bottom (or sending), so someone reading
+  // older messages isn't pulled down when a Telegram turn arrives.
+  const atBottomRef = useRef(true);
+  const sendingRef = useRef(false);
+
+  // Turns sent on Telegram (or in another tab) show up here without a reload.
+  const nudgeRefresh = useChatRefresh({
+    enabled: !busy,
+    onHistory: (history) => {
+      setMessages((m) => mergeHistory(m, history.messages, Date.now()));
+      setTier(history.tier);
+    },
+    onUnauthorized: () => router.replace("/sign-in?expired=1"),
+  });
 
   // Stop reading the stream when the user leaves the screen.
   useEffect(() => () => abortRef.current?.abort(), []);
 
   useEffect(() => {
+    // Scrolling up means "I'm reading back"; reaching the end again means "follow". Our own scroll
+    // to the end only ever moves down, so it never counts as leaving.
+    let lastY = window.scrollY;
+    const measure = () => {
+      const end = endRef.current?.getBoundingClientRect().top ?? 0;
+      if (end <= window.innerHeight + 120) atBottomRef.current = true;
+      else if (window.scrollY < lastY) atBottomRef.current = false;
+      lastY = window.scrollY;
+    };
+    window.addEventListener("scroll", measure, { passive: true });
+    return () => window.removeEventListener("scroll", measure);
+  }, []);
+
+  useEffect(() => {
+    if (!atBottomRef.current && !sendingRef.current) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    atBottomRef.current = true;
     endRef.current?.scrollIntoView({ block: "end", behavior: reduce ? "auto" : "smooth" });
   }, [messages]);
 
-  const recover = async (code: ChatErrorCode, body: string, sentId: string, started: boolean, sentAt: number) => {
-    // A dropped connection says nothing about whether the server got the message: ask it.
-    const delivered = code === "network" && !started ? await findDelivered(body, sentAt) : null;
+  const recover = async (code: ChatErrorCode, body: string, sentId: string, started: boolean, shown: ReadonlySet<string>) => {
+    // A failure before the reply started says nothing about whether the server saved the message
+    // (a dropped connection, or an error after the save): ask it, so we never invite a duplicate.
+    const delivered = started ? null : await findDelivered(body, shown);
+    if (delivered === "unauthorized") {
+      router.replace("/sign-in?expired=1");
+      return;
+    }
     if (delivered) {
-      setMessages(delivered);
-      toast({ title: "Connection dropped", description: "BudByte got your message. Reload in a moment to see the reply." });
+      setMessages((m) => mergeHistory(m, delivered, Date.now()));
+      toast(
+        code === "network"
+          ? { title: "Connection dropped", description: "BudByte got your message. The reply will show up here in a moment." }
+          : { title: "No reply this time", description: CHAT_ERROR_COPY[code], tone: "danger" },
+      );
+      return;
+    }
+    // Cut off mid-reply: the server keeps going and saves the whole reply, which the refresh picks up.
+    if (started && code === "network") {
+      toast({ title: "Connection dropped", description: "The rest of the reply will show up here in a moment." });
       return;
     }
     // Nothing streamed yet: roll the optimistic message back and give the text back to the user.
@@ -76,6 +121,8 @@ export function ChatThread({
     if (!body || busy) return;
     setDraft("");
     setBusy(true);
+    sendingRef.current = true;
+    const shown = new Set(messages.map((m) => m.id)); // everything on screen before this send
     const stamp = Date.now();
     const userMsg: ChatMessage = { id: `u-${stamp}`, role: "user", text: body, at: new Date().toISOString(), channel: "web" };
     const replyId = `b-${stamp}`;
@@ -118,10 +165,12 @@ export function ChatThread({
       controller.signal,
     );
 
+    sendingRef.current = false;
     if (controller.signal.aborted) return; // unmounted: leave state alone
-    if (failure) await recover(failure, body, userMsg.id, started, stamp);
+    if (failure) await recover(failure, body, userMsg.id, started, shown);
     if (!failed) inputRef.current?.focus();
     setBusy(false);
+    nudgeRefresh(); // a conversation is going on: check back soon
   };
 
   const updateChip = (messageId: string, chipId: string, next: ChatChip | null) =>

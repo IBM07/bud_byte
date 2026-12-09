@@ -6,10 +6,16 @@
 // sending a cookie `bb_session=e2e-<anything>` (see e2e/fixtures.ts); real sign-in flows create `mock-*` ones.
 //
 // Test controls (not part of the real API):
-//   POST /__mock/state  with header x-mock-session: JSON {tier, creditsUsed, creditsLimit, messages}
+//   POST /__mock/state  with header x-mock-session: JSON {tier, creditsUsed, creditsLimit, messages, append}
+//                       (append: messages added after the existing ones, like a turn from Telegram)
 //   cookie mock_login=expired|conflict|fast-expiry|hold   changes how the next login code resolves
 //   chat text "!error:<busy|quota|providers_down|internal>" answers with an SSE error event
 //   chat text "!drop" ends the stream without a done event
+//   chat text "!lost" saves the message, then ends the stream before the first token
+//   chat text "!signout-drop" saves the message, ends the session, then ends the stream
+//   chat text "!saved-error:<code>" saves the message, then answers with an SSE error event
+//   chat text "!cut" streams one token, then ends the stream; the server still saves the full reply
+//   state clockSkewMs: the server's timestamps run this far off the browser's clock
 import crypto from "node:crypto";
 import http from "node:http";
 
@@ -121,26 +127,43 @@ async function chat(req, res, state) {
   }
 
   const now = Date.now();
-  state.messages.push({ id: `u${now}`, role: "user", text, at: new Date(now).toISOString(), channel: "web" });
+  // The server's clock, which a test can set off from the browser's.
+  const serverAt = () => new Date(Date.now() + (state.clockSkewMs ?? 0)).toISOString();
+  state.messages.push({ id: `u${now}`, role: "user", text, at: serverAt(), channel: "web" });
   if (text.startsWith("!lost")) {
     // The server got the message, then the connection dropped before the first token.
     await sleep(TOKEN_DELAY_MS);
+    return res.end();
+  }
+  if (text.startsWith("!signout-drop")) {
+    // The session ends while the message is in flight, then the connection drops.
+    state.revoked = true; // not deleted: test sessions (e2e-*) would be recreated on the next request
+    await sleep(TOKEN_DELAY_MS);
+    return res.end();
+  }
+  const savedError = /^!saved-error:(\w+)/.exec(text);
+  if (savedError) {
+    // The message was saved, then the turn failed before the first token.
+    await sleep(TOKEN_DELAY_MS);
+    sse(res, "error", { code: savedError[1], message: `mock ${savedError[1]}` });
     return res.end();
   }
   const tokens =
     state.tier === "no_llm"
       ? ["I'm on a tight budget right now, so I can't think deeply until tomorrow. I still logged your message."]
       : ["Got it. ", "I'll keep ", "that in ", "mind."];
+  const cut = text.startsWith("!cut");
   let reply = "";
-  for (const t of tokens) {
+  for (const [i, t] of tokens.entries()) {
     await sleep(TOKEN_DELAY_MS);
     reply += t;
-    sse(res, "token", { text: t });
+    if (!cut || i === 0) sse(res, "token", { text: t });
   }
   const id = `b${now}`;
   const todo = /remind me to (.+)/i.exec(text);
   const chips = todo ? [{ type: "commitment", id: `c${now}`, label: todo[1].replace(/\.$/, ""), dueAt: null }] : [];
-  state.messages.push({ id, role: "buddy", text: reply, at: new Date().toISOString(), channel: "web" });
+  state.messages.push({ id, role: "buddy", text: reply, at: serverAt(), channel: "web" });
+  if (cut) return res.end(); // the browser lost the stream after one token; the server finished the turn
   state.creditsUsed += 1;
   sse(res, "done", { message_id: id, tier: state.tier, chips });
   res.end();
@@ -162,7 +185,9 @@ const server = http.createServer(async (req, res) => {
   if (path === "/__mock/state" && method === "POST") {
     const state = sessionFor(req);
     if (!state) return send(res, 401, { detail: "no session" });
-    Object.assign(state, await readJson(req));
+    const { append, ...patch } = await readJson(req);
+    Object.assign(state, patch);
+    if (Array.isArray(append)) state.messages.push(...append);
     return send(res, 204);
   }
 
@@ -197,7 +222,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   const state = sessionFor(req);
-  if (!state) return send(res, 401, { detail: "Not authenticated" });
+  if (!state || state.revoked) return send(res, 401, { detail: "Not authenticated" });
 
   if (path === "/me" && method === "GET") return send(res, 200, { ...ME, timezone: state.timezone });
   if (path === "/me" && method === "PATCH") {

@@ -114,4 +114,196 @@ test.describe("Chat", () => {
     await expect(log.getByText("!lost call the plumber")).toHaveCount(1);
     await expect(input).toHaveValue("");
   });
+
+  test("an error after the server saved the message keeps it and doesn't invite a duplicate", async ({ page }) => {
+    await page.goto("/chat");
+    const log = page.getByRole("log", { name: "Conversation" });
+    const input = page.getByLabel("Message BudByte");
+    await input.fill("!saved-error:internal book the car service");
+    await input.press("Enter");
+    await expect(toasts(page).getByText(/Something went wrong on our side/)).toBeVisible();
+    await expect(log.getByText("!saved-error:internal book the car service")).toHaveCount(1);
+    await expect(input).toHaveValue("");
+  });
+
+  test("a session that ends while a message is in flight goes to sign-in", async ({ page }) => {
+    await page.goto("/chat");
+    const input = page.getByLabel("Message BudByte");
+    await input.fill("!signout-drop are you there");
+    await input.press("Enter");
+    await expect(page).toHaveURL(/\/sign-in\?expired=1/);
+  });
+});
+
+/** What the user does when they come back from Telegram: the window gets focus again. */
+const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+/**
+ * Come back until `check` passes. The server-rendered text is visible before the page's code is
+ * running, so a single focus event right after load can land before anyone listens for it.
+ */
+const comeBackUntil = (page: Page, check: () => Promise<void>) =>
+  expect(async () => {
+    await comeBack(page);
+    await check();
+  }).toPass({ intervals: [250, 500, 1_000] });
+
+const telegramTurns = (at: number) => [
+  { id: "t1", role: "user" as const, text: "buy stamps on the way home", at: new Date(at).toISOString(), channel: "telegram" },
+  { id: "t2", role: "buddy" as const, text: "Noted: stamps on the way home.", at: new Date(at + 2_000).toISOString(), channel: "telegram" },
+];
+
+test.describe("Chat stays in sync with Telegram", () => {
+  const seed = (now: number) => [
+    { id: "m1", role: "user" as const, text: "when is Sam's birthday again?", at: new Date(now - 7_200_000).toISOString(), channel: "telegram" },
+  ];
+
+  test("a message sent on Telegram appears when you come back to the tab", async ({ page, mock }) => {
+    await page.goto("/chat");
+    const log = page.getByRole("log", { name: "Conversation" });
+    await expect(log.getByText("3 December. Want me to remind you a week before?")).toBeVisible();
+
+    const now = Date.now();
+    await mock.set({ messages: [...seed(now), ...telegramTurns(now)] });
+    await comeBackUntil(page, () => expect(log.getByText("buy stamps on the way home")).toBeVisible({ timeout: 1_000 }));
+    await expect(log.getByText("Noted: stamps on the way home.")).toBeVisible();
+  });
+
+  test("new messages appear on their own while the page is open", async ({ page, mock }) => {
+    await page.clock.install();
+    await page.goto("/chat");
+    const log = page.getByRole("log", { name: "Conversation" });
+    await expect(log.getByText("when is Sam's birthday again?")).toBeVisible();
+
+    const now = Date.now();
+    await mock.set({ messages: [...seed(now), ...telegramTurns(now)] });
+    // No focus, no reload: only time passes. Repeated because the page's timer starts once its code
+    // runs, which can be after the server-rendered text is visible.
+    await expect(async () => {
+      await page.clock.runFor(6_000);
+      await expect(log.getByText("Noted: stamps on the way home.")).toBeVisible({ timeout: 1_000 });
+    }).toPass({ intervals: [250, 500, 1_000] });
+  });
+
+  test("a refresh keeps the chip on a reply you just got", async ({ page }) => {
+    await page.goto("/chat");
+    const input = page.getByLabel("Message BudByte");
+    await input.fill("remind me to buy oat milk");
+    await input.press("Enter");
+    const chip = page.getByRole("button", { name: /To-do: buy oat milk/ });
+    await expect(chip).toBeVisible();
+    await expect(input).toBeEnabled();
+
+    await comeBack(page);
+    await expect(page.getByRole("log", { name: "Conversation" }).getByText("Got it. I'll keep that in mind.")).toHaveCount(1);
+    await expect(chip).toBeVisible();
+  });
+
+  test("someone reading older messages is not pulled down when a new one arrives", async ({ page, mock }) => {
+    const now = Date.now();
+    const many = Array.from({ length: 30 }, (_, i) => ({
+      id: `h${i}`,
+      role: i % 2 ? ("buddy" as const) : ("user" as const),
+      text: `older message number ${i}`,
+      at: new Date(now - 3_600_000 + i * 60_000).toISOString(),
+      channel: "telegram",
+    }));
+    await mock.set({ messages: many });
+    await page.emulateMedia({ reducedMotion: "reduce" }); // scrolls are instant, so one check is enough
+    await page.goto("/chat");
+    const log = page.getByRole("log", { name: "Conversation" });
+    await expect(log.getByText("older message number 29")).toBeVisible();
+    // The page's code is running once it has scrolled to the newest message by itself.
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+    await mock.set({ append: telegramTurns(now) });
+    await comeBackUntil(page, () => expect(log.getByText("Noted: stamps on the way home.")).toBeAttached({ timeout: 1_000 }));
+    // Let React run the scroll effect for that render (two frames), then check nothing moved.
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  });
+
+  test("a long conversation keeps its older messages when a new one arrives", async ({ page, mock }) => {
+    const now = Date.now();
+    const fifty = Array.from({ length: 50 }, (_, i) => ({
+      id: `h${i}`,
+      role: i % 2 ? ("buddy" as const) : ("user" as const),
+      text: `older message number ${i}`,
+      at: new Date(now - 3_600_000 + i * 60_000).toISOString(),
+      channel: "telegram",
+    }));
+    await mock.set({ messages: fifty });
+    await page.goto("/chat");
+    const log = page.getByRole("log", { name: "Conversation" });
+    await expect(log.getByText("older message number 0", { exact: true })).toBeAttached();
+
+    // The server only sends the newest 50, so message 0 falls out of its window.
+    await mock.set({ append: telegramTurns(now) });
+    await comeBackUntil(page, () => expect(log.getByText("Noted: stamps on the way home.")).toBeAttached({ timeout: 1_000 }));
+    await expect(log.getByText("older message number 0", { exact: true })).toBeAttached();
+  });
+
+  test("a reply cut off in the browser shows once, in full, after a refresh", async ({ page }) => {
+    await page.goto("/chat");
+    const log = page.getByRole("log", { name: "Conversation" });
+    const input = page.getByLabel("Message BudByte");
+    await input.fill("!cut tell me something");
+    await input.press("Enter");
+    await expect(log.getByText("Got it.", { exact: true })).toBeVisible();
+    await expect(toasts(page).getByText("The rest of the reply will show up here in a moment.")).toBeVisible();
+
+    await comeBack(page);
+    await expect(log.getByText("Got it. I'll keep that in mind.")).toHaveCount(1);
+    await expect(log.getByText("Got it.", { exact: true })).toHaveCount(0);
+  });
+
+  test("coming back while a reply is streaming refreshes as soon as it ends", async ({ page, mock }) => {
+    await page.goto("/chat");
+    const log = page.getByRole("log", { name: "Conversation" });
+    const input = page.getByLabel("Message BudByte");
+    await input.fill("hello again");
+    await input.press("Enter");
+    await expect(log.getByText(/^Got it\./)).toBeVisible(); // streaming has started
+
+    await mock.set({ append: telegramTurns(Date.now()) });
+    await comeBack(page);
+    // Well under the 5 s poll: the refresh asked for mid-reply runs when the reply ends.
+    await expect(log.getByText("Noted: stamps on the way home.")).toBeVisible({ timeout: 2_000 });
+  });
+
+  test("a server clock a few minutes off doesn't duplicate what you just sent", async ({ page, mock }) => {
+    await mock.set({ clockSkewMs: -5 * 60_000 });
+    await page.goto("/chat");
+    const log = page.getByRole("log", { name: "Conversation" });
+    const input = page.getByLabel("Message BudByte");
+    await input.fill("remind me to water the plants");
+    await input.press("Enter");
+    const chip = page.getByRole("button", { name: /To-do: water the plants/ });
+    await expect(chip).toBeVisible();
+    await expect(input).toBeEnabled();
+
+    await mock.set({ append: telegramTurns(Date.now()) });
+    await comeBackUntil(page, () => expect(log.getByText("Noted: stamps on the way home.")).toBeVisible({ timeout: 1_000 }));
+    await expect(log.getByText("remind me to water the plants")).toHaveCount(1);
+    await expect(log.getByText("Got it. I'll keep that in mind.")).toHaveCount(1);
+    await expect(chip).toBeVisible();
+  });
+
+  test("nothing is duplicated after a refresh", async ({ page, mock }) => {
+    await page.goto("/chat");
+    const log = page.getByRole("log", { name: "Conversation" });
+    const input = page.getByLabel("Message BudByte");
+    await input.fill("hello there");
+    await input.press("Enter");
+    await expect(log.getByText("Got it. I'll keep that in mind.")).toBeVisible();
+
+    // A Telegram message arrives too, so the refresh really changes the list.
+    await mock.set({ append: telegramTurns(Date.now()) });
+    await comeBack(page);
+    await expect(log.getByText("Noted: stamps on the way home.")).toBeVisible();
+    await expect(log.getByText("hello there")).toHaveCount(1);
+    await expect(log.getByText("Got it. I'll keep that in mind.")).toHaveCount(1);
+  });
 });

@@ -3,6 +3,7 @@
  * (EventSource can't POST). Events: token {text}, done {message_id, tier, chips}, error {code, message}.
  */
 // TODO(gen): replace with @budbyte/api-client types once the client is regenerated.
+import { fetchHistory } from "@/lib/chat-refresh";
 import type { ChatChip, ChatMessage, LlmTier } from "@/lib/data/types";
 
 export type ChatErrorCode = "busy" | "quota" | "providers_down" | "internal" | "unauthorized" | "network";
@@ -112,21 +113,16 @@ export async function streamChat(text: string, handlers: ChatHandlers, signal: A
   if (!finished && !signal.aborted) fail("network");
 }
 
-/** Long enough to cover a slow start, short enough not to match yesterday's identical message. */
-const SAME_SEND_MS = 2 * 60_000;
-
 /**
- * After a dropped connection: the conversation, if the server did get `text` just now (so sending
- * it again would duplicate it). Null if it didn't, or if the server can't be reached.
+ * After a send failed before the reply started: the conversation, if the server did save `text`
+ * (so sending it again would duplicate it). "New" means its newest user message has that text and
+ * an id this page hasn't shown yet (`shown`); ids, not times, because the clocks can differ.
+ * Null if it didn't save it, or if the server can't be reached.
  */
-export async function findDelivered(text: string, sentAt: number): Promise<ChatMessage[] | null> {
-  try {
-    const res = await fetch("/api/chat/messages?limit=50", { cache: "no-store" });
-    if (!res.ok) return null;
-    const { messages } = (await res.json()) as { messages: ChatMessage[] };
-    const last = messages.findLast((m) => m.role === "user");
-    return last && last.text === text && Date.parse(last.at) >= sentAt - SAME_SEND_MS ? messages : null;
-  } catch {
-    return null;
-  }
+export async function findDelivered(text: string, shown: ReadonlySet<string>): Promise<ChatMessage[] | "unauthorized" | null> {
+  const history = await fetchHistory();
+  if (!history || history === "unauthorized") return history;
+  const { messages } = history;
+  const last = messages.findLast((m) => m.role === "user");
+  return last && last.text === text && !shown.has(last.id) ? messages : null;
 }

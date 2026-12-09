@@ -254,7 +254,7 @@ Test rule: a test walks `Base.metadata` and asserts that every table except `use
   - `event: token` / `data: {"text": "..."}` (many)
   - `event: done` / `data: {"message_id": "...", "tier": "full", "chips": []}`
   - `event: error` / `data: {"code": "busy"|"quota"|"providers_down"|"internal", "message": "..."}`
-- **`GET /chat/messages?limit=50`** -> `{messages: Turn[], tier}`.
+- **`GET /chat/messages?limit=50`** -> `{messages: Turn[], tier}`. The web Chat page polls it to show turns from Telegram or another tab (`apps/web/src/lib/chat-refresh.ts`; schedule in `docs/status/decisions.md`, 2026-12-09).
 - **Telegram:** worker job `tg.message` runs the commands from ticket 06 first. Otherwise:
   1. `get_or_create_telegram_user`
   2. `sendChatAction typing`

@@ -4,6 +4,14 @@ import { expect, test as base } from "@playwright/test";
 
 const MOCK_API_PORT = Number(process.env.MOCK_API_PORT ?? 8765);
 
+export interface MockMessage {
+  id: string;
+  role: "user" | "buddy";
+  text: string;
+  at: string;
+  channel: string;
+}
+
 export interface MockControls {
   /** Session token of this test; the mock API keeps its state (keys, usage, chat) per token. */
   token: string;
@@ -12,7 +20,11 @@ export interface MockControls {
     tier?: "full" | "small" | "no_llm" | "queued";
     creditsUsed?: number;
     creditsLimit?: number;
-    messages?: { id: string; role: "user" | "buddy"; text: string; at: string; channel: string }[];
+    messages?: MockMessage[];
+    /** Added after the messages already there, like a turn arriving from Telegram. */
+    append?: MockMessage[];
+    /** The server's timestamps run this far off the browser's clock. */
+    clockSkewMs?: number;
   }): Promise<void>;
   /** What GET /me returns for this session right now. */
   me(): Promise<{ timezone: string }>;

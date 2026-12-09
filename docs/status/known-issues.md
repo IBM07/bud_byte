@@ -30,4 +30,6 @@
 | A Telegram message sent while a web reply is still running (over 30 s) is not processed | The bot asks the user to send it again | Queue it instead, if it happens in practice |
 | Chat never reports the `quota` or `providers_down` error events | Both show as a template reply, which reads fine | Drop the codes or emit them (Phase 3) |
 | `usage_daily` table is never written | Usage is counted in Redis only | Write it when a screen needs history (Phase 3) |
+| Web Chat learns about Telegram turns by polling, not push | Up to 5 s delay while you use the page, 30 s when idle; after 15 idle minutes it stops until you come back to the tab | Push (SSE/WebSocket) if the delay bothers anyone |
+| Two browser tests flake under full-suite load on the dev PC: chat "reply streams in token by token" (the proxied stream arrives in one chunk) and settings "usage shows credits" (the usage panel briefly renders twice, strict-mode locator error) | Local runs only seen so far; both pass alone and fail the same way without the 2026-12-09 chat change. CI retries twice | Ticket 14: look at the double-rendered usage panel (Suspense/PPR) and make the streaming check load-proof |
 | The api supports linking Telegram to an account, but the web has no button for it | Nothing today: every account starts from Telegram | With email login |
