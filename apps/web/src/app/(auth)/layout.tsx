@@ -1,3 +1,5 @@
+import "@/lib/app-fonts";
+
 import Link from "next/link";
 
 import { Logo } from "@/components/shell/logo";

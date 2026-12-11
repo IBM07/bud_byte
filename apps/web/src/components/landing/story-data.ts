@@ -1,7 +1,8 @@
 /**
- * "One forgetful day": the five beats of the landing story. Scripted demo content,
- * labelled as a demo on the page. Tier wording mirrors src/lib/tiers.ts.
+ * The scripted Telegram chats shown in "The Day Alex Forgot" (chapters 5 and 7). Demo
+ * content, labelled as a demo on the page. Tier wording mirrors src/lib/tiers.ts.
  */
+import { TIERS } from "@/lib/tiers";
 
 export type ChatLine =
   | { kind: "you"; text: string }
@@ -11,85 +12,43 @@ export type ChatLine =
   | { kind: "approval"; text: string; tier: string; meaning: string; actions: [string, string] }
   | { kind: "done"; text: string; meta: string };
 
-export type Beat = {
-  id: string;
-  time: string;
-  title: string;
-  /** Words in the title that get the highlighter mark. */
-  mark: string;
-  body: string;
-  chat: ChatLine[];
+export type Chat = { time: string; lines: ChatLine[] };
+
+/** Chapter 5, Monday 18:10: Alex says it once. */
+export const SAY_IT_ONCE: Chat = {
+  time: "18:10",
+  lines: [
+    { kind: "you", text: "need to call sam about the flat tomorrow" },
+    { kind: "bud", text: "Got it: call Sam about the flat, tomorrow. After lunch work for you?", mark: "call Sam about the flat" },
+    { kind: "you", text: "ya" },
+    { kind: "memory", text: "Call Sam about the flat", meta: "Remembered · Tuesday, after lunch" },
+  ],
 };
 
-const MENTION: ChatLine = { kind: "you", text: "need to call sam about the flat at some point today" };
-const GOT_IT: ChatLine = {
-  kind: "bud",
-  text: "Got it: call Sam about the flat, today. After lunch work for you?",
-  mark: "call Sam about the flat",
+/** Chapter 7, Tuesday 14:05: the nudge. */
+export const NUDGE: Chat = {
+  time: "14:05",
+  lines: [
+    {
+      kind: "nudge",
+      text: "You said you'd call Sam about the flat today. Want me to set a 10-minute timer?",
+      mark: "call Sam about the flat",
+      actions: ["Start timer", "Later today"],
+    },
+  ],
 };
-const YA: ChatLine = { kind: "you", text: "ya" };
-const REMEMBERED: ChatLine = { kind: "memory", text: "Call Sam about the flat", meta: "Remembered · today, after lunch" };
-const NUDGE: ChatLine = {
-  kind: "nudge",
-  text: "You said you'd call Sam about the flat today. Want me to set a 10-minute timer?",
-  mark: "call Sam about the flat",
-  actions: ["Start timer", "Later today"],
-};
-const BOOK: ChatLine = { kind: "you", text: "sam says book a viewing on the agency site" };
 
-export const BEATS: Beat[] = [
-  {
-    id: "mention",
-    time: "08:12",
-    title: "Mention it once.",
-    mark: "once",
-    body: "On the bus, half awake, you tell BudByte in Telegram. No app to open, no list to keep. That's the whole system.",
-    chat: [MENTION, GOT_IT, YA],
-  },
-  {
-    id: "forget",
-    time: "11:40",
-    title: "Then the day happens.",
-    mark: "happens",
-    body: "Stand-up runs long, the dentist moves, Priya needs that invoice. Sam is gone from your head. Not from BudByte's.",
-    chat: [MENTION, GOT_IT, YA, REMEMBERED],
-  },
-  {
-    id: "nudge",
-    time: "14:05",
-    title: "A nudge, not a nag.",
-    mark: "not a nag",
-    body: "Right after lunch, one kind message with the smallest next step. No red badges, no guilt.",
-    chat: [YA, REMEMBERED, NUDGE],
-  },
-  {
-    id: "away",
-    time: "14:21",
-    title: "Away from your desk? Still fine.",
-    mark: "Still fine",
-    body: "Sam wants a viewing slot, and the agency's form is open on your PC at home. BudByte asks before it touches anything, and you answer from your phone.",
-    chat: [
-      NUDGE,
-      BOOK,
-      {
-        kind: "approval",
-        text: "Fill in the viewing form on your PC with your name and Thursday 6pm?",
-        tier: "Review carefully",
-        meaning: "Types for you on your computer.",
-        actions: ["Approve", "Not now"],
-      },
-    ],
-  },
-  {
-    id: "done",
-    time: "16:30",
-    title: "Done. Actually done.",
-    mark: "Actually done",
-    body: "Call made, viewing booked, nothing dropped. BudByte ticks it off and lets it go, so you can too.",
-    chat: [
-      BOOK,
-      { kind: "bud", text: "Viewing form filled. Thursday 6pm is booked.", mark: "Thursday 6pm" },
-      { kind: "done", text: "Call Sam about the flat", meta: "Done · 1 of 3 today" },
-    ],
-  },
-];
+/** Chapter 7, Tuesday 14:21: away from the desk, BudByte asks first. */
+export const AWAY: Chat = {
+  time: "14:21",
+  lines: [
+    { kind: "you", text: "sam says book a viewing on the agency site" },
+    {
+      kind: "approval",
+      text: "Fill in the viewing form on your PC with your name and Thursday 6pm?",
+      tier: TIERS[2].label,
+      meaning: "Types for you on your computer.",
+      actions: ["Approve", "Not now"],
+    },
+  ],
+};

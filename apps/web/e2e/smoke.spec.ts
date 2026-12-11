@@ -31,10 +31,28 @@ test("landing page: headline, primary action and no console errors", async ({ pa
   page.on("console", (msg) => {
     if (msg.type() === "error") errors.push(msg.text());
   });
-  await page.goto("/");
+  await page.goto("/?debug");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("You said you’d call Sam.");
   await expect(page.getByRole("link", { name: "Try the preview" }).first()).toHaveAttribute("href", "/sign-in");
-  await expect(page.getByRole("heading", { level: 2, name: "Here’s one forgetful day." })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "It asks before it acts." })).toBeVisible();
+  await page.waitForFunction(() => window.__story !== undefined);
+  // Each station's heading is really shown (its card faded in) once the page is scrolled there.
+  const stations = [
+    ["trust", "It asks before it acts."],
+    ["how-1", "How it works"],
+    ["faq", "Questions, answered"],
+  ] as const;
+  for (const [id, name] of stations) {
+    const heading = page.getByRole("heading", { level: 2, name });
+    await expect
+      .poll(async () => {
+        await page.evaluate((sid) => window.__story!.seekStation(sid, { immediate: true }), id);
+        return heading.evaluate((el) => {
+          const card = el.closest<HTMLElement>("[data-qcard]");
+          return Number(getComputedStyle(card ?? el).opacity);
+        });
+      }, { message: `${name} is visible at its station` })
+      .toBeGreaterThan(0.5);
+    await expect(heading).toBeInViewport();
+  }
   expect(errors).toEqual([]);
 });

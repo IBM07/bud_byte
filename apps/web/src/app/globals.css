@@ -2,6 +2,13 @@
 @import "../styles/tokens.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* Landing story: only very short landscape screens put the words beside the picture; every
+   other shape docks them under it as a caption bar (components/landing/story/story.tsx). */
+@custom-variant side {
+  @media (orientation: landscape) and (max-height: 480px) {
+    @slot;
+  }
+}
 
 @theme inline {
   --color-bg: var(--bg);
@@ -28,6 +35,7 @@
   --color-drench-line: var(--drench-line);
   --color-paper: var(--paper);
   --color-paper-ink: var(--paper-ink);
+  --color-paper-muted: var(--paper-muted);
 
   --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-atkinson), ui-sans-serif, system-ui, sans-serif;
@@ -50,6 +58,8 @@
   html {
     font-size: 106.25%; /* 17px base */
     -webkit-text-size-adjust: 100%;
+    /* Anchor jumps land below the fixed landing nav pills. */
+    scroll-padding-top: 5.5rem;
   }
 
   body {
@@ -173,37 +183,136 @@ html.theme-vt::view-transition-new(root) {
 .toast[data-swipe="move"] { transform: translateY(var(--radix-toast-swipe-move-y)); }
 .toast[data-swipe="end"] { animation: fade-out var(--duration-fast) var(--ease-in); }
 
-/* Highlighter mark (src/components/ui/highlight.tsx). In the components layer so a
-   utility (e.g. text-fg on a coloured section) can still set the text colour. */
+/* Highlighter mark (src/components/ui/highlight.tsx): a hand-drawn marker stroke. The
+   stroke is an SVG background (irregular top/bottom edge, rounded ends, a slight slope)
+   stretched to the text; it wipes in left to right by animating background-size. In the
+   components layer so a utility (e.g. text-fg on a coloured section) can still set the
+   text colour. Multiply on light (like a real marker over paper), screen on dark. The
+   fill is baked into the data-URI (a mask would also clip the text): it must equal
+   --highlight in styles/tokens.css (light #ddf07e, dark #3e4a12); highlight-tokens.test.ts
+   fails if they drift. */
 @layer components {
 .highlight {
+  --stroke: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 30' preserveAspectRatio='none'%3E%3Cpath fill='%23ddf07e' d='M3 9 C9 3 22 7 38 4.5 S72 7 96 3 Q100 8 98.5 15 Q100 22 97 26.5 C78 29 58 25.5 40 28.5 S12 26 4 27.5 Q0.5 18 1.5 14 Q0 11 3 9Z'/%3E%3C/svg%3E");
   color: inherit;
   background-color: transparent;
-  background-image: linear-gradient(var(--highlight), var(--highlight));
+  background-image: var(--stroke);
   background-repeat: no-repeat;
-  background-position: 0 60%;
-  background-size: 100% 78%;
-  border-radius: 0.3em 0.15em 0.35em 0.2em;
-  padding: 0 0.12em;
-  margin: 0 -0.12em;
+  background-position: 0 62%;
+  background-size: 100% 86%;
+  padding: 0 0.14em;
+  margin: 0 -0.14em;
+  mix-blend-mode: multiply;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
+.dark .highlight {
+  --stroke: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 30' preserveAspectRatio='none'%3E%3Cpath fill='%233e4a12' d='M3 9 C9 3 22 7 38 4.5 S72 7 96 3 Q100 8 98.5 15 Q100 22 97 26.5 C78 29 58 25.5 40 28.5 S12 26 4 27.5 Q0.5 18 1.5 14 Q0 11 3 9Z'/%3E%3C/svg%3E");
+  mix-blend-mode: screen;
+}
 }
 @keyframes highlight-swipe {
-  from { background-size: 0% 78%; }
-  to { background-size: 100% 78%; }
+  from { background-size: 0% 86%; }
+  to { background-size: 100% 86%; }
 }
 .highlight-animate {
   animation: highlight-swipe var(--duration-swipe) var(--ease-out) var(--highlight-delay, 0s) both;
 }
-@media (prefers-reduced-motion: reduce) {
-  .highlight-animate { animation: fade-in 120ms linear var(--highlight-delay, 0s) both; }
+/* Reduced motion keeps the feedback: the global rule above shortens the swipe to 120ms,
+   so the mark still appears (briefly), it just does not sweep. */
+/* Story cards (landing/story): the swipe holds until the card fader shows the card. */
+[data-pending] .highlight-animate { animation-play-state: paused; }
+/* The scroll timeline failed to load (use-story-progress.ts adds html.story-fallback): show
+   the story stacked and readable, like reduced motion: no stage, no pinning, every card on. */
+html.story-fallback #story > div.fixed { display: none; }
+html.story-fallback [data-card],
+html.story-fallback [data-qcard] {
+  opacity: 1 !important;
+  transform: none !important;
+  pointer-events: auto !important;
 }
+html.story-fallback [data-paper] { transform: none !important; pointer-events: auto !important; }
+html.story-fallback #story section > div {
+  height: auto !important;
+  margin-bottom: 0 !important;
+  padding-block: 1rem !important;
+}
+html.story-fallback [data-track] { position: static !important; height: auto !important; padding-top: 0 !important; }
+html.story-fallback [data-station] { height: auto !important; padding-block: 1rem !important; }
+html.story-fallback [data-dock] { position: static !important; height: auto !important; }
+html.story-fallback [data-chapter-bar] { top: auto !important; bottom: 0.75rem; translate: none !important; }
+html.story-fallback [data-pending] .highlight-animate { animation-play-state: running; }
 /* Not yet in view (landing MarkOnView): mark is drawn at zero width, ready to swipe. */
-.highlight-off { background-size: 0% 78%; }
+.highlight-off { background-size: 0% 86%; }
+@media (prefers-reduced-motion: reduce), (scripting: none) {
+  .highlight-off { background-size: 100% 86%; }
+}
+
+/* Landing only: fluid scale for big screens. Relative to the user's own font size (WCAG 1.4.4):
+   the floor is the site base (106.25%), so <= 1440x900 is untouched, and the root grows to 1.45x
+   that (154.06%) at 2560x1440, following whichever of width or height is tighter. Every rem on
+   the page (card column, padding, type, nav, rail) scales together, so the composition reads as
+   the 1440x900 one, larger. The extra size is a viewport-relative term added to the % base. */
+html:has([data-picture]) {
+  font-size: clamp(
+    106.25%,
+    calc(106.25% + min(100vw - 1440px, (100svh - 900px) * 2.07) * 0.00683),
+    154.0625%
+  );
+}
+
+/* Landing only: the 131 KB display face is not requested until the page has loaded
+   (story-stage adds .fonts-ready), so first paint is not competing with it. Until then the
+   size-matched fallback stands in (next/font), so the swap barely moves anything. */
+html:has([data-picture]):not(.fonts-ready) {
+  --font-bricolage: "Bricolage Grotesque Fallback";
+}
+
+/* Landing paper (cards): grain, a warm edge, a hard offset shadow plus a soft one, and a
+   per-card tilt (--tilt, set inline; none under reduced motion). --paper / --paper-ink are
+   re-published on <html> from the story's mood (story-stage.tsx); --paper-muted derives
+   from them so body copy keeps >= 5.5:1 on every tone. */
+:root {
+  --paper-muted: color-mix(in oklab, var(--paper-ink) 85%, var(--paper));
+}
+@layer components {
+.paper {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .25 0 0 0 0 .2 0 0 0 0 .1 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.05'/%3E%3C/svg%3E");
+  position: relative;
+  color: var(--paper-ink);
+  background-color: var(--paper);
+  background-image: var(--grain);
+  border: 1px solid color-mix(in oklab, var(--paper-ink) 16%, var(--paper));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.7),
+    inset 0 0 0 1px rgb(255 236 190 / 0.3),
+    0 6px 0 rgb(0 0 0 / 0.06),
+    0 18px 40px -12px rgb(0 0 0 / 0.18);
+  rotate: var(--tilt, 0deg);
+}
+.dark .paper {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 .95 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.04'/%3E%3C/svg%3E");
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 6px 0 rgb(0 0 0 / 0.25),
+    0 18px 40px -12px rgb(0 0 0 / 0.55);
+}
 @media (prefers-reduced-motion: reduce) {
-  .highlight-off { background-size: 100% 78%; }
+  .paper { rotate: 0deg; }
+}
+/* A folded bottom-right corner. */
+.paper-fold::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-bottom-right-radius: inherit;
+  background: linear-gradient(135deg, transparent 50%, color-mix(in oklab, var(--paper-ink) 14%, var(--paper)) 50%);
+  box-shadow: -2px -2px 3px -1px rgb(0 0 0 / 0.1);
+  pointer-events: none;
+}
 }
 
 /* Radix popovers: grow from their trigger. */
@@ -263,6 +372,21 @@ html.lenis, html.lenis body { height: auto; }
     @media (prefers-reduced-motion: reduce) {
       /* Scroll-linked, not time-based: keep it out of the global 120ms override. */
       animation-duration: auto !important;
+    }
+  }
+}
+
+/* Station headings: a quiet rise-and-unclip as the card scrolls in (progressive; no JS). */
+@keyframes station-rise {
+  from { opacity: 0; transform: translateY(0.6em); clip-path: inset(0 0 100% 0); }
+  to { opacity: 1; transform: none; clip-path: inset(-0.2em -0.2em -0.2em -0.2em); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .station-rise {
+      animation: station-rise var(--duration-swipe) var(--ease-out) both;
+      animation-timeline: view();
+      animation-range: entry 5% entry 70%;
     }
   }
 }
