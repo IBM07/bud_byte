@@ -1,6 +1,7 @@
 "use client";
 
 import { KeyRound } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ export function ProvidersSection({ initial }: { initial: Provider[] }) {
   const [providers, setProviders] = useState(initial);
   const [editing, setEditing] = useState<Provider | null>(null);
   const toast = useToast();
+  const router = useRouter();
 
   const setByok = (id: string, byok: Provider["byok"]) =>
     setProviders((list) => list.map((p) => (p.id === id ? { ...p, byok } : p)));
@@ -30,6 +32,8 @@ export function ProvidersSection({ initial }: { initial: Provider[] }) {
       toast({ title: "Couldn't remove the key", tone: "danger" });
       return;
     }
+    // Usage depends on whether a key is set, so re-read the page data.
+    router.refresh();
     toast({
       title: "Key removed",
       description: p.shared_available ? `${p.label} is back on the shared free tier.` : `${p.label} is off until you add a key.`,
@@ -82,6 +86,7 @@ export function ProvidersSection({ initial }: { initial: Provider[] }) {
         onSaved={(p, last4) => {
           setByok(p.id, { last4: last4 });
           setEditing(null);
+          router.refresh();
           toast({ title: "Key saved", description: `${p.label} now uses your key first.` });
         }}
       />

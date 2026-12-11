@@ -57,6 +57,22 @@ test.describe("Settings", () => {
     await expect(page.getByRole("button", { name: "Add your own Groq key" })).toBeVisible();
   });
 
+  test("usage follows a key being added or removed without a reload", async ({ page }) => {
+    await page.goto("/settings");
+    const usage = page.getByRole("region", { name: "Usage today" });
+    await expect(usage.getByText("37 of 120 credits used")).toBeVisible();
+
+    await page.getByRole("button", { name: "Add your own Groq key" }).click();
+    const dialog = page.getByRole("dialog", { name: "Use your own Groq key" });
+    await dialog.getByLabel("API key").fill("gsk_test_0123456789abcdefghijWXYZ");
+    await dialog.getByRole("button", { name: "Save key" }).click();
+    await expect(usage.getByText(/using your own key, so the daily allowance/)).toBeVisible();
+
+    await page.getByRole("button", { name: "Remove your Groq key" }).click();
+    await expect(usage.getByText(/using your own key, so the daily allowance/)).toHaveCount(0);
+    await expect(usage.getByText("37 of 120 credits used")).toBeVisible();
+  });
+
   test("a provider that can't be reached says so and keeps the dialog open", async ({ page }) => {
     await page.goto("/settings");
     await page.getByRole("button", { name: "Add your own Groq key" }).click();

@@ -2,6 +2,9 @@
 
 Newest first. One entry per increment.
 
+## 2026-12-11
+- **Hand tests passed:** chat refresh, provider keys, time zone and sign out; mobile + dark mode on a quick look (check again later). Found and fixed: the Settings usage panel did not update after a key was saved or removed until a reload (it now re-reads the page; new browser test).
+
 ## 2026-12-09
 - **Battle test:** number-matching sign-in and the wrong-number refusal passed by hand against the real dev bot.
 - **Web Chat refreshes itself** (polling schedule in decisions.md): Telegram turns appear without a reload; a refresh keeps captured chips and never duplicates a just-sent message; someone reading older messages is not scrolled down when one arrives, and a conversation longer than 50 messages doesn't lose its top. Coming back during a reply refreshes as soon as it ends.
