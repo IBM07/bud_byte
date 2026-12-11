@@ -123,7 +123,8 @@ async def test_real_redis_crashed_workers_job_is_redelivered() -> None:
         survivor = Consumer(r, keys, "survivor", now=lambda: now[0])
         got = await survivor.next(1)
         assert got is not None
-        assert got.job == {"type": "important"}
+        # The reaper counts redeliveries so a job that keeps killing workers is dropped (ticket 01).
+        assert got.job == {"type": "important", "_redeliveries": 1}
         assert got.lane is Lane.NUDGE
         await survivor.ack(got)
         assert await r.llen(keys.processing("survivor")) == 0
