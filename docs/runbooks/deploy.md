@@ -16,7 +16,7 @@ Everything here is free and needs no card (Northflank turned out to need one and
 
 ## 2. Neon (Postgres + pgvector) 👤
 1. Sign up at https://neon.tech (no card) and create project `budbyte` (Postgres 17, the region closest to you).
-2. Copy the **pooled** connection string; it has `-pooler` in the host. That's `BUDBYTE_DATABASE_URL`.
+2. Copy the **pooled** connection string; it has `-pooler` in the host. That's `BUDBYTE_DATABASE_URL`. The `production` branch's URL goes in `.env.prod` and Render only. Local `.env` must use a separate `dev` branch, because the api migrates whatever database it boots against (how to create it: `docs/services/neon.md`, Dev branch).
 3. Nothing else is needed. The api runs migrations on boot, which enables `vector` and `pgcrypto`.
 
 ## 3. Render (api with the in-process worker) 👤 then Claude
