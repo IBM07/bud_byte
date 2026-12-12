@@ -32,6 +32,8 @@ export type StoryState = {
   warm: number;
   /** Desk lamp 0..1 (the low point). */
   lamp: number;
+  /** The takeaway dinner on Alex's desk 0..1 (the low point, gone by Tuesday). */
+  takeaway: number;
   /** Handheld camera amount 0..1 (chapter 3; zeroed under reduced motion by the renderer). */
   shake: number;
   /** Thought cloud: 0 none, .25 risen, .5 popped, .75 returned, 1 on the board. */
@@ -123,6 +125,13 @@ const lamp = track([
   [0.34, 1],
   [0.46, 1],
   [0.5, 0],
+]);
+// Dinner at the desk: lands as the lamp comes on (18:05), cleared in the night skip.
+const takeaway = track([
+  [0.33, 0],
+  [0.34, 1],
+  [0.51, 1],
+  [0.52, 0],
 ]);
 const shake = track([
   [0.19, 0],
@@ -244,6 +253,7 @@ export function sampleStory(input: number): StoryState {
     wipe,
     warm: warm(p),
     lamp: lamp(p),
+    takeaway: takeaway(p),
     shake: shake(p),
     thoughts: thoughts(p),
     clutter: clutter(p),

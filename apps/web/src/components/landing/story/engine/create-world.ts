@@ -34,6 +34,7 @@ import { createGovernor, createJumpGate, createMedian, startLevel, type Level } 
 import { createResolution, ratioRange } from "./perf/resolution";
 import { createShadowSchedule } from "./perf/shadow-schedule";
 import { epiPoseAt, poseAt } from "./pose-track";
+import { glassesGeometry, lanyardGeometry, neckHeadphonesGeometry } from "./props/alex-accessories";
 import { createClutter, type Clutter } from "./props/clutter";
 import { createDust, type Dust } from "./props/dust";
 import { createHeroScrap, type HeroScrap } from "./props/hero-scrap";
@@ -278,6 +279,20 @@ export function createWorld(
     alex.root.position.set(...OFFICE.alex);
     alex.root.rotation.y = Math.PI / 2; // faces +x, toward the monitor
     own([alex.root], () => alex.dispose());
+    {
+      // Alex's own things ride on the rig: glasses on the head, headphones round the neck, a lanyard.
+      const kit = [
+        [glassesGeometry(s.detail), alex.joints.head],
+        [neckHeadphonesGeometry(s.detail), alex.joints.chest],
+        [lanyardGeometry(), alex.joints.chest],
+      ] as const;
+      const kitMat = toon("#ffffff", { vertexColors: true, key: "toon-vc" });
+      for (const [geo, joint] of kit) joint.add(new ThreeMesh(geo, kitMat));
+      own([], () => {
+        kit.forEach(([geo]) => geo.dispose());
+        kitMat.dispose();
+      });
+    }
     shadows = createShadows([
       { x: OFFICE.alex[0] + 0.05, y: 0, z: 0, w: 1.0, d: 0.9 },
       { x: 0.42, y: 0, z: 0, w: 1.3, d: 1.9, strength: 0.55 },
@@ -305,7 +320,7 @@ export function createWorld(
     own([cast.meeting, cast.manager], () => cast.dispose());
     plane = createPaperPlane([0.3, 0.86, 0.15], [-2.42, 0.775, -1.3]);
     own([plane.root], () => plane.dispose());
-    dust = createDust([OFFICE.lamp[0] - 0.02, OFFICE.lamp[1], OFFICE.lamp[2]], s.detail >= 2 ? 260 : 110, 0.765);
+    dust = createDust(OFFICE.lamp, OFFICE.lampAim, s.detail >= 2 ? 260 : 110);
     own([dust.points], () => dust.dispose());
     if (!(await next())) return false;
     // P4: done ticks, the phone's face, the right invoice, BudByte's badge on Alex.
@@ -521,6 +536,7 @@ export function createWorld(
     U.uWarm.value = st.warm;
     U.uLampIntensity.value = st.lamp * 1.5;
     U.uLampPos.value.set(...OFFICE.lamp);
+    U.uLampAim.value.set(...OFFICE.lampAim);
     U.uVignette.value = 0.1;
     U.uGrain.value = s.grain;
 
@@ -648,6 +664,7 @@ export function createWorld(
     phoneScreen.mesh.position.x = OFFICE.phone[0] + jitter;
     plane2.update(st.plane2);
     badge.visible = st.badge > 0.5;
+    office.takeaway.visible = st.takeaway > 0.5;
     applyAway(st);
     plane.update(st.plane);
     dust.update(st.lamp * (1 - st.wipe), time);

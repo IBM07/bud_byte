@@ -28,6 +28,8 @@ export const U = {
   uWarm: { value: 0 },
   /** Desk lamp, added after the grade so it still reads in the dark. */
   uLampPos: { value: new Vector3(0, 1.4, 0) },
+  /** The desk point the lamp is aimed at: the pool leans from the shade toward it. */
+  uLampAim: { value: new Vector3(0, 0, 0) },
   uLampColor: { value: new Color("#F2C77A").convertLinearToSRGB() }, // sRGB, like the chunk
   uLampIntensity: { value: 0 },
   /** Night 0..1 (the epilogue's faq): a navy cast, navy fog, and the desk lamp shows even in full clarity. */
@@ -50,7 +52,7 @@ uniform vec2 uResolution;
 uniform vec2 uViewport;
 uniform vec4 uCanvasRect;
 uniform float uClarityFrom, uClarityTo, uArrivedFrom, uArrivedTo, uWipe, uWarm, uLampIntensity, uNight, uDark, uVignette, uGrain, uAlarm;
-uniform vec3 uLampPos, uLampColor;
+uniform vec3 uLampPos, uLampAim, uLampColor;
 
 float bbHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
 float bbNoise(vec2 p) {
@@ -122,14 +124,18 @@ vec3 bbGrade(vec3 col, float c) {
 }
 
 // The desk lamp as a hard-edged toon pool (3 bands, no glow): a cone of light on whatever
-// lies below the shade, widest on the floor. Brightest area of the frame at night.
+// lies below the shade, brightest on the desk top at night.
 vec3 bbLamp(vec3 wp) {
   float h = uLampPos.y - wp.y;
   float below = step(0.04, h);
-  float t = length(wp.xz - uLampPos.xz) / (0.35 + max(h, 0.0) * 0.85);
+  // Tilted cone: its centre leans from the shade to the aim point, then drops straight below it.
+  float lean = clamp(h / max(uLampPos.y - uLampAim.y, 0.01), 0.0, 1.0);
+  float t = length(wp.xz - mix(uLampPos.xz, uLampAim.xz, lean)) / (0.35 + max(h, 0.0) * 0.85);
   float e = fwidth(t) + 1e-4; // anti-aliased hard edge
   float band = smoothstep(1.0 + e, 1.0 - e, t) * 0.3 + smoothstep(0.7 + e, 0.7 - e, t) * 0.3 + smoothstep(0.38 + e, 0.38 - e, t) * 0.4;
-  return uLampColor * band * below * (uLampIntensity / 1.5);
+  // The desk is in the way: what reaches the floor below it is dimmer than the desk top.
+  float blocked = mix(1.0, 0.4, smoothstep(0.55, 0.75, h));
+  return uLampColor * band * below * blocked * (uLampIntensity / 1.5);
 }
 
 // Vignette + film grain in screen space (the "grade pass", folded into every material).

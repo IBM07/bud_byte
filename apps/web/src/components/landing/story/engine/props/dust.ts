@@ -8,19 +8,20 @@ import { BufferGeometry, CanvasTexture, Float32BufferAttribute, Points, PointsMa
 
 export type Dust = ReturnType<typeof createDust>;
 
-export function createDust(lamp: Vector3Tuple, count: number, deskY: number) {
+export function createDust(lamp: Readonly<Vector3Tuple>, aim: Readonly<Vector3Tuple>, count: number) {
   const base = new Float32Array(count * 3);
   const pos = new Float32Array(count * 3);
   const r = (i: number, k: number) => {
     const s = Math.sin(i * 91.17 + k * 37.31) * 43758.5453;
     return s - Math.floor(s);
   };
-  const drop = lamp[1] - deskY;
+  const drop = lamp[1] - aim[1];
   for (let i = 0; i < count; i++) {
     const h = 0.06 + r(i, 1) * (drop - 0.08); // below the shade
     const rad = Math.sqrt(r(i, 2)) * h * 0.62; // inside the cone
     const a = r(i, 3) * Math.PI * 2;
-    base.set([lamp[0] + Math.cos(a) * rad, lamp[1] - h, lamp[2] + Math.sin(a) * rad], i * 3);
+    const lean = h / drop; // the cone tilts from the shade toward the aim point
+    base.set([lamp[0] + (aim[0] - lamp[0]) * lean + Math.cos(a) * rad, lamp[1] - h, lamp[2] + (aim[2] - lamp[2]) * lean + Math.sin(a) * rad], i * 3);
   }
   pos.set(base);
   const geo = new BufferGeometry();

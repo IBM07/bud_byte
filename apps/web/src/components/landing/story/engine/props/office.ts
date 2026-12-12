@@ -4,7 +4,6 @@ import {
   Color,
   CylinderGeometry,
   EdgesGeometry,
-  Float32BufferAttribute,
   Group,
   IcosahedronGeometry,
   LineBasicMaterial,
@@ -18,7 +17,25 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import { patchWorld, toon } from "../materials/world-material";
+import { colored } from "./colored";
+import { toteGeometry } from "./alex-accessories";
+import { lampGeometry, mugGeometry, notebookGeometry, phoneGeometry, plantGeometry, postitGeometry, takeawayGeometry } from "./desk-props";
+import { BOARD_CARD_SCALE, BOARD_SLOTS, OFFICE } from "./layout";
+import { laptopGeometry, taskChairGeometry } from "./furniture";
+import {
+  binGeometry,
+  blindsGeometry,
+  cableGeometry,
+  calendarGeometry,
+  jacketGeometry,
+  powerStripGeometry,
+  shelfSetGeometry,
+  stickyWallGeometry,
+  wallSocketGeometry,
+} from "./room-props";
 import { createSkyline } from "./skyline";
+
+export { colored };
 
 /*
  * The office, laid out for the camera (shots.ts): Alex sits at the origin facing +x, the
@@ -29,27 +46,7 @@ import { createSkyline } from "./skyline";
  * the phone, chairs) are separate meshes. Units: metres.
  */
 
-export const OFFICE = {
-  alex: [-0.48, 0, 0] as const,
-  lamp: [0.66, 1.2, -0.52] as const,
-  phone: [0.28, 0.765, 0.42] as const,
-  clock: [-1.25, 2.3, -3.17] as const,
-  board: [-0.4, 1.95, -3.17] as const,
-  window: [1.9, 1.75, -3.17] as const,
-  door: [-3.7, 0, -3.17] as const,
-  emptyChair: [2.75, 0, -1.55] as const,
-};
-
-/**
- * The memory board's 4 x 3 grid (chapter 6), right of the wall clock so no card covers
- * it. Slot 0 (top left) is the "call Sam" note itself; card size 0.35 x 0.17 m.
- */
-export const BOARD_SLOTS: readonly (readonly [number, number, number])[] = Array.from({ length: 12 }, (_, i) => {
-  const col = i % 4;
-  const row = Math.floor(i / 4);
-  return [-0.72 + col * 0.41, 2.24 - row * 0.27, -3.12] as const;
-});
-export const BOARD_CARD_SCALE = 0.56;
+export { BOARD_CARD_SCALE, BOARD_SLOTS, OFFICE };
 
 /** Palette (light theme). Derived from the tokens: sage paper, pine, warm desk. */
 const C = {
@@ -91,19 +88,6 @@ const C = {
   cup: "#F6F3EC",
   colleague: "#E0D6C6",
 };
-
-export function colored(geo: BufferGeometry, color: ColorRepresentation, x: number, y: number, z: number, ry = 0) {
-  const g = geo.index ? geo.toNonIndexed() : geo;
-  if (ry) g.rotateY(ry);
-  g.translate(x, y, z);
-  const col = new Color(color);
-  const n = g.getAttribute("position").count;
-  const arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) arr.set([col.r, col.g, col.b], i * 3);
-  g.setAttribute("color", new Float32BufferAttribute(arr, 3));
-  g.deleteAttribute("uv");
-  return g;
-}
 
 /** Height of the baked floor-contact gradient (see bakeAO). */
 const CONTACT = 0.12;
@@ -206,16 +190,9 @@ function desk(parts: BufferGeometry[], x: number, z: number, ry: number, opts: {
   }
 }
 
-export function chairGeometry(color = "#3E4A45") {
-  const parts = [
-    colored(new RoundedBoxGeometry(0.46, 0.07, 0.46, 2, 0.03), color, 0, 0.475, 0),
-    colored(new RoundedBoxGeometry(0.44, 0.48, 0.06, 2, 0.03), color, 0, 0.8, 0.22),
-    colored(new CylinderGeometry(0.03, 0.03, 0.42, 8), "#4E5A54", 0, 0.23, 0),
-    colored(new CylinderGeometry(0.24, 0.24, 0.025, 14), "#4E5A54", 0, 0.03, 0),
-  ];
-  const g = mergeGeometries(parts)!;
-  parts.forEach((p) => p.dispose());
-  return g;
+/** Every chair in the office (and the cast's): the task chair from furniture.ts. */
+export function chairGeometry(color: ColorRepresentation = "#3E4A45") {
+  return taskChairGeometry(color);
 }
 
 export type Office = ReturnType<typeof createOffice>;
@@ -276,6 +253,8 @@ export function createOffice(opts: { edges: boolean; detail: number }) {
   parts.push(box(wr - wl + 0.1, 0.05, 0.04, C.casing, wx, wb - 0.095, -3.2));
   parts.push(box(0.04, wt - wb - 0.1, 0.08, C.frame, wx, wb + 0.03, -3.25)); // mullions
   parts.push(box(wr - wl - 0.1, 0.04, 0.08, C.frame, wx, 1.95, -3.25));
+  // Venetian blinds, a quarter of the way down, slats tilted open so the skyline still reads.
+  parts.push(...blindsGeometry(wx, wt, -3.15, wr - wl - 0.02, 0.45, opts.detail));
   // Memory board (empty until chapter 6) and the door
   parts.push(box(2.5, 1.05, 0.03, C.board, OFFICE.board[0], 1.45, -3.18));
   parts.push(box(2.6, 0.05, 0.06, C.boardFrame, OFFICE.board[0], 1.42, -3.16));
@@ -293,13 +272,15 @@ export function createOffice(opts: { edges: boolean; detail: number }) {
 
   // Alex's desk: depth along x, the monitor toward +x.
   desk(parts, 0.42, 0, 0);
-  // Things on it: the lamp (far corner), a mug, a plant pot, a small stack of books.
-  parts.push(cyl(0.085, 0.095, 0.025, C.lamp, OFFICE.lamp[0], 0.765, OFFICE.lamp[2]));
-  parts.push(colored(new CylinderGeometry(0.011, 0.011, 0.36, 6), C.lamp, OFFICE.lamp[0] - 0.02, 0.95, OFFICE.lamp[2]));
-  parts.push(colored(new CylinderGeometry(0.045, 0.11, 0.13, 16, 1, true), C.lamp, OFFICE.lamp[0] - 0.02, OFFICE.lamp[1] + 0.03, OFFICE.lamp[2]));
-  parts.push(cyl(0.04, 0.036, 0.095, C.cup, 0.33, 0.765, -0.32));
-  parts.push(cyl(0.055, 0.045, 0.08, C.pot, 0.62, 0.765, 0.58));
-  parts.push(colored(new RoundedBoxGeometry(0.1, 0.12, 0.1, 2, 0.04), C.plant, 0.62, 0.91, 0.58));
+  // Things on it (desk-props.ts): the articulated lamp in the far corner, its shade's mouth on
+  // OFFICE.lamp (the light pool and dust follow that point), a mug, a plant, a notebook and pen,
+  // a sticky pad, and a small stack of books. All clear of clutter.ts's sticky-note piles.
+  const DESK = 0.765;
+  parts.push(...lampGeometry([0.72, DESK, -0.6], OFFICE.lamp, opts.detail, OFFICE.lampAim));
+  parts.push(...mugGeometry(0.33, DESK, -0.32, Math.PI * 0.8, opts.detail));
+  parts.push(...plantGeometry(0.62, DESK, 0.58, opts.detail, 1.15));
+  parts.push(...notebookGeometry(0.15, DESK, 0.55, 0.12));
+  parts.push(...postitGeometry(0.36, DESK, 0.3, -0.2));
   parts.push(soft(0.2, 0.035, 0.15, 0.006, C.book1, 0.18, 0.765, -0.6));
   parts.push(soft(0.18, 0.03, 0.14, 0.006, C.book2, 0.19, 0.8, -0.6));
 
@@ -307,12 +288,19 @@ export function createOffice(opts: { edges: boolean; detail: number }) {
   desk(parts, -2.5, -1.4, 0, { color: C.colleague });
   parts.push(cyl(0.6, 0.6, 0.04, C.pod, 2.85, 0.72, -2.15, 28));
   parts.push(cyl(0.06, 0.06, 0.72, C.deskLeg, 2.85, 0, -2.15, 10));
+  // Priya's open laptop on the pod (its keyboard toward her seat at 3.45, -2.4).
+  parts.push(...laptopGeometry(3.11, 0.76, -2.26, Math.atan2(0.6, -0.25)));
+  // Alex's tote on the floor, leaning on the desk's near end, the print toward the camera.
+  parts.push(...toteGeometry(0.15, 0, 0.84, 0.2));
   // A low shelf with books under the window, and a tall plant by it
   parts.push(box(1.8, 0.7, 0.36, C.shelf, 1.9, 0, -2.98));
   for (let i = 0; i < 7; i++) {
     const c = [C.book1, C.book2, C.book3][i % 3];
     parts.push(box(0.07, 0.26 + (i % 3) * 0.03, 0.22, c, 1.22 + i * 0.09, 0.7, -2.98));
   }
+  // The rest of the shelf top: a bookend, a framed photo, the post nobody has opened, a small plant.
+  parts.push(...shelfSetGeometry(1.81, 0.7, -2.94));
+  parts.push(...plantGeometry(2.62, 0.7, -2.93, opts.detail, 0.85));
   if (opts.detail >= 2) {
     parts.push(cyl(0.2, 0.15, 0.4, C.pot, 3.25, 0, -2.8));
     parts.push(colored(new RoundedBoxGeometry(0.5, 0.7, 0.5, 3, 0.22), C.plant, 3.25, 0.75, -2.8));
@@ -372,7 +360,7 @@ export function createOffice(opts: { edges: boolean; detail: number }) {
     parts.push(cyl(0.02, 0.02, 1.75, C.deskLeg, -4.85, 0, -2.95, 6));
     parts.push(cyl(0.2, 0.22, 0.03, C.deskLeg, -4.85, 0, -2.95, 12));
     for (const [dx, dz] of [[0.07, 0], [-0.07, 0], [0, 0.07], [0, -0.07]] as const) parts.push(box(0.04, 0.03, 0.04, C.deskLeg, -4.85 + dx, 1.72, -2.95 + dz));
-    parts.push(box(0.3, 0.7, 0.1, C.book3, -4.85, 0.95, -2.86));
+    parts.push(...jacketGeometry(-4.85, 1.735, -2.86)); // on the rack's front hook
     parts.push(...bush(C.plant, 6.35, 0.7, -2.35, 0.3, opts.detail), cyl(0.2, 0.15, 0.45, C.pot, 6.35, 0, -2.35));
     parts.push(...bush(C.plant, 6.4, 0.62, 0.3, 0.27, opts.detail), cyl(0.18, 0.14, 0.4, C.pot, 6.4, 0, 0.3));
     parts.push(...bush(C.plant, 4.15, 0.58, -0.9, 0.25, opts.detail), cyl(0.17, 0.13, 0.38, C.pot, 4.15, 0, -0.9));
@@ -397,7 +385,6 @@ export function createOffice(opts: { edges: boolean; detail: number }) {
     parts.push(box(0.19, 0.012, 0.26, C.deskEdge, x, y + 0.03, z, ry + 0.12));
   };
   const DT = 0.765; // desk top height
-  mug(0.14, DT, 0.62, C.pot); // Alex's second mug
   papers(0.13, DT, -0.3, 0.1);
   mug(-2.4, DT, -0.85, C.book3); // colleague's desk
   papers(-2.62, DT, -1.88, -0.2);
@@ -407,19 +394,30 @@ export function createOffice(opts: { edges: boolean; detail: number }) {
   parts.push(soft(0.12, 0.5, 0.52, 0.04, C.coat, -3.22, 0.5, -1.4));
   parts.push(soft(0.14, 0.12, 0.34, 0.04, "#76604E", -3.22, 0.97, -1.4));
   parts.push(box(0.07, 0.34, 0.1, C.coat, -3.2, 0.2, -1.13));
-  // A bin beside Alex's desk (right side, away from the door route).
-  parts.push(cyl(0.12, 0.1, 0.28, C.deskLeg, 0.55, 0, -1.0, 14));
-  parts.push(cyl(0.105, 0.105, 0.012, C.monitor, 0.55, 0.275, -1.0, 14));
-  parts.push(colored(new IcosahedronGeometry(0.05, 0), C.paper, 0.57, 0.3, -1.0));
-  // Wall calendar right of the door: header strip, paper, a grid of day marks.
-  const calX = -2.75;
-  parts.push(box(0.34, 0.44, 0.012, C.paper, calX, 1.35, -3.19));
-  parts.push(box(0.34, 0.08, 0.016, C.book1, calX, 1.71, -3.19));
-  for (let r = 0; r < 3; r++) for (let c = 0; c < 5; c++) parts.push(box(0.04, 0.03, 0.018, C.deskEdge, calX - 0.12 + c * 0.06, 1.45 - r * 0.08, -3.19));
-  // Cables: one drops from Alex's monitor and runs along the floor; another under the colleague's desk.
-  parts.push(box(0.014, 0.74, 0.014, C.cable, 0.52, 0, -0.5));
-  parts.push(box(0.014, 0.008, 0.9, C.cable, 0.52, 0, -0.5 - 0.45));
-  parts.push(box(0.014, 0.008, 0.6, C.cable, 0.52 - 0.3, 0, -1.4, Math.PI / 2));
+  // An overflowing bin beside Alex's desk (right side, away from the door route).
+  parts.push(...binGeometry(0.55, -1.0, opts.detail));
+  // Wall calendar right of the door, days crossed off, one circled.
+  parts.push(...calendarGeometry(-2.75, 1.33, -3.2));
+  // A cork board of sticky notes on the side wall, above the background desks' monitors.
+  parts.push(...stickyWallGeometry(-5.45, 1.45, -0.95, Math.PI / 2, 1.3, 0.6, opts.detail));
+  // Alex's cables: monitor and lamp drop off the back of the desk into a power strip behind the
+  // bin; its lead runs to a socket on the back wall. On the rug (z > -1.15) they ride on top of it.
+  parts.push(...powerStripGeometry(0.42, -1.38, Math.PI));
+  parts.push(
+    cableGeometry(
+      [[0.72, 0.71, -0.12], [0.78, 0.45, -0.2], [0.8, 0.03, -0.3], [0.86, 0.02, -0.6], [0.83, 0.02, -1.1], [0.7, 0.007, -1.32], [0.56, 0.03, -1.38], [0.52, 0.06, -1.38]],
+      0.006,
+      opts.detail,
+    ),
+    cableGeometry(
+      [[0.78, 0.772, -0.62], [0.83, 0.765, -0.64], [0.835, 0.6, -0.66], [0.835, 0.04, -0.7], [0.8, 0.02, -0.95], [0.74, 0.007, -1.25], [0.5, 0.03, -1.39], [0.465, 0.06, -1.38]],
+      0.006,
+      opts.detail,
+    ),
+    cableGeometry([[0.27, 0.0175, -1.38], [0.15, 0.007, -1.45], [0.0, 0.007, -2.0], [-0.15, 0.007, -2.85], [-0.2, 0.007, -3.08], [-0.2, 0.1, -3.14], [-0.2, 0.24, -3.165]], 0.006, opts.detail),
+  );
+  parts.push(...wallSocketGeometry(-0.2, 0.2, -3.2));
+  // The colleague's cable under their desk.
   parts.push(box(0.014, 0.7, 0.014, C.cable, -2.3, 0, -1.9));
   parts.push(box(0.014, 0.008, 1.25, C.cable, -2.3, 0, -2.5));
   // Sticky notes on the background monitors' bezels (user side faces +x).
@@ -496,18 +494,27 @@ export function createOffice(opts: { edges: boolean; detail: number }) {
   }
 
   // The phone (its own mesh: chapter 5 flies into it).
-  const phoneGeo = new RoundedBoxGeometry(0.075, 0.009, 0.15, 2, 0.004);
-  const phoneMat = toon("#1E2824", { key: "toon" });
+  const phoneGeo = phoneGeometry(opts.detail);
+  const phoneMat = toon("#ffffff", { vertexColors: true, key: "toon-vc" });
   const phone = new Mesh(phoneGeo, phoneMat);
   phone.position.set(...OFFICE.phone);
   phone.rotation.y = 0.35;
   root.add(phone);
+
+  // Chapter 4's takeaway dinner (its own mesh: create-world shows it only while it is late).
+  const takeawayGeo = takeawayGeometry();
+  const takeaway = new Mesh(takeawayGeo, phoneMat);
+  takeaway.position.set(0.46, DESK, 0.43);
+  takeaway.rotation.y = 0.25;
+  takeaway.visible = false;
+  root.add(takeaway);
 
   return {
     root,
     alexChair,
     emptyChair,
     phone,
+    takeaway,
     skyline,
     /** Minutes since midnight -> hand angles and the city outside the window. */
     setClock(minutes: number) {
@@ -527,6 +534,7 @@ export function createOffice(opts: { edges: boolean; detail: number }) {
       handGeo.dispose();
       handMat.dispose();
       phoneGeo.dispose();
+      takeawayGeo.dispose();
       phoneMat.dispose();
       lineGeo?.dispose();
       lineMat?.dispose();
