@@ -12,4 +12,4 @@
 - **What:** the production api did not start. The log showed `Can't locate revision identified by '0002'`.
 - **Cause:** dev and production share one Neon database. Booting the api locally ran migration `0002` on it. The deployed Phase 1 code only knew `0001`. It kept running until Render restarted it, which saving environment variables does.
 - **Why no rollback:** every earlier deploy was the same code and would fail the same way. Deploying the Phase 2 code fixed it.
-- **Prevention:** a separate Neon branch for development (`blocked-on-user.md`, U8).
+- **Prevention:** a separate Neon branch for development (`blocked-on-user.md`, U8). **Done 2026-12-12:** branch `dev`, used by `.env` (`../services/neon.md`).

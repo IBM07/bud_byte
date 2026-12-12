@@ -4,7 +4,7 @@ One file per external service or setup step. Each says what we set up, the non-s
 
 | Service | File | Used for | Status |
 |---|---|---|---|
-| Neon (Postgres + pgvector) | [neon.md](neon.md) | Database | **done, verified 2026-11-21** |
+| Neon (Postgres + pgvector) | [neon.md](neon.md) | Database | **done, verified 2026-11-21**; branches `production` (Render, `.env.prod`) and `dev` (`.env`) since 2026-12-12 |
 | Upstash (Redis) | [upstash.md](upstash.md) | Job queue, dedupe, rate limits | **live**; shared by dev and production for now |
 | Render | [render.md](render.md) | Backend hosting (api + in-process worker) | **live** (Sentry variable still to add) |
 | Northflank | [northflank.md](northflank.md) | (was backend hosting) | **dropped**: requires a card |

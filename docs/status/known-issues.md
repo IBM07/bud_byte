@@ -3,6 +3,7 @@
 | Issue | Impact | Plan |
 |---|---|---|
 | `/readyz` reports `database: timeout` when the api runs on the dev PC | Local only. The PC is ~200 ms from Neon US East, a fresh connection takes ~4.6 s, and the 2 s check cancels it every time, so the pool never warms. Migrations and real queries work. On Render (Virginia, same region) a round trip is a few ms. | Ignore locally. If it ever shows up when hosted: warm the pool at startup, or don't cancel an in-progress connect. Found 2026-11-29. |
+| CodeRabbit's free open-source review limit | Several PRs or re-reviews in a short time get "Review rate limited" (2026-12-12, PR #16: about an hour's wait). Its "changes requested" status stays until it reviews again; it doesn't block merging | Wait for the reset and re-trigger with `@coderabbitai review`, or rely on Sourcery and the local reviews. Found 2026-12-12 |
 | sentry-sdk deprecates `send_default_pii` (use `data_collection`) | A DeprecationWarning in one test; no effect while Sentry is off | Switch the option when Sentry is set up |
 | gitleaks-action sometimes fails with "missing gitleaks license" | False failure: GitHub's user API returned a server error, so the action assumed an org account | Re-run the failed job (`gh run rerun <id> --failed`) |
 | Vercel deploys every push to `main` without waiting for CI | A broken commit on `main` would still deploy the web app | `main` only gets PRs that passed CI; add Vercel Deployment Checks if we want a hard gate |
