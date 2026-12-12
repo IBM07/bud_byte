@@ -1,6 +1,6 @@
 # Render (backend hosting)
 
-**Status: LIVE since 2026-11-29** (Phase 2 since 2026-12-12). Saving an environment variable redeploys and restarts the service. Chosen the same day after Northflank turned out to need a card. One env var is still to add: `BUDBYTE_SENTRY_DSN` (below).
+**Status: LIVE since 2026-11-29** (Phase 2 since 2026-12-12). Saving an environment variable with a deploy option restarts the service on the current commit; "Save only" changes nothing until the next deploy. Chosen the same day after Northflank turned out to need a card. One env var is still to add: `BUDBYTE_SENTRY_DSN` (below).
 
 Hosts the FastAPI api as **one free web service** from `infra/render.yaml` (Docker, `infra/Dockerfile`). The worker loop runs inside the api process (`BUDBYTE_INPROCESS_WORKER=true`, PR #7). The two cron jobs are still no-ops, so there are **no scheduled workflows yet**; they become scheduled GitHub Actions when they get real work (Phases 3 and 7). Redis: Upstash. Database: Neon.
 
