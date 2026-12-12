@@ -10,6 +10,9 @@ const bricolage = Bricolage_Grotesque({
   subsets: ["latin"],
   axes: ["opsz", "wdth"],
   display: "swap",
+  // 131 KB: the landing page holds it back until after load (globals.css, story-stage) so it
+  // does not compete with first paint; the metric-matched fallback shows meanwhile.
+  preload: false,
 });
 
 const atkinson = Atkinson_Hyperlegible_Next({
@@ -25,6 +28,8 @@ const jetbrains = JetBrains_Mono({
   variable: "--font-jetbrains",
   subsets: ["latin"],
   display: "swap",
+  // Mono is not on the landing's first screen: fetched when something uses it, not preloaded.
+  preload: false,
 });
 
 export const metadata: Metadata = {

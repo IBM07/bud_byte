@@ -10,7 +10,7 @@ setup:
     pnpm install
 
 # Everything CI runs that doesn't need Docker or network services
-check: lint typecheck test web-build gen-check
+check: lint typecheck test web-unit web-build gen-check
 
 lint:
     uv run python -m tools.check_personal_emails
@@ -33,6 +33,10 @@ test:
 # Python integration tests against real Postgres + Redis
 test-integration:
     uv run pytest -q -m integration
+
+# Web unit tests (pure TS modules, Node's built-in runner; no extra dependency)
+web-unit:
+    pnpm --filter @budbyte/web test:unit
 
 # Web env (API_BASE_URL) comes from apps/web/.env.local, not the root .env (Next.js reads its app dir)
 web-build:

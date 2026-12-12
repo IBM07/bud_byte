@@ -26,7 +26,65 @@ function Marked({ text, mark, delay = 0.25 }: { text: string; mark?: string; del
   );
 }
 
-function Line({ line }: { line: ChatLine }) {
+/** Makes the approval card's buttons real (landing story, chapter 7). */
+export type ApprovalControl = {
+  /** "approved-you": the visitor tapped Approve; "approved-auto": the story approved. */
+  state: "pending" | "declined" | "approved-you" | "approved-auto";
+  onApprove: () => void;
+  onDecline: () => void;
+};
+
+const APPROVAL_RESULT: Record<ApprovalControl["state"], string> = {
+  pending: "",
+  declined: "Okay. Nothing gets typed without an OK. (In this demo, Alex says yes as you scroll on.)",
+  "approved-you": "Approved. BudByte is filling in the form on Alex's PC.",
+  "approved-auto": "Alex approved from the bus. BudByte fills in the form on the PC.",
+};
+
+function ApprovalActions({ line, control }: { line: Extract<ChatLine, { kind: "approval" }>; control?: ApprovalControl }) {
+  if (!control) {
+    return (
+      <div className="grid grid-cols-2 gap-2 px-3 pb-3 text-[0.875rem] font-medium">
+        <span className="flex min-h-9 items-center justify-center rounded-md bg-primary text-on-primary">{line.actions[0]}</span>
+        <span className="flex min-h-9 items-center justify-center rounded-md border border-border">{line.actions[1]}</span>
+      </div>
+    );
+  }
+  const approved = control.state === "approved-you" || control.state === "approved-auto";
+  return (
+    <div className="px-3 pb-3">
+      {!approved && (
+        <div className="grid grid-cols-2 gap-2 text-[0.875rem] font-medium">
+          <button
+            type="button"
+            onClick={control.onApprove}
+            className="min-h-11 rounded-md bg-primary [@media(max-height:520px)]:min-h-9 text-on-primary transition-[transform,background-color] duration-150 hover:bg-primary/90 active:scale-[0.97]"
+          >
+            {line.actions[0]}
+          </button>
+          <button
+            type="button"
+            onClick={control.onDecline}
+            aria-pressed={control.state === "declined"}
+            className="min-h-11 rounded-md border border-border [@media(max-height:520px)]:min-h-9 transition-[transform,background-color] duration-150 hover:bg-surface-2 active:scale-[0.97]"
+          >
+            {line.actions[1]}
+          </button>
+        </div>
+      )}
+      <p role="status" aria-live="polite" className={cn("text-[0.875rem] leading-snug empty:hidden", approved ? "flex items-start gap-2 text-fg" : "mt-2 text-fg-muted")}>
+        {approved && (
+          <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-success text-surface">
+            <Check className="size-3.5" strokeWidth={3} aria-hidden="true" />
+          </span>
+        )}
+        {APPROVAL_RESULT[control.state]}
+      </p>
+    </div>
+  );
+}
+
+function Line({ line, approval }: { line: ChatLine; approval?: ApprovalControl }) {
   switch (line.kind) {
     case "you":
       return (
@@ -73,17 +131,10 @@ function Line({ line }: { line: ChatLine }) {
           <div className="flex items-center gap-2 bg-warning-soft px-3.5 py-2 text-[0.8125rem] font-medium text-fg">
             <ShieldAlert className="size-4 text-warning" aria-hidden="true" />
             {line.tier}
-            <span className="font-normal text-fg-muted">· {line.meaning}</span>
+            <span className="font-normal text-fg-muted [@media(max-height:520px)]:hidden">· {line.meaning}</span>
           </div>
-          <p className="px-3.5 py-2.5 text-[0.9375rem] leading-snug">{line.text}</p>
-          <div className="grid grid-cols-2 gap-2 px-3 pb-3 text-[0.875rem] font-medium">
-            <span className="flex min-h-9 items-center justify-center rounded-md bg-primary text-on-primary">
-              {line.actions[0]}
-            </span>
-            <span className="flex min-h-9 items-center justify-center rounded-md border border-border">
-              {line.actions[1]}
-            </span>
-          </div>
+          <p className="px-3.5 py-2.5 text-[0.9375rem] leading-snug [@media(max-height:520px)]:py-1.5">{line.text}</p>
+          <ApprovalActions line={line} control={approval} />
         </div>
       );
     case "done":
@@ -117,11 +168,17 @@ export function Phone({
   lines,
   className,
   compact = false,
+  fit = false,
+  approval,
 }: {
   time: string;
   lines: ChatLine[];
   className?: string;
   compact?: boolean;
+  /** Only as tall as its lines (no reserved chat area). */
+  fit?: boolean;
+  /** Real Approve / Not now buttons on the approval card. */
+  approval?: ApprovalControl;
 }) {
   const reduce = useReducedMotion();
   return (
@@ -155,7 +212,7 @@ export function Phone({
             </div>
             {compact && <span className="ml-auto text-[0.8125rem] font-medium tabular-nums text-fg-muted">{time}</span>}
           </div>
-          <div className={cn("flex flex-1 flex-col justify-end gap-2.5 px-3 py-4", compact && "min-h-[15.5rem]")}>
+          <div className={cn("flex flex-1 flex-col justify-end gap-2.5 px-3 py-4", compact && !fit && "min-h-[15.5rem]", fit && "py-3")}>
             <AnimatePresence initial={false} mode="popLayout">
               {lines.map((line) => (
                 <motion.div
@@ -171,7 +228,7 @@ export function Phone({
                   transition={reduce ? { duration: duration.fast } : spring.gentle}
                   className="flex"
                 >
-                  <Line line={line} />
+                  <Line line={line} approval={approval} />
                 </motion.div>
               ))}
             </AnimatePresence>

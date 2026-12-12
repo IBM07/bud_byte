@@ -1,3 +1,5 @@
+import "@/lib/app-fonts";
+
 import { Suspense, ViewTransition } from "react";
 
 import { ApprovalsBadge } from "@/components/shell/badges";

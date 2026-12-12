@@ -33,7 +33,8 @@ test.describe("app shell", () => {
   });
 
   test("skip link moves focus to the main content", async ({ page }) => {
-    await page.goto("/today");
+    await page.goto("/today", { waitUntil: "load" });
+    await page.waitForLoadState("networkidle"); // hydrated: a Tab/Enter before then can be lost under load
     await page.keyboard.press("Tab");
     const skip = page.getByRole("link", { name: "Skip to content" });
     await expect(skip).toBeFocused();

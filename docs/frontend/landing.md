@@ -1,77 +1,114 @@
-# Landing page (`/`): how it is built
+# Landing page (`/`): "The Day Alex Forgot"
 
-Source of truth for the landing page's implementation. Design intent (mode, audience, direction contract) lives in `design-system/budbyte/pages/landing.md`; product facts in `PRODUCT.md`. Built 2026-11-28 with the impeccable skill (ticket `.scratch/phase-5-ui/issues/15-impeccable-refine.md`, absorbs ticket 13).
+Source of truth for how the landing page is built (rewritten 2026-12-10). Design intent: `design-system/budbyte/pages/landing.md`. Product facts: `PRODUCT.md`. Decision record: `docs/adr/0006-landing-3d-story-engine.md`. Spec, tickets, overnight log, perf log: `.scratch/landing-3d-story/`.
 
-## Story on the page
-1. **Hero:** "You said you'd *call Sam*." over a field of paper scraps (an ordinary day's half-promises). Primary action: **Try the preview** → `/sign-in`. Secondary: Star on GitHub.
-2. **One forgetful day:** five beats (08:12 mention → 11:40 forget → 14:05 nudge → 14:21 approve from the phone → 16:30 done) on a phone showing BudByte in Telegram.
-3. **It asks before it acts:** the one pine colour field; the four risk tiers, worded exactly as `src/lib/tiers.ts`.
-4. **Close:** "Put it down. BudByte's got it." + CTA + facts (free, MIT, data stored / export / delete).
-5. **Footer:** GitHub, `/status`, theme toggle.
+The whole page is ONE scroll journey: a fixed full-bleed 3D office behind everything (hero H1 to footer). Words are paper cards floating over it. Plain three.js, no React inside the engine, no new dependencies.
 
-Copy rules: no testimonials, stats or logos (none exist; see PRODUCT.md "Evidence on Hand"). Demos are labelled "Demo. Scripted conversation." The story never shows a T3 action (sending, deleting, paying are blocked in v1); the PC action is a T2 "Review carefully" form fill.
+## Page structure
+1. **Story** (`#story`, chapters 1-9, `chapters.ts` CHAPTERS): morning, slips, small misses, low point, say it once, recall (4 feature cards), nudge + away-from-desk approval, done, invitation. Driven by `p`.
+2. **Epilogue** (stations, `chapters.ts` EPILOGUE): Trust, How it works (3 steps), FAQ, Closer. Driven by `q`. Same world, evening to next morning.
+3. Footer.
 
-## Files (`apps/web/src/`)
-| File | Role |
-|---|---|
-| `app/page.tsx` | Server page: metadata, composition, `<SmoothScroll/>` |
-| `components/landing/hero.tsx` | Server. Headline (LCP), subcopy, CTAs; places nav + field |
-| `components/landing/hero-field.tsx` | Client. HTML poster scraps (SSR) + lazy 3D upgrade + crossfade |
-| `components/landing/hero-scene.tsx` | Client, lazy. Plain three.js scene (`createField`), default-export React wrapper |
-| `components/landing/scraps.ts` | Scrap texts and positions (3D, desktop poster `left/top`, phone/tablet band `m`) |
-| `components/landing/day-story.tsx` | Client. Pinned (GSAP) vs stacked layout of the five beats |
-| `components/landing/story-data.ts` | The beats and chat lines (shared constants keep the thread continuous) |
-| `components/landing/phone.tsx` | Client. Phone mock; chat lines keyed by content so shared lines stay put |
-| `components/landing/mark-on-view.tsx` | Client. Highlighter swipe triggered on scroll-in (`MarkOnView`, `MarkedText`) |
-| `components/landing/trust.tsx` | Server. Pine drench + tier ladder |
-| `components/landing/closer.tsx` | Server. Close + `Footer` |
-| `components/landing/landing-nav.tsx`, `links.ts` | Top bar; `GITHUB_URL` |
-| `components/landing/smooth-scroll.tsx` | Client. Lenis, lazy |
-| `components/landing/use-media.ts` | `useMedia` (hydration-safe matchMedia) + `SET_PIECE_QUERY` |
-| `app/status/page.tsx`, `app/status/api-status.tsx` | API health card, moved from the old placeholder home |
+Copy rules (unchanged): no testimonials, stats or logos; demos are labelled "Demo"; the story never shows a T3 action.
 
-## Responsive behaviour
-| Width | Hero | Day story |
-|---|---|---|
-| < 1024 (phones, tablets) | Scraps in a band above the headline (`h-[38svh]`, `md:h-[42svh]`); only scraps with `m` show; nav overlays the band | Stacked: each beat = time, title, body, its own compact phone; phones alternate sides from `md` |
-| ≥ 1024 with motion | Full-bleed overlay; HTML poster first, then the 3D field crossfades in | Pinned: `h-dvh`, scroll scrubs through beats; big rolling clock, day rail, body crossfade, phone sized by viewport height |
-| ≥ 1024, reduced motion | HTML poster only | Stacked |
+## Architecture
+- **Fixed canvas.** `story/story-stage.tsx` renders a fixed full-viewport layer: flat mood colour, the SVG fallback, and the lazy `story/world-canvas.tsx` canvas. `world-canvas` mounts `createWorld` (`story/engine/create-world.ts`) and wires it to the store.
+- **Free region.** `[data-picture]` is an invisible box: full width from below the nav down to the docked card (`100svh - --cap`). On short landscape screens (the `side:` variant: landscape and height <= 480 px) it sits right of the card column `--col` instead. `world-canvas` passes the box's content rect as `frame()`. Layout variables live in `story.tsx` (`--cap`, `--hold`, `--col`, `--edge`).
+- **Docked caption (2026-12-11, owner: "move these below").** Cards are short wide paper strips at the bottom, like a subtitle, so the scenery stays in view. `--cap` is the band height: 30svh, 34svh on portrait phones. Each panel holds a sticky `dock` (exported from `story.tsx`, used by `Station` too) of height `--cap`; a taller card overflows upward. Ordinary cards fit `--cap`; chat, trust, FAQ and closer (`data-tall`) may reach 45%. The dock lets the pointer through; only the paper takes it. Wide cards are two columns from `md`. Phone portrait hides the hero's proof chips and the "Free. No card." line (still in the DOM).
+- **Chat card.** Once scripted by scroll, the thread has a fixed height and keeps the newest message in view (`FIXED_THREAD` in `story/story-chat.tsx`); `phone.tsx` is unchanged.
+- **Lens shift.** `lensFor(shot, view, free)` (shots.ts) frames the shot for the free region's aspect, then widens the projection to a virtual frame covering the whole viewport; `create-world` applies it with `camera.setViewOffset(fullW, fullH, x, y, w, h)`. The subject sits in the free region while the scene continues behind the cards. `shot.fov` is the vertical fov across the FREE region. A degenerate free rect falls back to the whole view.
+- **Rule:** cards never cover the held subject (`e2e/story-layout.spec.ts` checks the band; the shots decide what is in the open space). Check shot changes against the WHOLE viewport too: the scene bleeds past the picture box, so legs, hands or the void beyond the diorama's open side can show there. Framing is by shot design per aspect (`cameraFor` backs off for narrow boxes), not per-device tuning.
+- **Pointer parallax:** damped yaw/pitch nudge; `pointer: fine` and not reduced motion only.
+- **Data flow:** GSAP ScrollTrigger (`story/use-story-progress.ts`, dynamic import) writes `p` and `q` into `story/story-store.ts`; the engine eases them (critically damped) and renders `samplePage(p, q)` each frame; stage and cards read the store imperatively (no React renders per frame).
 
-`SET_PIECE_QUERY = (min-width: 1024px) and (prefers-reduced-motion: no-preference)` gates both set pieces. Tier ladder goes side-by-side with its heading only from `xl` (at 1024 the meaning column was crushed).
+## Two progress values
+- **`p` (0..1):** one ScrollTrigger over `#story` (`top top` to `bottom bottom`). `STORY_LENGTH_SVH = 1250`.
+- **`q` (0..1):** over `[data-station]` elements (`pageProgress` in chapters.ts). Station i of N owns `[i/N, (i+1)/N]`. q is measured from the **entry line** (`ENTRY_LINE = 0.85` of the viewport height: the station's top at 85% means its card has just arrived), so the shot is in place while its card is on screen, not one station late. A station ends where the next begins; the last ends at max scroll. `q = 0` until the first station enters. Re-measured on every ScrollTrigger refresh (resize, fonts).
+- `samplePage(p, q)` (engine/sample-story.ts): `sampleStory(p)` while `q = 0`; otherwise `sampleStory(1)` with epilogue tracks (clock, warm, lamp, night, tiers, ticks, heroTick, plane2, buzz, away) keyed on q. Each track starts at the story's final value (seamless hand-over).
+- Camera: `shotAt(p)`, and once q > 0 `epiShotAt(q)` (EPI_SHOTS; its first key is the last SHOTS key).
+- `stageColor(state, dark)` gives the flat stage colour: mood colour sunk toward navy by `night`.
 
-## Loading and performance
-- Headline, copy and CTAs are server HTML; `/` prerenders as fully static (`○`).
-- `three` (named imports, 526 KB raw) loads only on desktop with motion, WebGL available and Save-Data off, after `requestIdleCallback` (timeout 1.8 s), via `next/dynamic(..., { ssr: false })` inside a client component (Next 16 rule: `ssr:false` is not allowed in Server Components). The first version used React Three Fiber (905 KB raw, a 388 ms long task); it was replaced. The WebGL probe runs once per page and releases its context.
-- GSAP + ScrollTrigger: dynamic `import()` inside `PinnedStory`'s effect, so only desktop downloads it. Lenis: dynamic import, skipped under reduced motion or `pointer: coarse`.
-- Measured 2026-11-28 (prod build, `scratchpad/bundles.cjs`): `/` desktop JS 1387 KB raw incl. three (was 1765 KB with R3F); real-GPU probe: 0 load long tasks, CLS 0; `/` at 390 px 748 KB, no three. `/today` 756 KB, **no** three/gsap/lenis. `/sign-in` prefetches the landing's own 38 KB client chunk (it links to `/`), not GSAP.
-- 3D scene budget: unlit `MeshBasicMaterial` planes sharing one geometry, canvas textures built one per frame, no post-processing, DPR <= 1.75, the rAF loop stops while the hero is off screen (IntersectionObserver) or the tab is hidden, everything disposed on unmount (incl. `forceContextLoss`), textures redrawn on theme change.
+## Add a chapter (story)
+1. Add the entry to `CHAPTERS` (start/end/rest on p, `when`, copy, `alt`, optional `panels`). Ranges must tile 0..1.
+2. Add camera keys in `SHOTS`, pose keys (pose track, `engine/character/poses.ts`), and tracks in `sample-story.ts`. Add `LABELS` if tests or seeking need them.
+3. Run `chapters.test.ts`, `shots.test.ts`, `sample-story.test.ts`.
 
-## Motion inventory (landing)
-| Moment | Tech | Reduced motion |
-|---|---|---|
-| Headline swipe on "call Sam" | CSS `highlight-swipe` (`ui/highlight.tsx`) | 120 ms fade |
-| Poster scraps settle in, 70 ms stagger | CSS `scrap-in` (`globals.css`) | fade |
-| 3D scraps fly in from depth, bob, pointer parallax, scroll handoff (Sam's scrap comes forward, the rest recede) | three.js rAF loop | not loaded |
-| Sam scrap's highlighter swipe (texture redraw, 420 ms) | canvas 2D | not loaded |
-| Pinned story: scrub + snap to beat centres (ends left unsnapped so entering/leaving is never pulled back) | GSAP ScrollTrigger (`snap.snapTo`) | stacked layout |
-| Rolling clock digits | Motion `AnimatePresence popLayout`, snappy spring | (desktop only) |
-| Chat lines enter/leave, shared lines glide | Motion `layout` + gentle spring | fades |
-| Done tick | Motion bouncy spring | fade |
-| Marks swipe when scrolled into view | `MarkOnView` + `.highlight-off` | mark shown |
-| Smooth scroll | Lenis (`lerp 0.11`, `anchors`) | off |
+## Add a station (epilogue)
+1. Add `{ id, name, when, alt }` to `EPILOGUE` and the id to `StationId`. Order = page order. Slices are equal, so adding one shifts every station's q range: re-check all keys.
+2. Wrap the section in `<Station id="...">` (`landing/station.tsx`; sets `data-station`, `data-qcard`, `data-q0/q1`, height in svh, sticky card). Content taller than the screen uses `stationScroll`.
+3. Re-key `EPI_SHOTS` and the epilogue tracks in `samplePage`.
+4. Run the shot tests; check the card is visible while its shot holds (about 30%-80% of the station).
 
-## Tokens added (landing only)
-`--drench`, `--on-drench`, `--on-drench-muted`, `--drench-line`, `--paper`, `--paper-ink` in `styles/tokens.css` (light + dark), mapped in `globals.css` (`bg-drench`, `text-paper-ink`, ...). Contrast: drench-muted text 5.6:1 (light) / 6.7:1 (dark).
+## Shots
+- A `Shot` is data: `target`, `yaw`, `pitch`, `radius` (a sphere that must stay in frame), `fov`. Keys interpolate with `easeInOut` (mean of smoothstep and smootherstep).
+- `shots.test.ts` guards:
+  - **never jumps:** camera step per 1/2000 of p (0.12 m; the ch9 reveal past p 0.915 gets 0.22) and per 1/4000 of q (44 m per screen of scroll, the opening dive in the first 10% of q gets 80; assumes about 7.2 screens of q);
+  - keys sorted; the epilogue's first key equals the story's last shot; the subject sphere fits at every aspect; the camera stays inside the room and above the floor (and below the wall top after the dive);
+  - **clearance:** the epilogue camera stays at least `ALEX_CLEARANCE` = 0.55 m from `ALEX_HEAD` and `ALEX_TORSO` at every aspect, and keeps 0.9 m in portrait (aspect 0.46), still under the jump cap. Fix by adding waypoints (as how-1 to how-2 do), not by loosening a test;
+  - `lensFor` lands the subject at the free region's centre; skyline visibility fades smoothly.
+- EPI_SHOTS positions are copied from `props/office.ts` (OFFICE, BOARD_SLOTS) because shots.ts must not import three. Update both if the office moves.
+- `skylineVisibility(cameraPos)` fades the city so it shows only behind the window.
 
-## Gotchas found while building
-- `.highlight` was unlayered CSS, so `text-fg` on a mark lost to `color: inherit` (white text on lime in the pine section). It now lives in `@layer components`.
-- React Compiler lint (`react-hooks/immutability`) rejects mutating values returned by hooks (R3F's `useThree().camera`, a `useMemo` texture). One reason the scene became an imperative `createField()` outside React.
-- Code review 2026-11-28 fixes: poster hid early after a breakpoint round-trip (`ready` now resets when the scene unmounts); snap pulled visitors back at the story's ends; stacked story flashed on desktop before hydration (now `lg:motion-safe:invisible` until hydrated); rapid double theme clicks lost the reveal (token guard); `aria-live` sat on a remounting node (moved to the stable wrapper); WebGL probe leaked a context.
-- Lucide v1 removed brand icons (no `Github`). The button uses `Star`.
-- Dev only: React StrictMode + `AnimatePresence mode="popLayout"` can show a chat bubble twice in a stacked phone. Not reproducible in the production build.
-- Git Bash rewrites args starting with `/` into Windows paths: pass route names without the slash to scripts.
-- GSAP pins wrap the pinned element in a pin-spacer; the pinned node sits inside a React-owned wrapper div, so React never reconciles a node GSAP moved.
-- The 3D field in the short tablet band was illegible when small and collided with the nav when zoomed; 3D is desktop-only.
+## Card fader (`story/story-runtime.tsx`, `useCardFader`)
+- One card at a time. Story cards: `data-card` with `data-p0/p1`. Station cards: `data-qcard` with `data-q0/q1`.
+- Fade in `smoothstep(0, 0.12)` (the first story card starts visible) or `smoothstep(0.12, 0.24)` (stations: after the previous card has gone). Fade out `smoothstep(0.76, 0.9)` (story) or `(0.66, 0.8)` (stations) of the card's local range. The last story card also leaves as q rises past 0..0.012; the last station never leaves.
+- Cards rise 12 px into place; story cards also drift +-4 px with progress (kept inside the dock's 8 px bottom margin). Highlighter marks (`MarkOnView`) count as in view anywhere on screen, with no bottom margin, because docked cards sit at the foot of it; `[data-pending]` holds the swipe until the card is shown. A card whose top enters the nav band (`NAV_CLEAR` 76 px) fades out first.
+- **Focus stays visible:** a card holding keyboard focus is forced to opacity 1 (focusin/focusout). Faded cards get `pointer-events: none` below 0.5 (never `visibility: hidden`, so screen readers and Tab still reach every card). Opacity under 0.02 snaps to 0.
+- **Chapter control** (`story/chapter-rail.tsx`): one horizontal bar (previous, nine dots or "n / 9" on narrow screens, next, pause) sitting on the top edge of the visible story card. The fader publishes `--bar-top` from the most visible card; the bar hides in the epilogue.
+- Reduced motion: the fader is off; chapters stack.
+
+## Performance system
+- **Tier** (`engine/perf/device-tier.ts`, `scoreTier`): 0 = SVG only, 1 = lite, 2 = full, 3 = ultra. Tier 0 for reduced motion, Save-Data, no WebGL2 (three.js requires it), software renderers (SwiftShader), < 2 GB or < 2 cores, weak GPU with coarse pointer. Tier 1 for coarse pointer, weak GPU, < 4 GB or < 4 cores. Tier 3 for a strong GPU with >= 8 GB and >= 8 cores. Overrides: `?story=static` (0), `?tier=N`.
+- **Poster** (story-stage): a real still of the scene (`public/story/*.webp`, made by `apps/web/scripts/render-stills.mjs` from the live scene in real Chrome; light + `-dark` variants, hero landscape + portrait; see `public/story/PROVENANCE.md`) is server-rendered in the fixed layer from first paint (`<picture>`, `fetchpriority=high`, `object-cover`; a data-URI `img` fallback so reduced-motion visitors fetch nothing). When the live canvas has its first frame it fades in over it (600 ms), then the poster drops. Tier 0 / `?story=static` / before the 3D loads: the same layer swaps in the still for the current chapter or station (`apply()` in story-stage). Reduced motion hides the stage; each chapter/station shows its own still instead (`story/rest-still.tsx`, below). Regenerate stills after any scene, shot or palette change.
+- **Load gating** (story-stage): the three chunk loads after window `load` plus the first interaction, or a timer (desktop `DESKTOP_MS` 2.8 s, coarse pointer 2.5 s; 2.0 s measurably fails desktop Lighthouse TBT), then `requestIdleCallback` (timeout 1.2 s). The poster covers the wait. The world builds in slices and warms one material per task before the first frame; the stage then crossfades from the flat picture.
+- **Governor levels** (`perf/governor.ts`, best first): `ultra` (dprCap 3, 9e6 px, shadow map 4096, atlas 4096), `full` (dprCap 2, 6e6 px, shadow 2048, outlines and edges), `no-shadows`, `no-outlines`, `lite` (2.5e6 px, dprCap 1.5, floor 0.85, no grain, outlines or shadows, fewer thoughts). Start: tier 3 ultra, 2 full, 1 lite. Settings: `settingsFor` in create-world.ts.
+- **Down:** p75 of a 90-frame window above 24 ms for 3 s sustained, and only once resolution is at its floor. Into `lite` from a tier 2+ start needs p75 above 33 ms for 4 s. **Up:** p90 below 18.5 ms for 8 s at max resolution, at most 2 climbs, never above the start level.
+- **Spike handling:** frames over 100 ms are outliers (ignored, plus 2 after); 60 frames ignored after a level change; initial build time ignored; a jump gate (`createJumpGate`: |dp|+|dq| > 0.02 in one frame, then 500 ms) keeps rail clicks and seeks from counting; shared median helper.
+- **Dynamic resolution** (`perf/resolution.ts`): pixel ratio follows an EMA of frame time between floor and cap. Down 10% per 500 ms when above 19 ms for 400 ms; up 5% per 1.5 s when below 17.5 ms and not within 5 s of a drop; frames over 250 ms ignored. Full tiers floor at 1.0 (a soft picture is the worst failure). Cap = min(dpr, dprCap, sqrt(pixels / (w*h))).
+- **Shadow schedule** (`perf/shadow-schedule.ts`): `shadowMap.autoUpdate = false`. While scrolling it redraws every 3rd frame; a fast scroll (|dp| > 0.004 per frame) skips with one catch-up redraw when settled; idle motion redraws every 6th frame unless paused.
+- **Pause control:** idle motion (breathing, blinks, drifting thoughts) has its own clock and a pause button (WCAG 2.2.2).
+- Also: rAF stops off screen or in a hidden tab; everything disposed and the context released on unmount; baked vertex-colour AO (`props/office.ts`); the city (`props/skyline.ts`) only retints per frame.
+
+## Fallbacks (none of these request the three chunk)
+- Tier 0 (incl. SwiftShader and no WebGL), `?story=static`: the per-chapter **stills** (see Poster); `prefers-reduced-motion`: stage hidden, cards stack, no fader, `data-tier=0`; each chapter/station shows its still (`RestStill`: native-lazy light/dark `<img>`, stacked above the card, beside it on `side:`; no three chunk, no crossfade).
+- **Display font held back (mobile LCP):** Bricolage (131 KB) is `preload:false` and, on the landing only, swapped in right after `load` (a zero-delay timer) (`.fonts-ready`, story-stage; `html:has([data-picture]):not(.fonts-ready)` in globals.css; `.landing-away` turns the landing-only rules off once the route is left uses the metric-matched fallback). Lighthouse mobile LCP is simulated from every byte requested before the largest paint, so this took mobile from 89 to 94. Gating Atkinson too or swapping at 1 s raised TBT (relayout); do not. Layout e2e waits for `html.fonts-ready`.
+- **WebGL context loss:** the canvas is removed and the stage falls back to the stills; page and text intact (three may log a benign `WEBGL_lose_context` warning).
+
+## Debug hooks (`?debug`)
+- `window.__story` (also with `NEXT_PUBLIC_STORY_DEBUG=1`): `seek(label | p)`, `seekChapter(n)`, `seekStation(id)` (scrolls to 55% of the station: shot arrived, card pinned), `sample(p, q)`, `q()`, `state()` (= `samplePage(p, q)`), `labels`.
+- `window.__world.stats()`: level, fps, calls, triangles, dpr, size, shadows, res.
+- A HUD with p, chapter, clock, clarity, fps and a scrubber.
+- `seek` needs the ScrollTrigger bounds, which exist only after GSAP has loaded.
+
+## Measured numbers (2026-12-10, prod build on localhost:3200, Intel UHD, Lighthouse 12)
+| | Perf | A11y/BP/SEO | LCP | TBT | CLS |
+|---|---|---|---|---|---|
+| desktop (2 runs) | 76, 77 | 100 | 0.9 s | 460 ms | 0 |
+| mobile (run 2; run 1 was a noisy 46) | 74 | 100 | 4.1 s | 480 ms | 0.001 |
+| baseline before this work (mobile / desktop) | 57 / 69 | 100 | 4.1 / 0.8 s | 2590 / 960 ms | ~0 |
+
+- The three chunk is about 637 KB. LCP element: the hero card (`section#ch1 .paper`). Remaining diagnostics: bootup of the three chunk, about 75 KiB unused JS.
+- Full-page scroll at 1440x900: 60 fps at most samples; desktop governor goes at most `full` to `no-shadows` at dpr 1.0. Phones sit at `lite`, about 28 fps (open).
+- Full scroll console: 0 errors or warnings. All fallbacks pass.
+- The ticket's Lighthouse >= 95 target is NOT met. Numbers come from one iGPU and are noisy.
+- Uncertain: the R6 TBT work in `overnight-log.md` was in progress when this was written, so TBT may have moved.
 
 ## Tests
-`e2e/smoke.spec.ts`: `/status` shows API status (moved from `/`); new landing test checks h1, primary action href, both story/trust headings, and no console errors.
+- Unit (`node --test`, 117 at last count): chapters, shots, sample-story, governor, resolution, shadow-schedule, device-tier.
+- e2e: `e2e/story.spec.ts`, `e2e/story-layout.spec.ts` (docked band, one card at a time, control covers no text, a real click on Approve; six screen shapes), `e2e/smoke.spec.ts`.
+
+## Gotchas
+- Kill a stale preview on 3200 with PowerShell `Stop-Process` (Git Bash `taskkill` can miss it); a stale server on a new `.next` returns 500s.
+- `ssr:false` must sit in a client component (Next 16): `story-stage.tsx` holds the `dynamic()` import.
+- GSAP and Lenis are dynamic imports so they stay off the first-load path.
+- `.highlight` lives in `@layer components` (unlayered, it once beat `text-fg`).
+- Lucide v1 has no brand icons (the GitHub button uses `Star`).
+- Git Bash rewrites args starting with `/` into Windows paths: pass route names without the slash to scripts.
+
+## Robustness rules (from the 2026-12-12 review; e2e/story-robustness.spec.ts)
+
+- A renderer that cannot start, or a 3D chunk that fails to load, leaves the flat picture up; it never replaces the page.
+- Tall station cards take the mouse wheel first (Lenis `allowNestedScroll`).
+- Reduced motion: the active chapter is the section in view, not a share of scroll progress.
+- No scroll timeline: every story chat shows all its lines.
+- Chapter 7 auto-approves mid-panel (`ch7.approve`), so the result is read before the card fades.

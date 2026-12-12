@@ -22,7 +22,9 @@ export function MarkOnView({
   active?: boolean;
 }) {
   const ref = useRef<HTMLElement>(null);
-  const inView = useInView(ref, { once: true, margin: "0px 0px -15% 0px" });
+  // No bottom margin: story cards dock at the foot of the screen and would never count as in
+  // view. A faded card's swipe is held back by [data-pending] (globals.css).
+  const inView = useInView(ref, { once: true });
   const on = active ?? inView;
   return (
     <mark
