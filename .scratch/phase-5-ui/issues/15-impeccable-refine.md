@@ -5,7 +5,7 @@ Acceptance: landing page (ticket 13) built to design-system/budbyte/pages/landin
 
 # Refine the whole web UI with the impeccable skill
 
-Requested 2026-11-28: "use impeccable to refine the entire UI ... animations, 3D, GSAP, Framer ... smoothest in the world". Approved plan: `C:\Users\Ibrahim Aejaz\.claude\plans\pasted-content-id-bbf2-name-crystalline-perlis-of-597d6f7d-e6d6-453d-bcd8-9c82905abc83.md`.
+Requested 2026-11-28: "use impeccable to refine the entire UI ... animations, 3D, GSAP, Framer ... smoothest in the world". Approved plan: `~/.claude/plans/pasted-content-id-bbf2-name-crystalline-perlis-of-597d6f7d-e6d6-453d-bcd8-9c82905abc83.md`.
 Absorbs ticket 13 (landing) and feeds ticket 14 (quality pass).
 
 ## Decisions (user, 2026-11-28)

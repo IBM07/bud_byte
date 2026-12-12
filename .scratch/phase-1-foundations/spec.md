@@ -1,7 +1,7 @@
 # Phase 1: Foundations
 
 Status: done (local); deploy pending user accounts
-Plan: `C:\Users\Ibrahim Aejaz\.claude\plans\you-are-s-senior-greedy-zebra.md` (approved 2026-11-15), §1, §2 and §10.
+Plan: `~/.claude/plans/you-are-s-senior-greedy-zebra.md` (approved 2026-11-15), §1, §2 and §10.
 
 ## Goal
 Get a deployable end-to-end skeleton working before any features: Telegram → api → Redis → worker → Postgres → Telegram reply, plus a web page showing api health, green CI, and a Playwright smoke test.
