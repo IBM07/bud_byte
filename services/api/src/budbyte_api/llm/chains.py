@@ -91,6 +91,8 @@ class ChainConfig(BaseModel):
                         raise ValueError(f"{task}/{tier}: unknown provider in {step.id!r}")
                     if step.id not in self.daily_limits:
                         raise ValueError(f"{task}/{tier}: no daily_limits entry for {step.id!r}")
+        if self.embeddings.model.provider not in self.providers:
+            raise ValueError(f"embeddings: unknown provider in {self.embeddings.model.id!r}")
         for task in ("route", "extract", "agent", "judge"):
             if task not in self.chains:
                 raise ValueError(f"missing chain for task {task!r}")

@@ -22,6 +22,7 @@ _CF_RUN = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{mo
 
 
 class Embedder(Protocol):
+    provider: str
     model: str
     dims: int
 
@@ -37,6 +38,7 @@ class CloudflareEmbedder:
         self._http = http
         self._url = _CF_RUN.format(account_id=account_id, model=model)
         self._token = token
+        self.provider = "cloudflare"
         self.model = model
         self.dims = dims
 
@@ -90,6 +92,7 @@ class FakeEmbedder:
     text near zero, which is enough to exercise ranking in tests without a model.
     """
 
+    provider = "fake"
     model = "fake-hash-v1"
 
     def __init__(self, dims: int = 384) -> None:
@@ -117,6 +120,7 @@ class FakeEmbedder:
 class StaticEmbedder:
     """Precomputed vectors keyed by ``sha256(text)``: the recall eval's exact production model."""
 
+    provider = "static"
     model = "static"
 
     def __init__(self, table: dict[str, list[float]]) -> None:

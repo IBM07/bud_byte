@@ -29,6 +29,12 @@ CHAINS = ChainConfig.model_validate(
         "providers": {
             "groq": {"base_url": "https://g.test/v1", "key": "groq_api_key", "family": "oss"},
             "gemini": {"base_url": "https://m.test/v1", "key": "gemini_api_key", "family": "gem"},
+            "cloudflare": {
+                "base_url": "https://cf.test/{cloudflare_account_id}/v1",
+                "key": "cloudflare_api_token",
+                "family": "cf",
+                "own_keys": False,
+            },
         },
         "chains": {
             "route": {"full": ["groq/a"]},

@@ -60,6 +60,12 @@ CHAINS = ChainConfig.model_validate(
                 "key": "mistral_api_key",
                 "family": "mistral",
             },
+            "cloudflare": {
+                "base_url": "https://cf.test/{cloudflare_account_id}/v1",
+                "key": "cloudflare_api_token",
+                "family": "cf",
+                "own_keys": False,
+            },
         },
         "chains": {
             "route": {"full": ["groq/m-a", "gemini/m-b"], "small": ["groq/m-small"]},
@@ -946,3 +952,21 @@ async def test_embed_fake_provider_is_offline(
     assert a.vectors == b.vectors
     assert len(a.vectors[0]) == 384
     assert a.provider == "fake"
+
+
+@respx.mock
+async def test_embed_usage_is_recorded_without_the_user(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(CF_EMBED).mock(side_effect=cf_reply)
+    seen: list[str | None] = []
+
+    class Spy(RecordingQuota):
+        async def record(
+            self, *, user_id: str | None, provider: str, model: str, usage: Usage, byok: bool
+        ) -> None:
+            seen.append(user_id)
+
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings(), quota=Spy())
+    await gw.embed(["a"], user_id="u1", lane=Lane.INTERACTIVE)
+    assert seen == [None]  # embeddings must not spend the user's daily LLM credits

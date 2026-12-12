@@ -202,3 +202,10 @@ def test_invalid_embeddings_block_is_rejected(field: str, value: Any) -> None:
     raw["embeddings"][field] = value
     with pytest.raises(ValidationError):
         ChainConfig.model_validate(raw)
+
+
+def test_embeddings_provider_must_exist() -> None:
+    raw = deepcopy(_raw())
+    raw["embeddings"]["model"] = "ghost/some-model"
+    with pytest.raises(ValidationError, match="embeddings"):
+        ChainConfig.model_validate(raw)

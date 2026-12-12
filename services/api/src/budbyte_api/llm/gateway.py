@@ -270,26 +270,28 @@ class Gateway:
 
     async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
         """Embed ``texts`` with the one configured model. No fallback: any provider failure
-        raises ``EmbeddingUnavailable``; the daily call limit raises ``QuotaExhausted``."""
+        raises ``EmbeddingUnavailable``; the daily call limit raises ``QuotaExhausted``.
+        ``lane`` is reserved for future lane priority."""
         cfg = self._chains.embeddings
         embedder = self._embedder
         if embedder is None:
             raise EmbeddingUnavailable("embeddings are not configured")
-        provider = "fake" if isinstance(embedder, FakeEmbedder) else cfg.model.provider
+        offline = embedder.provider == "fake"  # no quota, cooldown or usage for the hash embedder
         vectors: list[list[float]] = []
         for start in range(0, len(texts), cfg.max_batch):
             batch = texts[start : start + cfg.max_batch]
-            if provider == "fake":
+            if offline:
                 vectors.extend(await embedder.embed(batch))
                 continue
+            # The daily counter is bumped before the call on purpose: it counts provider attempts.
             await self._embed_gate(cfg.model, cfg.daily_limit)
             try:
                 vectors.extend(await embedder.embed(batch))
             except ProviderError as exc:
                 await self._embed_failed(cfg.model, exc)
                 raise EmbeddingUnavailable(f"embedding failed ({exc.reason})") from exc
-            await self._embed_recorded(cfg.model, batch, user_id)
-        return EmbedResult(vectors=vectors, model=embedder.model, provider=provider)
+            await self._embed_recorded(cfg.model, batch)
+        return EmbedResult(vectors=vectors, model=embedder.model, provider=embedder.provider)
 
     async def _embed_gate(self, step: Step, daily_limit: int) -> None:
         if await self._cooling(step.provider, step.model):
@@ -314,10 +316,12 @@ class Gateway:
         elif isinstance(exc, AuthError):
             await self._set_cooldown(step.provider, ALL_MODELS, AUTH_COOLDOWN_SECONDS)
 
-    async def _embed_recorded(self, step: Step, batch: list[str], user_id: str | None) -> None:
+    async def _embed_recorded(self, step: Step, batch: list[str]) -> None:
         try:
             await self._quota.record(
-                user_id=user_id,
+                # No user_id: embeddings have their own global daily limit and must not spend the
+                # user's LLM credits (recall embeds on every turn).
+                user_id=None,
                 provider=step.provider,
                 model=step.model,
                 usage=Usage(prompt_tokens=sum(len(t) // 4 for t in batch)),
