@@ -35,10 +35,13 @@ test("phones get the lite scene; very weak phones get stills", () => {
   assert.equal(scoreTier({ ...laptop, memoryGb: 1 }), 0);
 });
 
-test("low memory or few cores, or WebGL1 only, drops to lite", () => {
+test("WebGL1 only gets the stills: the 3D renderer needs WebGL2", () => {
+  assert.equal(scoreTier({ ...laptop, webgl: 1 }), 0);
+});
+
+test("low memory or few cores drops to lite", () => {
   assert.equal(scoreTier({ ...laptop, memoryGb: 2 }), 1);
   assert.equal(scoreTier({ ...laptop, cores: 2 }), 1);
-  assert.equal(scoreTier({ ...laptop, webgl: 1 }), 1);
 });
 
 test("strong discrete GPUs on big machines get ultra", () => {

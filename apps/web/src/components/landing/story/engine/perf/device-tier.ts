@@ -28,11 +28,11 @@ const STRONG_GPU = /nvidia|geforce|rtx|radeon rx|radeon pro|apple m[1-9]|apple g
 
 export function scoreTier(f: DeviceFacts): Tier {
   if (f.forced !== undefined) return f.forced;
-  if (f.reducedMotion || f.saveData || f.webgl === 0) return 0;
+  if (f.reducedMotion || f.saveData || f.webgl < 2) return 0; // three.js needs WebGL2
   if (SOFTWARE.test(f.renderer)) return 0;
   if ((f.memoryGb !== undefined && f.memoryGb < 2) || (f.cores !== undefined && f.cores < 2)) return 0;
   if (WEAK_GPU.test(f.renderer)) return f.coarsePointer ? 0 : 1;
-  if (f.coarsePointer || f.webgl === 1) return 1;
+  if (f.coarsePointer) return 1;
   if ((f.memoryGb !== undefined && f.memoryGb < 4) || (f.cores !== undefined && f.cores < 4)) return 1;
   if (STRONG_GPU.test(f.renderer) && (f.memoryGb ?? 8) >= 8 && (f.cores ?? 8) >= 8) return 3;
   return 2;

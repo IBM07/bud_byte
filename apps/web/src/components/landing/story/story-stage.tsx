@@ -53,7 +53,11 @@ const PAPER = {
 
 const DESKTOP_MS = 2800;
 
-const WorldCanvas = dynamic(() => import("./world-canvas"), { ssr: false });
+// A blocked or stale 3D chunk renders nothing: the flat picture simply stays.
+const WorldCanvas = dynamic(
+  () => import("./world-canvas").catch(() => ({ default: () => null })),
+  { ssr: false },
+);
 
 /**
  * The picture behind the story: the mood colour, the highlighter band (full width, the
@@ -79,6 +83,9 @@ export function StoryStage() {
   // either the visitor first interacts or a few idle seconds pass, so none of it competes
   // with first paint, hydration or total blocking time. The flat picture shows meanwhile.
   useEffect(() => {
+    // Next keeps a left route's DOM hidden, so the :has([data-picture]) rules would follow
+    // the visitor to sign-in; this class switches them off while the page is away.
+    document.documentElement.classList.remove("landing-away");
     // Display font: requested only once the page has loaded (see globals.css .fonts-ready).
     const root = document.documentElement;
     // Right at load: the request starts after the hero has painted (so it is not part of what
@@ -86,7 +93,8 @@ export function StoryStage() {
     const ready = () => window.setTimeout(() => root.classList.add("fonts-ready"), 0);
     if (document.readyState === "complete") ready();
     else window.addEventListener("load", ready, { once: true });
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+      return () => document.documentElement.classList.add("landing-away");
     const ric =
       window.requestIdleCallback ??
       ((cb: () => void) => window.setTimeout(cb, 600));
@@ -133,6 +141,7 @@ export function StoryStage() {
     if (document.readyState === "complete") armed();
     else window.addEventListener("load", armed, { once: true });
     return () => {
+      document.documentElement.classList.add("landing-away");
       started = true;
       window.removeEventListener("load", armed);
       stop();
@@ -140,6 +149,7 @@ export function StoryStage() {
   }, []);
   const onReady = useCallback(() => setReady(true), []);
   const onLost = useCallback(() => setLost(true), []);
+  const onGone = useCallback(() => setReady(false), []);
   const show3d = load && !lost && tier > 0;
   const live = show3d && ready;
   // Stills are only for when the live world is not showing: re-check when that flips (e.g. the
@@ -322,6 +332,7 @@ export function StoryStage() {
             tier={tier as 1 | 2 | 3}
             onReady={onReady}
             onLost={onLost}
+            onGone={onGone}
           />
         </div>
       )}

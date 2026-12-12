@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 import { Phone, type ApprovalControl } from "../phone";
 import type { Chat, ChatLine } from "../story-data";
 import { labelAt } from "./chapters";
-import { setApproval, subscribeProgress, useApproval } from "./story-store";
+import { setApproval, subscribeProgress, useApproval, useFallback } from "./story-store";
 
 /** Roughly how many short bubbles tall a line is. */
 const weight = (l: ChatLine) =>
@@ -63,13 +63,15 @@ export function StoryChat({ chat, p0, p1, interactive = false }: { chat: Chat; p
     });
   }, [p0, p1, total]);
 
-  const lines = view === null ? chat.lines : visibleLines(chat.lines, view.shown, view.keep);
+  const fallback = useFallback();
+  const scripted = fallback ? null : view;
+  const lines = scripted === null ? chat.lines : visibleLines(chat.lines, scripted.shown, scripted.keep);
   const approval = useApprovalControl(interactive);
   // Once it is scripted by scroll, the phone has a fixed height: the thread fills it from the
   // bottom, so the newest message is always in view and the card never changes height under
   // the reader. Server HTML and reduced motion (every line) keep their natural height, as do
   // short landscape screens, where the card sits beside the picture.
-  return <Phone time={chat.time} lines={lines} compact fit approval={approval} className={view === null ? undefined : FIXED_THREAD} />;
+  return <Phone time={chat.time} lines={lines} compact fit approval={approval} className={scripted === null ? undefined : FIXED_THREAD} />;
 }
 
 /** The visitor's choice, or the story's: past ch7.approve, Alex has approved. */

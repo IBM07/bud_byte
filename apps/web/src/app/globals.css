@@ -253,7 +253,7 @@ html.story-fallback [data-pending] .highlight-animate { animation-play-state: ru
    that (154.06%) at 2560x1440, following whichever of width or height is tighter. Every rem on
    the page (card column, padding, type, nav, rail) scales together, so the composition reads as
    the 1440x900 one, larger. The extra size is a viewport-relative term added to the % base. */
-html:has([data-picture]) {
+html:has([data-picture]):not(.landing-away) {
   font-size: clamp(
     106.25%,
     calc(106.25% + min(100vw - 1440px, (100svh - 900px) * 2.07) * 0.00683),
@@ -264,7 +264,7 @@ html:has([data-picture]) {
 /* Landing only: the 131 KB display face is not requested until the page has loaded
    (story-stage adds .fonts-ready), so first paint is not competing with it. Until then the
    size-matched fallback stands in (next/font), so the swap barely moves anything. */
-html:has([data-picture]):not(.fonts-ready) {
+html:has([data-picture]):not(.fonts-ready):not(.landing-away) {
   --font-bricolage: "Bricolage Grotesque Fallback";
 }
 

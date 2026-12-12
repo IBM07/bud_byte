@@ -147,3 +147,21 @@ export function subscribeApproval(l: () => void) {
 export function useApproval() {
   return useSyncExternalStore(subscribeApproval, getApproval, () => "pending" as Approval);
 }
+
+/* The scroll timeline failed to load: the story is stacked and nothing is scripted. */
+let fallback = false;
+const fallbackListeners = new Set<() => void>();
+export function setFallback(next: boolean) {
+  if (next === fallback) return;
+  fallback = next;
+  fallbackListeners.forEach((l) => l());
+}
+const subscribeFallback = (l: () => void) => {
+  fallbackListeners.add(l);
+  return () => {
+    fallbackListeners.delete(l);
+  };
+};
+export function useFallback() {
+  return useSyncExternalStore(subscribeFallback, () => fallback, () => false);
+}

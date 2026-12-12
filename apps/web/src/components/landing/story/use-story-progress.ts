@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { scrollToY } from "../smooth-scroll";
 import {
   CHAPTERS,
+  chapterInView,
   ENTRY_LINE,
   EPILOGUE,
   LABELS,
@@ -14,7 +15,7 @@ import {
   type StationId,
 } from "./chapters";
 import { samplePage, type StoryState } from "./engine/sample-story";
-import { getPage, getProgress, setPage, setProgress } from "./story-store";
+import { getPage, getProgress, setFallback, setPage, setProgress } from "./story-store";
 import { whenSettled } from "./when-settled";
 
 /*
@@ -28,6 +29,16 @@ let bounds: Bounds | null = null;
 
 const reduced = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/*
+ * Reduced motion stacks the sections at their natural heights, so scroll progress no longer
+ * matches the timeline's shares: p is the rest point of the chapter on screen instead.
+ */
+function storyProgress(scrolled: number) {
+  if (!reduced()) return scrolled;
+  const tops = CHAPTERS.map((c) => document.getElementById(`ch${c.n}`)?.getBoundingClientRect().top ?? Infinity);
+  return CHAPTERS[chapterInView(tops, window.innerHeight / 2)].rest;
+}
 
 /** Window scroll position for story progress p (needs the trigger's measured bounds). */
 function yFor(p: number) {
@@ -140,14 +151,14 @@ export function useStoryProgress() {
               trigger: "#story",
               start: "top top",
               end: "bottom bottom",
-              onUpdate: (self) => setProgress(self.progress),
+              onUpdate: (self) => setProgress(storyProgress(self.progress)),
               onRefresh: (self) => {
                 bounds = { start: self.start, end: self.end };
-                setProgress(self.progress);
+                setProgress(storyProgress(self.progress));
               },
             });
             bounds = { start: st.start, end: st.end };
-            setProgress(st.progress);
+            setProgress(storyProgress(st.progress));
             // Fonts change heights after hydration; re-measure once they are in.
             document.fonts.ready.then(
               () => !cancelled && ScrollTrigger.refresh(),
@@ -163,7 +174,10 @@ export function useStoryProgress() {
           )
           // The timeline never started (chunk blocked or failed): without it every card past
           // p=0 would stay faded out. globals.css .story-fallback shows the story stacked.
-          .catch(() => document.documentElement.classList.add("story-fallback")),
+          .catch(() => {
+            document.documentElement.classList.add("story-fallback");
+            setFallback(true);
+          }),
     );
 
     const debug =
@@ -185,6 +199,7 @@ export function useStoryProgress() {
       cancelStart();
       kill();
       document.documentElement.classList.remove("story-fallback");
+      setFallback(false);
       if (debug) delete window.__story;
     };
   }, []);

@@ -185,7 +185,7 @@ const buzz = track([
 ]);
 const form = track([
   [0.727, 0],
-  [0.742, 1],
+  [0.736, 1],
 ]);
 const ticks = track([
   [0.8, 0],

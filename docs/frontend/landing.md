@@ -53,12 +53,12 @@ Copy rules (unchanged): no testimonials, stats or logos; demos are labelled "Dem
 - One card at a time. Story cards: `data-card` with `data-p0/p1`. Station cards: `data-qcard` with `data-q0/q1`.
 - Fade in `smoothstep(0, 0.12)` (the first story card starts visible) or `smoothstep(0.12, 0.24)` (stations: after the previous card has gone). Fade out `smoothstep(0.76, 0.9)` (story) or `(0.66, 0.8)` (stations) of the card's local range. The last story card also leaves as q rises past 0..0.012; the last station never leaves.
 - Cards rise 12 px into place; story cards also drift +-4 px with progress (kept inside the dock's 8 px bottom margin). Highlighter marks (`MarkOnView`) count as in view anywhere on screen, with no bottom margin, because docked cards sit at the foot of it; `[data-pending]` holds the swipe until the card is shown. A card whose top enters the nav band (`NAV_CLEAR` 76 px) fades out first.
-- **Focus stays visible:** a card holding keyboard focus is forced to opacity 1 (focusin/focusout). Faded cards get `pointer-events: none` below 0.5 and `visibility: hidden` at 0, except cards with focusable content (so Tab can reach them). Opacity under 0.02 snaps to 0.
+- **Focus stays visible:** a card holding keyboard focus is forced to opacity 1 (focusin/focusout). Faded cards get `pointer-events: none` below 0.5 (never `visibility: hidden`, so screen readers and Tab still reach every card). Opacity under 0.02 snaps to 0.
 - **Chapter control** (`story/chapter-rail.tsx`): one horizontal bar (previous, nine dots or "n / 9" on narrow screens, next, pause) sitting on the top edge of the visible story card. The fader publishes `--bar-top` from the most visible card; the bar hides in the epilogue.
 - Reduced motion: the fader is off; chapters stack.
 
 ## Performance system
-- **Tier** (`engine/perf/device-tier.ts`, `scoreTier`): 0 = SVG only, 1 = lite, 2 = full, 3 = ultra. Tier 0 for reduced motion, Save-Data, no WebGL, software renderers (SwiftShader), < 2 GB or < 2 cores, weak GPU with coarse pointer. Tier 1 for coarse pointer, WebGL1, weak GPU, < 4 GB or < 4 cores. Tier 3 for a strong GPU with >= 8 GB and >= 8 cores. Overrides: `?story=static` (0), `?tier=N`.
+- **Tier** (`engine/perf/device-tier.ts`, `scoreTier`): 0 = SVG only, 1 = lite, 2 = full, 3 = ultra. Tier 0 for reduced motion, Save-Data, no WebGL2 (three.js requires it), software renderers (SwiftShader), < 2 GB or < 2 cores, weak GPU with coarse pointer. Tier 1 for coarse pointer, weak GPU, < 4 GB or < 4 cores. Tier 3 for a strong GPU with >= 8 GB and >= 8 cores. Overrides: `?story=static` (0), `?tier=N`.
 - **Poster** (story-stage): a real still of the scene (`public/story/*.webp`, made by `apps/web/scripts/render-stills.mjs` from the live scene in real Chrome; light + `-dark` variants, hero landscape + portrait; see `public/story/PROVENANCE.md`) is server-rendered in the fixed layer from first paint (`<picture>`, `fetchpriority=high`, `object-cover`; a data-URI `img` fallback so reduced-motion visitors fetch nothing). When the live canvas has its first frame it fades in over it (600 ms), then the poster drops. Tier 0 / `?story=static` / before the 3D loads: the same layer swaps in the still for the current chapter or station (`apply()` in story-stage). Reduced motion hides the stage; each chapter/station shows its own still instead (`story/rest-still.tsx`, below). Regenerate stills after any scene, shot or palette change.
 - **Load gating** (story-stage): the three chunk loads after window `load` plus the first interaction, or a timer (desktop `DESKTOP_MS` 2.8 s, coarse pointer 2.5 s; 2.0 s measurably fails desktop Lighthouse TBT), then `requestIdleCallback` (timeout 1.2 s). The poster covers the wait. The world builds in slices and warms one material per task before the first frame; the stage then crossfades from the flat picture.
 - **Governor levels** (`perf/governor.ts`, best first): `ultra` (dprCap 3, 9e6 px, shadow map 4096, atlas 4096), `full` (dprCap 2, 6e6 px, shadow 2048, outlines and edges), `no-shadows`, `no-outlines`, `lite` (2.5e6 px, dprCap 1.5, floor 0.85, no grain, outlines or shadows, fewer thoughts). Start: tier 3 ultra, 2 full, 1 lite. Settings: `settingsFor` in create-world.ts.
@@ -71,7 +71,7 @@ Copy rules (unchanged): no testimonials, stats or logos; demos are labelled "Dem
 
 ## Fallbacks (none of these request the three chunk)
 - Tier 0 (incl. SwiftShader and no WebGL), `?story=static`: the per-chapter **stills** (see Poster); `prefers-reduced-motion`: stage hidden, cards stack, no fader, `data-tier=0`; each chapter/station shows its still (`RestStill`: native-lazy light/dark `<img>`, stacked above the card, beside it on `side:`; no three chunk, no crossfade).
-- **Display font held back (mobile LCP):** Bricolage (131 KB) is `preload:false` and, on the landing only, swapped in 2.5 s after `load` (`.fonts-ready`, story-stage; `html:has([data-picture]):not(.fonts-ready)` in globals.css uses the metric-matched fallback). Lighthouse mobile LCP is simulated from every byte requested before the largest paint, so this took mobile from 89 to 94. Gating Atkinson too or swapping at 1 s raised TBT (relayout); do not. Layout e2e waits for `html.fonts-ready`.
+- **Display font held back (mobile LCP):** Bricolage (131 KB) is `preload:false` and, on the landing only, swapped in right after `load` (a zero-delay timer) (`.fonts-ready`, story-stage; `html:has([data-picture]):not(.fonts-ready)` in globals.css; `.landing-away` turns the landing-only rules off once the route is left uses the metric-matched fallback). Lighthouse mobile LCP is simulated from every byte requested before the largest paint, so this took mobile from 89 to 94. Gating Atkinson too or swapping at 1 s raised TBT (relayout); do not. Layout e2e waits for `html.fonts-ready`.
 - **WebGL context loss:** the canvas is removed and the stage falls back to the stills; page and text intact (three may log a benign `WEBGL_lose_context` warning).
 
 ## Debug hooks (`?debug`)
@@ -104,3 +104,11 @@ Copy rules (unchanged): no testimonials, stats or logos; demos are labelled "Dem
 - `.highlight` lives in `@layer components` (unlayered, it once beat `text-fg`).
 - Lucide v1 has no brand icons (the GitHub button uses `Star`).
 - Git Bash rewrites args starting with `/` into Windows paths: pass route names without the slash to scripts.
+
+## Robustness rules (from the 2026-12-12 review; e2e/story-robustness.spec.ts)
+
+- A renderer that cannot start, or a 3D chunk that fails to load, leaves the flat picture up; it never replaces the page.
+- Tall station cards take the mouse wheel first (Lenis `allowNestedScroll`).
+- Reduced motion: the active chapter is the section in view, not a share of scroll progress.
+- No scroll timeline: every story chat shows all its lines.
+- Chapter 7 auto-approves mid-panel (`ch7.approve`), so the result is read before the card fades.

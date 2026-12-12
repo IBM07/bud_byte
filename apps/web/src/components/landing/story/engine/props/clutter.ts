@@ -12,6 +12,7 @@ import {
 } from "three";
 
 import { patchWorld } from "../materials/world-material";
+import { screenKey } from "./screen-key";
 import type { Palette } from "../palette";
 
 /*
@@ -321,8 +322,7 @@ export function createClutter(pal: Palette, scale = 1) {
         notes.instanceMatrix.needsUpdate = true;
         shown = visible;
       }
-      const key =
-        tiers > 0.02 ? `tiers:${Math.round(tiers * 24)}` : ask ? `ask:${approved}` : form > 0 ? `form:${Math.round(form * 30)}:${approved}` : `inbox:${count}`;
+      const key = screenKey({ count, form, approved, tiers, ask });
       if (key !== drawn) {
         if (tiers > 0.02) drawTiers(canvas, Math.round(tiers * 24) / 24, palette, scale);
         else if (ask) drawApprove(canvas, approved, palette, scale);

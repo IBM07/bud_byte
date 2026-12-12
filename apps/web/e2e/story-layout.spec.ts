@@ -192,7 +192,7 @@ test("a real click reaches chapter 7's Approve (no later panel or faded card in 
     // A pointer click where the button is on screen, as a visitor would: locator.click()
     // auto-scrolls on retry, which here moves the story itself and takes the card away.
     await expect(async () => {
-      await page.evaluate(() => window.__story!.seek(0.745, { immediate: true }));
+      await page.evaluate(() => window.__story!.seek(0.74, { immediate: true }));
       expect(await card.evaluate((el) => Number(getComputedStyle(el).opacity))).toBeGreaterThan(0.97);
       const box = (await card.getByRole("button", { name: "Approve" }).boundingBox({ timeout: 1000 }))!;
       expect(box.y + box.height, `${shape.name}: Approve on screen`).toBeLessThanOrEqual(page.viewportSize()!.height);

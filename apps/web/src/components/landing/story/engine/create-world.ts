@@ -880,7 +880,7 @@ export function createWorld(
     raf = requestAnimationFrame(frame);
   };
   const start = () => {
-    if (warmed && !raf && visible && !document.hidden) {
+    if (!disposed && warmed && !raf && visible && !document.hidden) {
       last = performance.now();
       raf = requestAnimationFrame(frame);
     }
@@ -968,6 +968,7 @@ export function createWorld(
       start();
     },
     setTheme() {
+      if (disposed) return; // fonts.ready can resolve after the page is left
       pal = readPalette();
       U.uDark.value = pal.dark ? 1 : 0;
       if (built) restyle();

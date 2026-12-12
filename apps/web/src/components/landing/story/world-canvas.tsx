@@ -20,20 +20,24 @@ export default function WorldCanvas({
   tier,
   onReady,
   onLost,
+  onGone,
 }: {
   tier: 1 | 2 | 3;
   onReady: () => void;
   onLost: () => void;
+  onGone: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const cb = useRef({ onReady, onLost });
+  const cb = useRef({ onReady, onLost, onGone });
   useEffect(() => {
-    cb.current = { onReady, onLost };
-  }, [onReady, onLost]);
+    cb.current = { onReady, onLost, onGone };
+  }, [onReady, onLost, onGone]);
 
   useEffect(() => {
     if (!host.current) return;
-    const world = createWorld(host.current, {
+    let world: ReturnType<typeof createWorld>;
+    try {
+      world = createWorld(host.current, {
       tier,
       // The picture box's content box (inside the nav clearance padding) is the free region.
       frame: () => document.querySelector("[data-picture] > div")?.getBoundingClientRect() ?? null,
@@ -46,7 +50,13 @@ export default function WorldCanvas({
         setLive(false);
         cb.current.onLost();
       },
-    });
+      });
+    } catch (error) {
+      // No renderer (GPU blocked or out of contexts): the flat picture stays, the page lives.
+      console.warn("The 3D scene could not start", error);
+      cb.current.onLost();
+      return;
+    }
     const unsub = subscribeProgress((p) => world.setProgress(p));
     const unsubPage = subscribePage((q) => world.setPage(q));
     world.setPaused(getMotion().paused);
@@ -65,6 +75,7 @@ export default function WorldCanvas({
       setLive(false);
       mo.disconnect();
       world.dispose();
+      cb.current.onGone();
       delete window.__world;
     };
   }, [tier]);

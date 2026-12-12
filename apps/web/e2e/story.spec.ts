@@ -195,6 +195,20 @@ test("if the scroll timeline chunk fails to load, the story is still readable", 
   await expect(title).toBeVisible();
   await expect(title).toBeInViewport();
   expect(await title.evaluate((el) => Number(getComputedStyle(el.closest("[data-card]")!).opacity))).toBe(1);
+  // Every chat line is there, not just the first: the approval is in chapter 7's second chat.
+  await expect(page.getByText("Fill in the viewing form on your PC with your name and Thursday 6pm?")).toBeAttached();
+});
+
+test("reduced motion: the chapter control names the chapter you jumped to", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?debug");
+  await page.waitForFunction(() => window.__story !== undefined);
+  const nav = page.getByRole("navigation", { name: "Story chapters" });
+  for (const n of [5, 8, 3]) {
+    await page.evaluate((c) => window.__story!.seekChapter(c), n);
+    await expect(nav.locator('[aria-current="step"]')).toHaveAccessibleName(new RegExp(`^${n}\\. `));
+  }
 });
 
 test("the hero picture follows the .dark class, not the OS setting", async ({ page }) => {

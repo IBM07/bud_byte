@@ -224,7 +224,7 @@ export const LABELS: Readonly<Record<string, number>> = {
   "ch5.wipe": 0.465,
   "ch7.nudge": 0.675,
   "ch7.beat": 0.71,
-  "ch7.approve": 0.755, // late in the approval panel: time to tap Approve yourself
+  "ch7.approve": 0.744, // mid approval panel: time to tap, then the result before the card fades
   "ch8.done": 0.84,
 };
 
@@ -244,6 +244,15 @@ export function panelRanges(c: Chapter) {
     const before = panels.slice(0, i).reduce((sum, x) => sum + x.share, 0);
     return { panel, p0: c.start + before * span, p1: c.start + (before + panel.share) * span };
   });
+}
+
+/** Stacked layout: index of the last chapter section whose top has passed `line`. */
+export function chapterInView(tops: number[], line: number) {
+  let found = 0;
+  tops.forEach((top, i) => {
+    if (top <= line) found = i;
+  });
+  return found;
 }
 
 export function chapterAt(p: number): Chapter {

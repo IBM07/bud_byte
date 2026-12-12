@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { CHAPTERS, EPILOGUE, LABELS, chapterAt, labelAt, pageProgress, panelRanges, stationAt, stationRange } from "./chapters.ts";
+import { sampleStory } from "./engine/sample-story.ts";
+import { CHAPTERS, EPILOGUE, LABELS, chapterAt, chapterInView, labelAt, pageProgress, panelRanges, stationAt, stationRange } from "./chapters.ts";
 
 test("nine chapters, numbered 1-9, unique ids", () => {
   assert.equal(CHAPTERS.length, 9);
@@ -160,4 +161,19 @@ test("pageProgress: measured from the entry line, no gaps, last station ends at 
   // Gaps between stations hold the finished station until the next one enters.
   const gappy = EPILOGUE.map((_, index) => ({ index, top: 2000 + index * 1200, height: 1000 }));
   assert.ok(Math.abs(pageProgress(2000 - entry + 1100, gappy, view) - 1 / 6) < 1e-9, "the gap holds");
+});
+
+test("auto-approval shows while the chat card is still fully on screen, after the form is ready", () => {
+  const away = panelRanges(CHAPTERS[6]).find((r) => r.panel.kind === "chat" && r.panel.chat === "away")!;
+  const local = (LABELS["ch7.approve"] - away.p0) / (away.p1 - away.p0);
+  // The card starts fading at 0.76 of its panel (story-runtime.tsx); the result needs time before that.
+  assert.ok(local >= 0.4 && local <= 0.58, `approves at ${local.toFixed(2)} of the panel`);
+  assert.equal(sampleStory(LABELS["ch7.approve"] - 0.006).form, 1, "the form waits, filled, before the approval");
+});
+
+test("stacked layout: the chapter in view is the last one whose top passed the line", () => {
+  assert.equal(chapterInView([80, 900, 1700], 450), 0);
+  assert.equal(chapterInView([-700, 64, 900], 450), 1);
+  assert.equal(chapterInView([-1500, -700, 449], 450), 2);
+  assert.equal(chapterInView([600, 1400], 450), 0, "before the first chapter counts as the first");
 });

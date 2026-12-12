@@ -25,7 +25,7 @@ export function SmoothScroll() {
     let cancelled = false;
     import("lenis").then(({ default: LenisCtor }) => {
       if (cancelled) return;
-      const instance = new LenisCtor({ autoRaf: true, lerp: 0.11, anchors: true });
+      const instance = new LenisCtor({ autoRaf: true, lerp: 0.11, anchors: true, allowNestedScroll: true });
       lenis = instance;
       document.documentElement.classList.add("lenis");
       destroy = () => {
