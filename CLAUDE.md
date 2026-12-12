@@ -27,8 +27,9 @@ Single-context: `GLOSSARY.md` + `docs/adr/` at the root, created lazily. See `do
 - `apps/web`: Next.js 16 + Cache Components. Read `apps/web/AGENTS.md` and the bundled docs in `node_modules/next/dist/docs/` before writing Next code; uncached reads go inside `<Suspense>`.
 - `packages/api-client`: generated; run `just gen` after any API change (CI fails on drift).
 - `infra/`, `docs/adr/`, `docs/runbooks/deploy.md`, `docs/spikes/`.
+- Landing page (`/`, 3D scroll story): `docs/frontend/landing.md` (read before touching `apps/web/src/components/landing/`), ADR 0006.
 - `PRODUCT.md` (product truth) and `DESIGN.md` (portable mirror of `design-system/budbyte/MASTER.md`, which stays the source of truth). Page briefs: `design-system/budbyte/pages/`. Frontend implementation docs: `docs/frontend/`.
-- Commands: `just check` (all local gates), `just e2e`, `just gen`. Integration tests need `BUDBYTE_TEST_DATABASE_URL` + `BUDBYTE_TEST_REDIS_URL` (run in CI).
+- Commands: `just check` (all local gates), `just e2e` (a full local run is reliable only as CI runs it: `CI=1 pnpm --filter @budbyte/web exec playwright test --workers=2`), `just gen`. Integration tests need `BUDBYTE_TEST_DATABASE_URL` + `BUDBYTE_TEST_REDIS_URL` (run in CI).
 - Git flow: `feat/*` branch -> local gates + /code-review + /security-review -> commit -> USER pushes -> draft PR early (integration tests run only in CI) -> CI + CodeRabbit (`.coderabbit.yaml`; no auto review under 10 stars, tick "Trigger review") -> resolve -> squash-merge.
 
 ## Process levels

@@ -100,7 +100,7 @@ Anti-references: cream + serif + terracotta (the generic AI look), neon on black
 Success, warning, danger, info, each with a `-soft` chip tint, always paired with an icon or label. Risk tiers: T0 info "Automatic", T1 success/info "Low risk", T2 warning "Review carefully", T3 danger "Blocked".
 ### Named Rules
 - **One mark per viewport.** The lime mark is reserved for what BudByte remembered or the single thing that needs attention now.
-- **Landing only:** one full-bleed **drench** field (pine, `on-drench-muted` text 5.6:1 / 6.7:1) and **paper scraps** (`paper-scrap`). Never inside the app.
+- **Landing only:** a full-bleed 3D office behind the whole page, with words on **paper cards** (grain, a warm edge, a slight tilt; no tape) docked at the bottom like a caption; the page mood (sage day, pine night, golden hour) is the colour. **Paper scraps** (`paper-scrap`) are the 3D thoughts. Never inside the app. Brief: `design-system/budbyte/pages/landing.md`.
 
 ## Typography
 - **Display: Bricolage Grotesque** (variable `opsz`, `wdth`): headings, set condensed (`wdth` 82 to 90) at high `opsz`. Weights 600 to 750.
@@ -110,10 +110,10 @@ Success, warning, danger, info, each with a `-soft` chip tint, always paired wit
 Scale (rem): 0.8125 · 0.9375 · 1 · 1.1875 · 1.4375 · 1.75 · 2.25 · 3 · 4; landing display up to 6. Sentence case everywhere; balanced headings, pretty-wrapped paragraphs; tabular numerals for times and counts.
 
 ## Layout
-4px grid. App reading column caps at 720px (wide boards at 1152px); landing at 1152px. Sections 48 to 96px apart, cards padded 20 to 24px. Responsive from 360px to ultrawide: app = left rail (md+) or bottom tab bar + More sheet (phones); landing = overlay hero and pinned story from 1024px, stacked below. Touch targets 44px or more.
+4px grid. App reading column caps at 720px (wide boards at 1152px); landing at 1152px. Sections 48 to 96px apart, cards padded 20 to 24px. Responsive from 360px to ultrawide: app = left rail (md+) or bottom tab bar + More sheet (phones); landing = one scroll story over a fixed 3D scene with cards in a bottom caption band (30% of the height, 34% on phones, 45% for tall cards; side column on landscape phones up to 480px high), stacked with stills under reduced motion. Touch targets 44px or more.
 
 ## Elevation & Depth
-Layered and quiet. Pine-tinted shadows (`rgb(16 40 32 / x)`) in three steps: sm for resting cards, md for hover and popovers, lg for dialogs. Dark mode uses hairline borders plus a faint inner top highlight instead of heavy shadows. Real 3D appears only in the landing hero (paper scraps in WebGL), never in workflows.
+Layered and quiet. Pine-tinted shadows (`rgb(16 40 32 / x)`) in three steps: sm for resting cards, md for hover and popovers, lg for dialogs. Dark mode uses hairline borders plus a faint inner top highlight instead of heavy shadows. Real 3D appears only on the landing page (a full-bleed toon-shaded office, three.js), never in workflows.
 
 ## Shapes
 Radii follow hierarchy: sm 6 (inputs), md 10 (buttons), lg 18 (cards), xl 28 (sheets, dialogs), full (chips, avatar). The highlighter mark has a hand-drawn uneven radius (0.3em 0.15em 0.35em 0.2em) and follows wrapped lines.

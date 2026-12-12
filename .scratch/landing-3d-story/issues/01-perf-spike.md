@@ -1,4 +1,4 @@
-Status: done (phone-over-LAN check pending the owner)
+Status: done (the owner checked on a phone over LAN during the 2026-12-11 review)
 Type: research
 Acceptance: numbers table (fps, draw calls, long tasks, GPU memory) on integrated GPU, SwiftShader and a phone vs spec §8; budgets confirmed or cut
 

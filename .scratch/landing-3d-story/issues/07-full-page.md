@@ -1,4 +1,4 @@
-Status: open
+Status: done
 Type: feature
 Blocked by: 06
 Acceptance: the whole page (H1 to footer) is one journey over the fixed canvas; shots never jump and clear Alex's head; one card at a time; fallbacks load no three chunk; gates green; Lighthouse Perf target decided (95 or a documented lower budget)
@@ -23,3 +23,7 @@ Plan: `<plan file>`. Log: `overnight-log.md`, `perf-log.md`. Docs: `docs/fronten
 - Re-verify on a real discrete GPU and a real phone; Intel UHD numbers are noisy.
 - Update `DESIGN.md` mirror; impeccable finish review; retro; `just check` + `just e2e`; owner commits (nothing was committed overnight).
 - Phone-chat UI fixes remain deferred.
+
+## Comments
+- 2026-12-10 morning: Lighthouse after the TBT work: desktop 99, mobile 92-93 (`morning-report.md`). Stills built. 117 unit, 71 e2e.
+- 2026-12-12 closed: shipped in PR #13 with ticket 08 on top. Remaining items moved to `docs/status/known-issues.md` (phone `lite` level, desktop how-1 legs fixed by a tighter lens). Real discrete GPU still unchecked.

@@ -28,8 +28,9 @@ Dated records (`deploy-log-*.md`, `docs/retros/`) are snapshots: they are not up
 | [known-issues.md](known-issues.md) | Bugs, false positives and rough edges we know about |
 | [changelog.md](changelog.md) | What landed, increment by increment |
 | [deploy-log-2026-11-29.md](deploy-log-2026-11-29.md) | Everything done to get the backend live (inputs, PRs, decisions, Render, gotchas) |
+| [deploy-log-2026-12-12.md](deploy-log-2026-12-12.md) | How Phase 2 went live (outage, fix, checks) |
 | [../services/](../services/README.md) | One file per external service: what we set up, non-secret details, how we verified it |
 
 Detailed tickets live in `.scratch/<phase>/issues/` (one file each). The feature index is `.scratch/BACKLOG.md`. The full plan is in `docs/` plus the approved plan file (see `CLAUDE.md`).
 
-Last updated: 2026-11-29 (Phase 1 closed; retro fixes)
+Last updated: 2026-12-12 (landing 3D story live, PR #13; Phase 2 live)

@@ -15,6 +15,7 @@ Hosts `apps/web` (landing page and the app) on the Hobby plan (free, non-commerc
 | Env vars | `API_BASE_URL=https://budbyte-api.onrender.com` (production, preview, development). Nothing secret. |
 | URLs | **https://budbyte.vercel.app** (production), plus `budbyte-ibrahims-projects-f305c6c7.vercel.app` and `budbyte-git-main-...` |
 | First deploy | `dpl_4xnNPUvaGCR8LAnYWgGjGWF5meDs`, commit `8d4d872`, built in ~1 min |
+| Landing 3D story | Live since 2026-12-12, commit `bbc86b8` (PR #13). Checked on desktop and phone: 3D loads, 0 console errors, "Try it" reaches `/sign-in` |
 
 ## How it talks to the api
 Browser calls go to `/api/*` on the Vercel domain, and `next.config.ts` rewrites them to `API_BASE_URL`. Cookies stay first-party, and the browser never calls Render directly. Server components call `API_BASE_URL` directly.

@@ -13,6 +13,7 @@
 | 6 | Desktop daemon | Not started |
 | 7 | Self-improving loop and hardening | Not started |
 | 8 | Beta and launch | Not started |
+| - | Landing page 3D story (side track) | **Done and live 2026-12-12** (PR #13): [../frontend/landing.md](../frontend/landing.md). Polish leftovers in [known-issues.md](known-issues.md) |
 
 Where things run: [../services/README.md](../services/README.md). What landed when: [changelog.md](changelog.md).
 
