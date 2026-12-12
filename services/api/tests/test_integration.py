@@ -19,9 +19,11 @@ from pydantic import SecretStr
 from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from budbyte_api.db import db_now, make_engine
+from budbyte_api.db_types import from_literal, to_literal
 from budbyte_api.main import create_app
 from budbyte_api.migrate import alembic_config, run_migrations
 from budbyte_api.queue import Consumer, Lane, enqueue, reap
@@ -51,7 +53,7 @@ async def test_migrations_apply_and_are_safe_to_run_concurrently() -> None:
                 await conn.execute(text("SELECT version_num FROM alembic_version"))
             ).scalar_one()
         assert {"vector", "pgcrypto"} <= exts
-        assert version == "0002"
+        assert version == "0003"
         assert (await db_now(engine)).tzinfo is not None
     finally:
         await engine.dispose()
@@ -183,4 +185,95 @@ async def test_migration_0002_upgrade_downgrade_upgrade() -> None:
             await conn.run_sync(_alembic, "up", "head")
         assert new_tables <= await _public_tables(engine)
     finally:
+        await engine.dispose()
+
+
+async def test_migration_0003_upgrade_downgrade_upgrade() -> None:
+    assert DB_URL
+    new_tables = {"memories", "profiles", "profile_revisions", "episodes"}
+    await run_migrations(DB_URL)
+    engine = make_engine(DB_URL)
+    try:
+        assert new_tables <= await _public_tables(engine)
+        async with engine.connect() as conn, conn.begin():
+            await conn.run_sync(_alembic, "down", "0002")
+        assert not new_tables & await _public_tables(engine)
+        async with engine.connect() as conn:
+            exts = set(
+                (await conn.execute(text("SELECT extname FROM pg_extension"))).scalars().all()
+            )
+        assert "vector" in exts  # downgrade leaves the extension in place
+        async with engine.connect() as conn, conn.begin():
+            await conn.run_sync(_alembic, "up", "head")
+        assert new_tables <= await _public_tables(engine)
+    finally:
+        await engine.dispose()
+
+
+async def test_memory_vector_roundtrip_tsv_and_unique_indexes() -> None:
+    assert DB_URL
+    await run_migrations(DB_URL)
+    engine = make_engine(DB_URL)
+    uid = uuid.uuid4()
+    vec = [0.25] * 384
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("INSERT INTO users (id, display_name) VALUES (:u, 'mem-test')"), {"u": uid}
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO memories (user_id, kind, content, content_hash, source_channel,"
+                    " embedding) VALUES (:u, 'fact', 'Mum likes jasmine tea', 'h1', 'web',"
+                    " CAST(:e AS vector))"
+                ),
+                {"u": uid, "e": to_literal(vec)},
+            )
+            row = (
+                await conn.execute(
+                    text(
+                        "SELECT embedding::text, tsv @@ to_tsquery('english', 'jasmine') AS hit"
+                        " FROM memories WHERE user_id = :u"
+                    ),
+                    {"u": uid},
+                )
+            ).one()
+            assert from_literal(row[0]) == vec
+            assert row[1] is True
+
+        # A second active memory with the same hash is rejected; a superseded one is not.
+        async with engine.connect() as conn:
+            with pytest.raises(IntegrityError):
+                await conn.execute(
+                    text(
+                        "INSERT INTO memories (user_id, kind, content, content_hash,"
+                        " source_channel) VALUES (:u, 'fact', 'x', 'h1', 'web')"
+                    ),
+                    {"u": uid},
+                )
+
+        ep = (
+            "INSERT INTO episodes (user_id, status, started_at, ended_at, last_message_id)"
+            " VALUES (:u, :s, now(), now(), 'm1')"
+        )
+        async with engine.begin() as conn:
+            await conn.execute(text(ep), {"u": uid, "s": "open"})
+            await conn.execute(text(ep), {"u": uid, "s": "closed"})
+        async with engine.connect() as conn:
+            with pytest.raises(IntegrityError):
+                await conn.execute(text(ep), {"u": uid, "s": "open"})
+
+        rev = (
+            "INSERT INTO profile_revisions (user_id, author, status, before, after)"
+            " VALUES (:u, 'budbyte', :s, 'a', 'b')"
+        )
+        async with engine.begin() as conn:
+            await conn.execute(text(rev), {"u": uid, "s": "proposed"})
+            await conn.execute(text(rev), {"u": uid, "s": "applied"})
+        async with engine.connect() as conn:
+            with pytest.raises(IntegrityError):
+                await conn.execute(text(rev), {"u": uid, "s": "proposed"})
+    finally:
+        async with engine.begin() as conn:
+            await conn.execute(text("DELETE FROM users WHERE id = :u"), {"u": uid})
         await engine.dispose()
