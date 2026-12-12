@@ -29,7 +29,7 @@ Each links to its step-by-step. None needs a card; if a signup asks for one, sto
 | U5 | Cloudflare account id + Workers AI token | [../services/cloudflare-workers-ai.md](../services/cloudflare-workers-ai.md) | waiting |
 | U6 | Sentry DSN (optional) | [../services/observability.md](../services/observability.md) | waiting |
 | U7 | **At deploy:** Render env vars | [../services/render.md](../services/render.md) | **done** 2026-12-12 |
-| U8 | Neon branch for development: create branch `dev` in the Neon console and put its pooled URL in `.env` (`.env.prod` and Render keep the main one). A branch starts as a copy of production data: fine while the only data is the owner's; before real users, give dev a schema-only branch or its own project instead | [../services/neon.md](../services/neon.md) | **done** 2026-12-12 |
+| U8 | Neon branch for development (`dev`, used by `.env`). Nothing left to do; the before-real-users follow-up is in [pending.md](pending.md) | [../services/neon.md](../services/neon.md) | **done** 2026-12-12 |
 
 U7 is in place on Render. Keep `BUDBYTE_ENCRYPTION_KEY` unchanged: saved provider keys become unreadable without it.
 
