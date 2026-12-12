@@ -1,6 +1,6 @@
 # "The Day Alex Forgot": BudByte scroll-driven 3D story (SPEC, approved 2026-12-09)
 
-Status: approved by the owner 2026-12-09 with all five recommendations in §1 accepted (no glow; tiered 3D on phones; honest payoff; clickable Approve; How it works + FAQ). Binding for the build; build plan in issues/01-06.
+Status: approved by the owner 2026-12-09 with all five recommendations in §1 accepted (no glow; tiered 3D on phones; honest payoff; clickable Approve; How it works + FAQ). Binding for the build; build plan in issues/01-08. **Shipped 2026-12-12 (PR #13).** Later changes the spec does not show: the whole page became one 3D journey (ticket 07) and cards moved to a bottom caption bar (ticket 08, ADR 0006); the current build is described in `docs/frontend/landing.md`.
 
 **The thesis in one line:** the page itself goes through what BudByte does. It opens foggy, cluttered and grey, the same as an overloaded head. The moment BudByte arrives, a lime highlighter stroke sweeps across the screen, and everything it passes turns clear, ordered and warm.
 

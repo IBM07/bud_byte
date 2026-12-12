@@ -193,3 +193,6 @@ One fixer is dispatched with TDD per item.
 
 ### R15: extend the head-projection rule to the story (p range, per-chapter subject flags, per-p head position)
 - R15 result: story head-size rule added (looser than briefed: max 28%, subject only p 0-0.17, 0.32-0.40, 0.80-0.86). ch6 walk-out head whole, ch4 head smaller. Left: desk-05 (ch3) Alex cropped in the bottom-right corner; ch4 stays dark. 117 unit, e2e 71/71. Snapshot 16-r15.
+
+## After the overnight run (2026-12-11 and 12)
+Caption bar, owner reviews, props, clock and lamp, code review and release: `issues/08-caption-bar-and-review.md`. Live in PR #13 (`bbc86b8`).

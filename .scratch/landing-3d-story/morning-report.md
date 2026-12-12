@@ -1,7 +1,7 @@
 # Morning report: the landing page as one full-bleed 3D story (2026-12-10)
 
 Everything is in the worktree `C:/cabal-wt/landing-3d`, branch `feat/landing-3d-story`.
-**Nothing is committed or pushed**, as you asked.
+*(Status 2026-12-12: merged and live in PR #13, see the last section.)* At the time: **nothing is committed or pushed**, as you asked.
 - Checkpoints are file snapshots in `C:/cabal-wt/snapshots/00`–`12`.
 - Each snapshot holds a `changes.patch` plus copies of the untracked files.
 
@@ -104,3 +104,8 @@ Same build, `next start` on a busy machine, headless Chrome.
 - Wall clock moved inside the memory board (it overlapped the top rail).
 - Desk lamp aims at OFFICE.lampAim (desk top in front of the monitor): shade, light pool and dust; floor spill dimmed. Layout data is now in engine/props/layout.ts with tests.
 - 135 unit, 72 e2e pass. Stills re-rendered. Snapshot 20.
+
+## Merged and live (2026-12-12)
+- On the owner's go-ahead: the work was committed, `main` merged in, the code review's 10 findings fixed with tests, then PR #13 opened and squash-merged (`bbc86b8`).
+- CI green, Vercel deployed, live page checked on desktop and phone. 139 unit, 116 e2e.
+- Leftovers: `docs/status/known-issues.md`. Record of this round: `issues/08-caption-bar-and-review.md`. Retro: `docs/retros/03-landing-3d-story.md`.

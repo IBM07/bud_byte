@@ -1,4 +1,4 @@
-Status: done (phone-over-LAN check pending the owner)
+Status: done, with a changed acceptance: no real-phone numbers were recorded. The phone row is a CPU-throttled desktop viewport; the owner only looked at the page on a phone over LAN (2026-12-11, visual check). Real-phone measurement is a follow-up in `docs/status/known-issues.md`
 Type: research
 Acceptance: numbers table (fps, draw calls, long tasks, GPU memory) on integrated GPU, SwiftShader and a phone vs spec §8; budgets confirmed or cut
 
