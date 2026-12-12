@@ -63,6 +63,15 @@ class RedisKeys:
     def llm_cache(self, digest: str) -> str:
         return self._k("llm", "cache", digest)
 
+    def embed_calls(self, day: str) -> str:
+        """Provider calls made today (UTC) by ``Gateway.embed``; checked against the daily limit."""
+        return self._k("llm", "embed_calls", day)
+
+    # --- memory ---
+    def profile_propose_lock(self, user_id: str) -> str:
+        """One profile-proposal job at a time per user."""
+        return self._k("memory", "profile_propose_lock", user_id)
+
     # --- chat ---
     def turn_lock(self, user_id: str) -> str:
         """Per-user lock: one agent turn at a time per conversation thread (spec D5)."""

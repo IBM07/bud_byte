@@ -29,6 +29,13 @@ DAY2 = datetime(2026, 3, 2, 0, 0, 1, tzinfo=UTC).timestamp()
 MIDNIGHT = datetime(2026, 3, 2, tzinfo=UTC)
 KEYS = RedisKeys("e2e:")
 
+EMBEDDINGS = {
+    "model": "cloudflare/@cf/baai/bge-small-en-v1.5",
+    "dims": 384,
+    "max_batch": 50,
+    "daily_limit": 5000,
+}
+
 CHAINS = ChainConfig.model_validate(
     {
         "providers": {
@@ -41,6 +48,7 @@ CHAINS = ChainConfig.model_validate(
             "agent": {"full": ["groq/a"]},
             "judge": {"full": ["gemini/b"]},
         },
+        "embeddings": EMBEDDINGS,
         "daily_limits": {"groq/a": 20, "gemini/b": 100},
     }
 )

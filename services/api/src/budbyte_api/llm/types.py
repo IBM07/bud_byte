@@ -89,12 +89,25 @@ class QuotaExhausted(Exception):  # noqa: N818 - name is part of the spec contra
         super().__init__(f"quota exhausted (tier={tier})")
 
 
+class EmbeddingUnavailable(Exception):  # noqa: N818 - name is part of the spec contract
+    """Embeddings failed or are not configured. Memory degrades to keyword-only search."""
+
+
+@dataclass(frozen=True, slots=True)
+class EmbedResult:
+    vectors: list[list[float]]
+    model: str
+    provider: str
+
+
 class LLMGateway(Protocol):
     async def complete(self, req: LLMRequest) -> LLMResult: ...
 
     def stream(self, req: LLMRequest) -> AsyncIterator[StreamEvent]: ...
 
     async def validate_key(self, provider: str, api_key: str) -> bool: ...
+
+    async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult: ...
 
 
 # --- Seams: ticket 04 ships the no-op defaults below, ticket 07 the Redis/DB versions. ---

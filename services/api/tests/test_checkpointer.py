@@ -16,7 +16,17 @@ from budbyte_api.graphs.checkpointer import (
     setup_checkpointer,
     to_psycopg_conninfo,
 )
-from budbyte_api.llm.types import LLMRequest, LLMResult, StreamDone, StreamEvent, TextDelta, Usage
+from budbyte_api.llm.types import (
+    EmbeddingUnavailable,
+    EmbedResult,
+    LLMRequest,
+    LLMResult,
+    StreamDone,
+    StreamEvent,
+    TextDelta,
+    Usage,
+)
+from budbyte_api.queue import Lane
 
 DB_URL = os.environ.get("BUDBYTE_TEST_DATABASE_URL")
 
@@ -85,6 +95,9 @@ class _OneShot:
 
     async def validate_key(self, provider: str, api_key: str) -> bool:
         return True
+
+    async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
+        raise EmbeddingUnavailable("not available in this fake")
 
 
 @pytest.mark.integration

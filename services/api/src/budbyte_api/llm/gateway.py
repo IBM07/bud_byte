@@ -16,6 +16,7 @@ import re
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -23,6 +24,7 @@ import structlog
 from pydantic import BaseModel, SecretStr
 
 from budbyte_api.llm.chains import ChainConfig, Step, load_chains
+from budbyte_api.llm.embeddings import CloudflareEmbedder, Embedder, FakeEmbedder
 from budbyte_api.llm.providers import (
     AuthError,
     BadResponse,
@@ -31,11 +33,14 @@ from budbyte_api.llm.providers import (
     RateLimited,
     raise_for_status,
 )
+from budbyte_api.llm.quota import next_utc_midnight
 from budbyte_api.llm.tracing import GenerationTrace, Tracer, build_tracer
 from budbyte_api.llm.types import (
     AllProvidersFailed,
     Attempt,
     ChatMessage,
+    EmbeddingUnavailable,
+    EmbedResult,
     KeyResolver,
     LLMRequest,
     LLMResult,
@@ -51,8 +56,9 @@ from budbyte_api.llm.types import (
     UnlimitedQuota,
     Usage,
 )
+from budbyte_api.queue import Lane
 from budbyte_api.redis_keys import RedisKeys
-from budbyte_api.settings import Settings
+from budbyte_api.settings import Settings, secret
 
 log = structlog.get_logger()
 
@@ -134,6 +140,19 @@ class Gateway:
         self._cache: ResponseCache = cache or NoCache()
         self._tracer: Tracer = tracer or build_tracer(settings)
         self._clock = clock
+        self._embedder = self._build_embedder()
+
+    def _build_embedder(self) -> Embedder | None:
+        cfg = self._chains.embeddings
+        if self._settings.embed_provider == "fake":
+            return FakeEmbedder(cfg.dims)
+        token = secret(self._settings.cloudflare_api_token)
+        account = self._settings.cloudflare_account_id
+        if not token or not account:
+            # Boot still works: memory falls back to keyword-only search (ADR 0007).
+            log.warning("memory.embeddings_disabled", reason="missing_cloudflare_credentials")
+            return None
+        return CloudflareEmbedder(self._http, account, token, cfg.model.model, cfg.dims)
 
     @property
     def chains(self) -> ChainConfig:
@@ -248,6 +267,64 @@ class Gateway:
             return
         self._failed(req, plan, attempts, started)
         raise AllProvidersFailed(attempts)
+
+    async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
+        """Embed ``texts`` with the one configured model. No fallback: any provider failure
+        raises ``EmbeddingUnavailable``; the daily call limit raises ``QuotaExhausted``."""
+        cfg = self._chains.embeddings
+        embedder = self._embedder
+        if embedder is None:
+            raise EmbeddingUnavailable("embeddings are not configured")
+        provider = "fake" if isinstance(embedder, FakeEmbedder) else cfg.model.provider
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), cfg.max_batch):
+            batch = texts[start : start + cfg.max_batch]
+            if provider == "fake":
+                vectors.extend(await embedder.embed(batch))
+                continue
+            await self._embed_gate(cfg.model, cfg.daily_limit)
+            try:
+                vectors.extend(await embedder.embed(batch))
+            except ProviderError as exc:
+                await self._embed_failed(cfg.model, exc)
+                raise EmbeddingUnavailable(f"embedding failed ({exc.reason})") from exc
+            await self._embed_recorded(cfg.model, batch, user_id)
+        return EmbedResult(vectors=vectors, model=embedder.model, provider=provider)
+
+    async def _embed_gate(self, step: Step, daily_limit: int) -> None:
+        if await self._cooling(step.provider, step.model):
+            raise EmbeddingUnavailable("embedding provider is cooling down")
+        now = self._clock()
+        key = self._keys.embed_calls(datetime.fromtimestamp(now, UTC).strftime("%Y-%m-%d"))
+        try:
+            used = int(await self._redis.incr(key))
+            await self._redis.expire(key, 2 * 86400)
+        except Exception:
+            log.warning("llm_embed_counter_failed")  # fail open: a Redis blip must not stop memory
+            return
+        if used > daily_limit:
+            raise QuotaExhausted("no_llm", next_utc_midnight(now))
+
+    async def _embed_failed(self, step: Step, exc: ProviderError) -> None:
+        log.info("llm_embed_failed", provider=step.provider, model=step.model, reason=exc.reason)
+        if isinstance(exc, RateLimited):
+            await self._set_cooldown(
+                step.provider, step.model, exc.retry_after or DEFAULT_COOLDOWN_SECONDS
+            )
+        elif isinstance(exc, AuthError):
+            await self._set_cooldown(step.provider, ALL_MODELS, AUTH_COOLDOWN_SECONDS)
+
+    async def _embed_recorded(self, step: Step, batch: list[str], user_id: str | None) -> None:
+        try:
+            await self._quota.record(
+                user_id=user_id,
+                provider=step.provider,
+                model=step.model,
+                usage=Usage(prompt_tokens=sum(len(t) // 4 for t in batch)),
+                byok=False,
+            )
+        except Exception:
+            log.warning("llm_quota_record_failed")
 
     async def validate_key(self, provider: str, api_key: str) -> bool:
         """True if a tiny completion succeeds, False if the key is refused, raises a

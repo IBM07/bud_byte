@@ -17,11 +17,13 @@ from budbyte_api.llm.gateway import Gateway
 from budbyte_api.llm.tracing import NoopTracer
 from budbyte_api.llm.types import (
     AllProvidersFailed,
+    EmbedResult,
     LLMRequest,
     LLMResult,
     StreamEvent,
     UnlimitedQuota,
 )
+from budbyte_api.queue import Lane
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
 
@@ -74,6 +76,9 @@ class PacedGateway:
 
     async def validate_key(self, provider: str, api_key: str) -> bool:
         return await self._inner.validate_key(provider, api_key)
+
+    async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
+        return await self._inner.embed(texts, user_id=user_id, lane=lane)
 
     async def aclose(self) -> None:
         await self._inner.aclose()

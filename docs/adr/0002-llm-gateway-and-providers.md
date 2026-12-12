@@ -18,7 +18,7 @@ The product has open public signup, so quota exhaustion is the main operational 
   - vision: Gemini flash, then NIM vision, then OpenRouter vision
   - stt: Groq Whisper, then Gemini audio
   - judge: a different model family from the candidate
-- **Embeddings:** local fastembed bge-small (384 dimensions) in the worker; Gemini embeddings as plan B.
+- **Embeddings:** local fastembed bge-small (384 dimensions) in the worker; Gemini embeddings as plan B. *(Superseded by [ADR 0007](0007-embeddings-cloudflare.md).)*
 - **Quota guard in Redis:**
   - Global per-model daily counters.
   - Per-user daily credits that scale with remaining headroom.

@@ -1,4 +1,4 @@
-Status: open
+Status: done
 Type: feature
 Blocked by: 01
 Acceptance: Tests in section 4.4 pass; ADR 0007 written; just check green

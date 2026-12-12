@@ -178,3 +178,27 @@ def test_langfuse_tracer_records_generation_and_swallows_errors() -> None:
             raise RuntimeError("boom")
 
     LangfuseTracer(Broken()).record(_trace())
+
+
+def test_packaged_embeddings_block() -> None:
+    emb = load_chains().embeddings
+    assert emb.model.id == "cloudflare/@cf/baai/bge-small-en-v1.5"
+    assert (emb.dims, emb.max_batch, emb.daily_limit) == (384, 50, 5000)
+
+
+def test_missing_embeddings_block_is_rejected() -> None:
+    raw = deepcopy(_raw())
+    del raw["embeddings"]
+    with pytest.raises(ValidationError, match="embeddings"):
+        ChainConfig.model_validate(raw)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("model", "no-slash"), ("dims", 0), ("max_batch", 0), ("daily_limit", -1), ("extra", 1)],
+)
+def test_invalid_embeddings_block_is_rejected(field: str, value: Any) -> None:
+    raw = deepcopy(_raw())
+    raw["embeddings"][field] = value
+    with pytest.raises(ValidationError):
+        ChainConfig.model_validate(raw)

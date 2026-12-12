@@ -9,6 +9,8 @@ import pytest
 from pydantic import BaseModel
 
 from budbyte_api.llm.types import (
+    EmbeddingUnavailable,
+    EmbedResult,
     LLMGateway,
     LLMRequest,
     LLMResult,
@@ -16,6 +18,7 @@ from budbyte_api.llm.types import (
     TextDelta,
     Usage,
 )
+from budbyte_api.queue import Lane
 from evals import harness
 from evals.cassette import CassetteGateway, CassetteMiss, RecordingGateway, request_digest
 from evals.harness import ExampleResult, split_of
@@ -67,6 +70,9 @@ class FakeLive:
 
     async def validate_key(self, provider: str, api_key: str) -> bool:
         return True
+
+    async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
+        raise EmbeddingUnavailable("not available in this fake")
 
 
 def _req(text: str = "hello", **kw: Any) -> LLMRequest:

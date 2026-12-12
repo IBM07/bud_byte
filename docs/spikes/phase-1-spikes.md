@@ -12,6 +12,8 @@
 - Bake the model into the image at build time (Phase 3), so cold starts don't download it again.
 - Gemini embeddings remain plan B.
 
+*Superseded by [ADR 0007](../adr/0007-embeddings-cloudflare.md): embeddings now come from Cloudflare Workers AI, with no local model.*
+
 ## 2. Free magic-link email path
 | Option | Result |
 |---|---|

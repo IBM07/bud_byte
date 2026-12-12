@@ -198,7 +198,7 @@ def raise_for_status(response: httpx.Response) -> None:
 
 
 @contextmanager
-def _map_transport_errors() -> Generator[None]:
+def map_transport_errors() -> Generator[None]:
     try:
         yield
     except httpx.TimeoutException as exc:
@@ -262,7 +262,7 @@ class OpenAICompatClient:
         max_tokens: int,
         json_mode: bool = False,
     ) -> ChatCompletion:
-        with _map_transport_errors():
+        with map_transport_errors():
             response = await self._http.post(
                 f"{base_url}/chat/completions",
                 headers=_headers(api_key),
@@ -295,7 +295,7 @@ class OpenAICompatClient:
         """Yield text deltas (``str``) and, if the provider reports it, one final ``Usage``."""
         think = ThinkFilter()
         usage: Usage | None = None
-        with _map_transport_errors():
+        with map_transport_errors():
             async with self._http.stream(
                 "POST",
                 f"{base_url}/chat/completions",
@@ -331,7 +331,7 @@ class OpenAICompatClient:
     async def probe(self, *, base_url: str, api_key: str, model: str) -> httpx.Response:
         """The smallest completion there is, to find out whether a key works."""
         body = _body(model, [{"role": "user", "content": "hi"}], 0.0, 1, False, False)
-        with _map_transport_errors():
+        with map_transport_errors():
             return await self._http.post(
                 f"{base_url}/chat/completions",
                 headers=_headers(api_key),

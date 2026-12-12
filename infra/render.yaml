@@ -58,6 +58,8 @@ services:
         sync: false
       - key: BUDBYTE_CLOUDFLARE_API_TOKEN
         sync: false
+      - key: BUDBYTE_EMBED_PROVIDER
+        value: cloudflare
       - key: BUDBYTE_LANGFUSE_PUBLIC_KEY
         sync: false
       - key: BUDBYTE_LANGFUSE_SECRET_KEY

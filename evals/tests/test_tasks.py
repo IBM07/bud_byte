@@ -7,6 +7,8 @@ import pytest
 
 from budbyte_api.graphs.state import Route
 from budbyte_api.llm.types import (
+    EmbeddingUnavailable,
+    EmbedResult,
     LLMRequest,
     LLMResult,
     StreamDone,
@@ -14,6 +16,7 @@ from budbyte_api.llm.types import (
     TextDelta,
     Usage,
 )
+from budbyte_api.queue import Lane
 from evals import harness, tasks
 
 
@@ -39,6 +42,9 @@ class Fake:
 
     async def validate_key(self, provider: str, api_key: str) -> bool:
         return True
+
+    async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
+        raise EmbeddingUnavailable("not available in this fake")
 
 
 def test_tasks_registered() -> None:

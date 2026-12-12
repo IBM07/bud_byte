@@ -31,6 +31,8 @@ from budbyte_api.graphs.prompts import load_prompt, prompt_version
 from budbyte_api.graphs.state import Turn
 from budbyte_api.llm.types import (
     AllProvidersFailed,
+    EmbeddingUnavailable,
+    EmbedResult,
     LLMRequest,
     LLMResult,
     QuotaExhausted,
@@ -40,6 +42,7 @@ from budbyte_api.llm.types import (
     Tier,
     Usage,
 )
+from budbyte_api.queue import Lane
 
 CANARY = "CANARY-test1234"
 RETRY_AT = datetime(2026, 3, 2, 0, 0, tzinfo=UTC)
@@ -79,6 +82,9 @@ class FakeGateway:
 
     async def validate_key(self, provider: str, api_key: str) -> bool:
         return True
+
+    async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
+        raise EmbeddingUnavailable("not available in this fake")
 
     def by_task(self, task: str) -> list[LLMRequest]:
         return [r for r in self.requests if r.task == task]
