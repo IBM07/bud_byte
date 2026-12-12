@@ -20,6 +20,7 @@ dev = [
     "fakeredis>=2.26",
     "respx>=0.21",
     "asgi-lifespan>=2.1",
+    "types-pyyaml>=6.0.12.20261122",
 ]
 
 [tool.ruff]
@@ -39,7 +40,7 @@ known-first-party = ["budbyte_api"]
 "**/alembic/**" = ["N999"]
 
 [tool.pyright]
-include = ["services/api/src", "services/api/tests", "tools"]
+include = ["services/api/src", "services/api/tests", "tools", "evals"]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
 reportMissingTypeStubs = false
@@ -49,5 +50,5 @@ venv = ".venv"
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["services/api/tests", "tools/tests"]
+testpaths = ["services/api/tests", "tools/tests", "evals/tests"]
 markers = ["integration: needs real Postgres + Redis (DATABASE_URL / REDIS_URL)"]

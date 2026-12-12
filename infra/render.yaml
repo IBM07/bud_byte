@@ -20,6 +20,8 @@ services:
         value: "true"
       - key: BUDBYTE_WORKER_BLOCK_SECONDS
         value: "25"
+      - key: BUDBYTE_REDIS_KEY_PREFIX
+        value: "prod:"
       - key: BUDBYTE_DATABASE_URL
         sync: false
       - key: BUDBYTE_REDIS_URL
@@ -41,4 +43,22 @@ services:
       - key: BUDBYTE_GEMINI_API_KEY
         sync: false
       - key: BUDBYTE_WEB_ORIGIN
+        sync: false
+      - key: BUDBYTE_SESSION_SECRET
+        sync: false
+      - key: BUDBYTE_ENCRYPTION_KEY
+        sync: false
+      - key: BUDBYTE_MISTRAL_API_KEY
+        sync: false
+      - key: BUDBYTE_OPENROUTER_API_KEY
+        sync: false
+      - key: BUDBYTE_NVIDIA_NIM_API_KEY
+        sync: false
+      - key: BUDBYTE_CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: BUDBYTE_CLOUDFLARE_API_TOKEN
+        sync: false
+      - key: BUDBYTE_LANGFUSE_PUBLIC_KEY
+        sync: false
+      - key: BUDBYTE_LANGFUSE_SECRET_KEY
         sync: false

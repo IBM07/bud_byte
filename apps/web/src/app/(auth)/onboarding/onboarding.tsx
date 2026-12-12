@@ -3,7 +3,7 @@
 import { ArrowLeft, BellRing, Brain, Check, Loader2, Send, ShieldCheck } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/primitives";
@@ -11,16 +11,31 @@ import { cn } from "@/lib/cn";
 import { actions } from "@/lib/data/actions";
 import type { NudgePrefs } from "@/lib/data/types";
 import { duration, ease, spring } from "@/lib/motion";
+import { markOnboarded, rememberedBot } from "@/lib/telegram-login";
 import { radioCard, TONES } from "@/lib/nudge-options";
+
+const subscribeNever = () => () => {};
 
 const STEPS = ["Welcome", "Telegram", "Nudges", "Done"] as const;
 
-export function Onboarding() {
+export interface TelegramInfo {
+  /** Whether /me lists a Telegram identity. */
+  linked: boolean;
+  /** The linked Telegram username from /me (null when the account has none). */
+  username: string | null;
+  /** Bot username from NEXT_PUBLIC_TELEGRAM_BOT_USERNAME or the sign-in link; null when unknown. */
+  bot: string | null;
+}
+
+export function Onboarding({ telegram: tg }: { telegram: TelegramInfo }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState<1 | -1>(1);
   const [acknowledged, setAcknowledged] = useState(false);
-  const [telegram, setTelegram] = useState(false);
+  const telegram = tg.linked;
+  // The bot username isn't in /me; fall back to what the sign-in link told us (read after hydration).
+  const stored = useSyncExternalStore(subscribeNever, rememberedBot, () => null);
+  const bot = tg.bot ?? stored;
   const [tone, setTone] = useState<NudgePrefs["tone"]>("gentle");
   const [quiet, setQuiet] = useState({ start: "22:00", end: "08:00" });
   const [finishing, setFinishing] = useState(false);
@@ -37,6 +52,7 @@ export function Onboarding() {
     setError(null);
     const res = await actions.completeOnboarding({ tone, quietHours: quiet });
     if (res.ok) {
+      markOnboarded();
       router.push("/today");
     } else {
       setFinishing(false);
@@ -101,32 +117,30 @@ export function Onboarding() {
                   Telegram is how BudByte reaches you when you&apos;re away from your computer. Chat, approve actions and answer nudges from
                   your phone.
                 </p>
-                <ol className="mt-6 flex flex-col gap-3">
-                  <li className="flex gap-3">
-                    <StepDot n={1} />
-                    <span>Open BudByte on Telegram.</span>
-                  </li>
-                  <li className="flex gap-3">
-                    <StepDot n={2} />
-                    <span>
-                      Send <span className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[0.9375rem]">/start</span>. It replies once
-                      you&apos;re linked.
-                    </span>
-                  </li>
-                </ol>
-                <div className="mt-6 flex flex-wrap items-center gap-3">
-                  <Button variant="secondary" aria-pressed={telegram} onClick={() => setTelegram((v) => !v)}>
-                    <Send aria-hidden="true" />
-                    {telegram ? "Linked. Undo" : "I've sent /start"}
-                  </Button>
-                  {telegram && (
+                {telegram ? (
+                  <div className="mt-6 flex flex-wrap items-center gap-3">
                     <Chip tone="success">
                       <Check aria-hidden="true" />
                       Telegram connected
                     </Chip>
-                  )}
-                </div>
-                <p className="mt-3 text-[0.875rem] text-fg-muted">Preview: this button pretends the link worked.</p>
+                    <span className="font-medium">{tg.username ? `@${tg.username}` : "Your Telegram account"}</span>
+                  </div>
+                ) : null}
+                <p className="mt-4 text-fg-muted">
+                  {telegram
+                    ? "You signed in with Telegram, so you're already linked. Send the bot a message any time to chat from your phone."
+                    : "Open BudByte on Telegram and send /start to say hello."}
+                </p>
+                {bot && (
+                  <div className="mt-5">
+                    <Button asChild variant="secondary">
+                      <a href={`https://t.me/${bot}?start=hello`} target="_blank" rel="noopener noreferrer">
+                        <Send aria-hidden="true" />
+                        Send /start to the bot
+                      </a>
+                    </Button>
+                  </div>
+                )}
                 <Actions back={() => go(0)}>
                   <Button size="lg" variant={telegram ? "primary" : "secondary"} onClick={() => go(2)}>
                     {telegram ? "Continue" : "Skip for now"}
@@ -194,7 +208,7 @@ export function Onboarding() {
             {step === 3 && (
               <Panel step={step} title="You're all set">
                 <dl className="mt-5 flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
-                  <Row label="Telegram">{telegram ? "Connected" : "Not connected yet. Link it any time in Settings."}</Row>
+                  <Row label="Telegram">{telegram ? (tg.username ? `Connected as @${tg.username}` : "Connected") : "Not connected"}</Row>
                   <Row label="Nudge tone">{TONES.find((t) => t.value === tone)?.label}</Row>
                   <Row label="Quiet hours">
                     {quiet.start} to {quiet.end}
@@ -210,7 +224,7 @@ export function Onboarding() {
                 )}
                 <Actions back={() => go(2)}>
                   <Button size="lg" disabled={finishing} onClick={() => void finish()}>
-                    {finishing && <Loader2 className="animate-spin" aria-hidden="true" />}
+                    {finishing && <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
                     {finishing ? "Setting up…" : "Open BudByte"}
                   </Button>
                 </Actions>
@@ -322,14 +336,6 @@ function Point({ icon: Icon, title, children }: { icon: React.ComponentType<{ cl
         <p className="text-fg-muted">{children}</p>
       </div>
     </li>
-  );
-}
-
-function StepDot({ n }: { n: number }) {
-  return (
-    <span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[0.875rem] font-semibold" aria-hidden="true">
-      {n}
-    </span>
   );
 }
 

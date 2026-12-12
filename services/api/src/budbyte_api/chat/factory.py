@@ -1,0 +1,62 @@
+"""Build the ChatService (graph + checkpointer + lock) for the api and the standalone worker."""
+
+from __future__ import annotations
+
+import secrets
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from typing import Any
+
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.memory import InMemorySaver
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from budbyte_api.chat.service import ChatService
+from budbyte_api.graphs import build_graph
+from budbyte_api.graphs.checkpointer import open_checkpointer
+from budbyte_api.llm.factory import build_gateway
+from budbyte_api.llm.types import LLMGateway
+from budbyte_api.redis_keys import RedisKeys
+from budbyte_api.settings import Settings, secret
+
+Closer = Callable[[], Awaitable[None]]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+async def build_chat_service(
+    settings: Settings,
+    redis: Redis,
+    keys: RedisKeys,
+    engine: AsyncEngine | None,
+    *,
+    gateway: LLMGateway | None = None,
+) -> tuple[ChatService, Closer]:
+    """Return the service and a ``close`` for what this call opened (pool, own gateway).
+
+    With a database URL the graph checkpoints to Postgres. Without one it uses an in-memory
+    saver: dev and test only (prod-like environments require the database anyway).
+    """
+    closers: list[Closer] = []
+    gw: Any = gateway
+    if gw is None:
+        built = build_gateway(settings, redis, keys, engine)
+        gw = built
+        closers.append(built.aclose)
+    saver: BaseCheckpointSaver[Any]
+    db_url = secret(settings.database_url)
+    if db_url:
+        saver, pool = await open_checkpointer(db_url)
+        closers.append(pool.close)
+    else:
+        saver = InMemorySaver()
+    graph = build_graph(gw, saver, canary=f"CANARY-{secrets.token_hex(8)}", clock=_now)
+
+    async def close() -> None:
+        for fn in reversed(closers):
+            await fn()
+
+    return ChatService(graph, redis, keys), close

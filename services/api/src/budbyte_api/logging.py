@@ -10,15 +10,24 @@ from typing import Any
 
 import structlog
 
-_SECRET_KEYS = re.compile(r"(token|secret|password|authorization|api_key|dsn|cookie)", re.I)
+_SECRET_KEYS = re.compile(
+    r"(token|secret|password|authorization|api_key|dsn|cookie|encryption_key|login_code|session_id)",
+    re.I,
+)
 # Telegram bot tokens look like 123456:ABC-DEF... and appear in Bot API URLs.
 _BOT_TOKEN = re.compile(r"\d{6,}:[A-Za-z0-9_-]{20,}")
 # The webhook route is /tg/webhook/{path_secret}; access logs and Sentry request URLs carry it.
 _WEBHOOK_PATH_SECRET = re.compile(r"(/tg/webhook/)[^/\s?#\"']+")
 
 
+# Login codes and magic-link tokens travel in query strings (/auth/telegram/status?code=...);
+# a pending code read from the logs could be redeemed for a session.
+_QUERY_SECRET = re.compile(r"([?&](?:code|token|login_code)=)[^&\s#\"']+", re.I)
+
+
 def redact_text(value: str) -> str:
     value = _WEBHOOK_PATH_SECRET.sub(r"\1[REDACTED]", value)
+    value = _QUERY_SECRET.sub(r"\1[REDACTED]", value)
     return _BOT_TOKEN.sub("[REDACTED_BOT_TOKEN]", value)
 
 

@@ -1,9 +1,8 @@
-import { Check, Mail, Send } from "lucide-react";
+import { Check, Send } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { Card, Chip, Skeleton } from "@/components/ui/primitives";
 import { getSettings } from "@/lib/data";
@@ -13,6 +12,7 @@ import { DevicesSection } from "./devices-section";
 import { NudgesSection } from "./nudges-section";
 import { ProvidersSection } from "./providers-section";
 import { SettingsSection } from "./section";
+import { SignOutButton } from "./sign-out-button";
 import { UsageSection } from "./usage-section";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -50,6 +50,7 @@ export default function SettingsPage() {
 
 async function SettingsContent() {
   const s = await getSettings();
+  const telegram = s.me.identities.find((i) => i.kind === "telegram");
   return (
     <div className="flex flex-col gap-14">
       <SettingsSection id="account" title="Account">
@@ -57,7 +58,7 @@ async function SettingsContent() {
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
             <div>
               <p className="text-[0.875rem] text-fg-muted">Name</p>
-              <p className="font-medium">{s.user.name}</p>
+              <p className="font-medium">{s.me.display_name}</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
@@ -65,30 +66,18 @@ async function SettingsContent() {
               <Send className="size-5 text-fg-muted" aria-hidden="true" />
               <div>
                 <p className="font-medium">Telegram</p>
-                <p className="text-[0.875rem] text-fg-muted">Chat, nudges and approvals on your phone</p>
+                <p className="text-[0.875rem] text-fg-muted">
+                  {telegram ? (telegram.username ? `@${telegram.username}` : "Linked account") : "Chat, nudges and approvals on your phone"}
+                </p>
               </div>
             </div>
-            {s.user.telegramLinked ? (
+            {telegram ? (
               <Chip tone="success">
                 <Check aria-hidden="true" />
                 Connected
               </Chip>
             ) : (
-              <Button size="sm">Connect Telegram</Button>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-            <div className="flex items-center gap-3">
-              <Mail className="size-5 text-fg-muted" aria-hidden="true" />
-              <div>
-                <p className="font-medium">Email</p>
-                <p className="text-[0.875rem] text-fg-muted">{s.user.email ?? "Add one to sign in on the web without Telegram"}</p>
-              </div>
-            </div>
-            {!s.user.email && (
-              <Button variant="secondary" size="sm" disabled title="Email sign-in arrives with accounts in Phase 2">
-                Add email
-              </Button>
+              <Chip>Not connected</Chip>
             )}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
@@ -98,9 +87,16 @@ async function SettingsContent() {
             </div>
             <ThemeToggle />
           </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+            <div>
+              <p className="font-medium">Sign out</p>
+              <p className="text-[0.875rem] text-fg-muted">Ends your session on this browser. Your memories stay put.</p>
+            </div>
+            <SignOutButton />
+          </div>
         </Card>
       </SettingsSection>
-      <UsageSection quota={s.quota} />
+      <UsageSection usage={s.usage} />
       <ProvidersSection initial={s.providers} />
       <NudgesSection initial={s.nudges} />
       <DevicesSection initial={s.devices} now={s.now} />

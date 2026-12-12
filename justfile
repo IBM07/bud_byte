@@ -62,9 +62,22 @@ dev-api:
 dev-worker:
     uv run budbyte-worker
 
+# Receive the dev bot's updates by long-polling (no webhook); refuses prod
+dev-poll:
+    uv run budbyte-dev-poll
+
 # Web dev server; API_BASE_URL from apps/web/.env.local (see web-build)
 dev-web:
     pnpm --filter @budbyte/web dev
 
 docker-build:
     docker build -f infra/Dockerfile -t budbyte-api .
+
+# Offline evals from recorded cassettes (no keys, no network)
+eval:
+    uv run python -m evals.harness --mode replay --tasks route,injection,companion
+
+# Re-record cassettes with LIVE provider calls (manual; needs provider keys)
+eval-record:
+    uv run python -m evals.harness --mode record --tasks route,injection,companion
+    uv run python -m evals.harness --mode replay --tasks route,injection,companion --prune

@@ -16,6 +16,13 @@ dependencies = [
     "asyncpg>=0.30",
     "alembic>=1.14",
     "sentry-sdk[fastapi]>=2.19",
+    "langgraph>=1.2.24",
+    "langgraph-checkpoint-postgres>=3.2.1",
+    "psycopg[binary,pool]>=3.3.9",
+    "langfuse>=5.2.0",
+    "cryptography>=50.0.2",
+    "pyyaml>=6.0.3",
+    "tzdata>=2026.6",
 ]
 
 [project.scripts]
@@ -24,6 +31,7 @@ budbyte-worker = "budbyte_api.cli:worker"
 budbyte-cron = "budbyte_api.cli:cron"
 budbyte-openapi = "budbyte_api.cli:export_openapi"
 budbyte-set-webhook = "budbyte_api.cli:set_webhook"
+budbyte-dev-poll = "budbyte_api.cli:dev_poll"
 
 [build-system]
 requires = ["hatchling>=1.25"]

@@ -16,6 +16,9 @@ export default defineConfig({
     baseURL: process.env.E2E_BASE_URL ?? `http://localhost:${PORT}`,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
+    // Expected times in the specs assume the mock account's zone; a test browser in another
+    // zone would save its own (TimezoneSync). timezone.spec.ts overrides this on purpose.
+    timezoneId: "Europe/London",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   // When E2E_BASE_URL is set (e.g. a Vercel preview) we test that instead of local servers.
@@ -25,7 +28,7 @@ export default defineConfig({
         {
           command: "node e2e/mock-api.mjs",
           url: `http://localhost:${MOCK_API_PORT}/healthz`,
-          env: { MOCK_API_PORT: String(MOCK_API_PORT) },
+          env: { MOCK_API_PORT: String(MOCK_API_PORT), WEB_PORT: String(PORT) },
           reuseExistingServer: !process.env.CI,
         },
         {

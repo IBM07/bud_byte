@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import signal
-from collections.abc import Awaitable, Callable
+import uuid
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import datetime
 from functools import partial
 
@@ -13,15 +15,25 @@ import sentry_sdk
 import structlog
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from budbyte_api.chat.factory import build_chat_service
+from budbyte_api.chat.service import ChatService
+from budbyte_api.chat.telegram_reply import reply_to_message
 from budbyte_api.db import db_now as engine_now
-from budbyte_api.db import make_engine
+from budbyte_api.db import make_engine, session_factory
 from budbyte_api.logging import configure_logging
 from budbyte_api.observability import init_sentry
-from budbyte_api.queue import Job, Lane, dequeue_with_lane, enqueue, requeue_front
+from budbyte_api.queue import (
+    Claimed,
+    Consumer,
+    Job,
+)
 from budbyte_api.redis_conn import close, redis_from_url
+from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings, secret
 from budbyte_api.telegram.client import TelegramClient
+from budbyte_api.telegram.commands import CommandContext, handle_callback, handle_command
 
 log = structlog.get_logger()
 
@@ -32,40 +44,34 @@ DbNow = Callable[[], Awaitable[datetime]] | None
 Handler = Callable[[Job], Awaitable[None]]
 
 
-async def handle_job(job: Job, *, tg: TelegramClient, db_now: DbNow) -> None:
+async def handle_job(job: Job, *, ctx: CommandContext, chat: ChatService | None = None) -> None:
     kind = job.get("type")
     if kind == "tg.message":
-        await _pong(job, tg=tg, db_now=db_now)
+        if await handle_command(ctx, job):
+            return
+        await reply_to_message(ctx, chat, job)
+    elif kind == "tg.callback":
+        await handle_callback(ctx, job)
     else:
         log.warning("worker.unknown_job", type=kind)
 
 
-async def _pong(job: Job, *, tg: TelegramClient, db_now: DbNow) -> None:
-    """Phase 1 smoke path: prove Telegram -> api -> Redis -> worker -> Postgres -> Telegram."""
-    try:
-        if db_now is None:
-            raise RuntimeError("database not configured")
-        now = await db_now()
-        text = f"pong 🏓\nDB time: {now.isoformat()}"
-    except Exception as exc:
-        log.warning("worker.db_unavailable", error=type(exc).__name__)
-        text = "pong 🏓\n(database unavailable)"
-    await tg.send_message(int(job["chat_id"]), text)
-
-
 async def process_one(
-    redis: Redis, *, handler: Handler, block_seconds: float, stop: asyncio.Event | None = None
+    consumer: Consumer,
+    *,
+    handler: Handler,
+    block_seconds: float,
+    stop: asyncio.Event | None = None,
 ) -> None:
-    """Take one job and run it. Never raises: the worker loop must survive anything.
+    """Claim one job and run it. Never raises: the worker loop must survive anything.
 
-    Failed jobs are re-enqueued on their lane up to ``MAX_ATTEMPTS`` times.
-    ``stop`` ends an idle wait at once, and a job taken after it is set goes back to the
-    front of its lane instead of starting, so a shutdown never strands work mid-handler.
-    Known gap (Phase 2): a job in flight during a hard crash is lost; a processing list
-    (BLMOVE + reaper) will make delivery at-least-once.
+    Delivery is at-least-once: the job sits in the worker's processing list until the handler
+    finishes. Failed jobs are retried on their lane up to ``MAX_ATTEMPTS`` times.
+    ``stop`` ends an idle wait at once, and a job claimed after it is set goes back to the
+    front of its lane instead of starting. If that hand-back fails, the reaper recovers it.
     """
     try:
-        got = await _dequeue_unless_stopped(redis, block_seconds, stop)
+        claimed = await _claim_unless_stopped(consumer, block_seconds, stop)
     except ValueError:
         log.error("worker.bad_payload_dropped")
         return
@@ -73,49 +79,57 @@ async def process_one(
         log.warning("worker.redis_unavailable", error=type(exc).__name__)
         await asyncio.sleep(REDIS_RETRY_SECONDS)
         return
-    if got is None:
+    if claimed is None:
         return
-    lane, job = got
+    job = claimed.job
     if stop is not None and stop.is_set():
-        await _return_job(redis, lane, job)
+        await _release(consumer, claimed)
         return
     try:
-        await handler(job)
+        async with consumer.keepalive():
+            await handler(job)
     except asyncio.CancelledError:
         # Shutdown ran out of grace mid-job: hand the job back instead of dropping it.
-        await asyncio.shield(_return_job(redis, lane, job))
+        await asyncio.shield(_release(consumer, claimed))
         raise
     except Exception as exc:
         sentry_sdk.capture_exception(exc)
         attempts = int(job.get("_attempts", 0)) + 1
-        if attempts < MAX_ATTEMPTS:
-            log.warning("worker.job_retry", type=job.get("type"), attempt=attempts)
-            try:
-                await enqueue(redis, lane, {**job, "_attempts": attempts})
-            except (RedisError, OSError):
-                log.exception("worker.job_requeue_failed", type=job.get("type"))
-        else:
-            log.exception("worker.job_dropped", type=job.get("type"), attempts=attempts)
+        try:
+            if attempts < MAX_ATTEMPTS:
+                log.warning("worker.job_retry", type=job.get("type"), attempt=attempts)
+                await consumer.retry(claimed, {**job, "_attempts": attempts})
+            else:
+                log.exception("worker.job_dropped", type=job.get("type"), attempts=attempts)
+                await consumer.ack(claimed)
+        except (RedisError, OSError):
+            # Still in the processing list: recovered when this worker stops or is reaped.
+            log.exception("worker.job_requeue_failed", type=job.get("type"))
+        return
+    try:
+        await consumer.ack(claimed)
+    except (RedisError, OSError):
+        log.exception("worker.job_ack_failed", type=job.get("type"))
 
 
-async def _dequeue_unless_stopped(
-    redis: Redis, block_seconds: float, stop: asyncio.Event | None
-) -> tuple[Lane, Job] | None:
+async def _claim_unless_stopped(
+    consumer: Consumer, block_seconds: float, stop: asyncio.Event | None
+) -> Claimed | None:
     if stop is None:
-        return await dequeue_with_lane(redis, block_seconds)
+        return await consumer.next(block_seconds)
     if stop.is_set():
         return None
-    take = asyncio.ensure_future(dequeue_with_lane(redis, block_seconds))
+    take = asyncio.ensure_future(consumer.next(block_seconds))
     halt = asyncio.ensure_future(stop.wait())
     try:
         await asyncio.wait({take, halt}, return_when=asyncio.FIRST_COMPLETED)
     except asyncio.CancelledError:
-        # asyncio.wait never cancels its inputs: stop the BLPOP so it can't swallow a job,
-        # and hand back a job it already took. The caller's cancellation still propagates.
+        # asyncio.wait never cancels its inputs: stop the wait so it can't swallow a job,
+        # and hand back a job it already claimed. The caller's cancellation still propagates.
         if take.done() and not take.cancelled() and take.exception() is None:
             got = take.result()
             if got is not None:
-                await _return_job(redis, *got)
+                await _release(consumer, got)
         else:
             take.cancel()
         raise
@@ -129,21 +143,38 @@ async def _dequeue_unless_stopped(
     return None
 
 
-async def _return_job(redis: Redis, lane: Lane, job: Job) -> None:
-    # Logged first: if shutdown abandons this requeue, "returning" without a matching
-    # "returned" names the job whose return is unconfirmed.
-    log.info("worker.job_returning", lane=lane.value, type=job.get("type"))
+async def _release(consumer: Consumer, claimed: Claimed) -> None:
+    # Logged first: if shutdown abandons this hand-back, "returning" without a matching
+    # "returned" names the job whose return is unconfirmed (the reaper then recovers it).
+    log.info("worker.job_returning", lane=claimed.lane.value, type=claimed.job.get("type"))
     try:
-        await requeue_front(redis, lane, job)
-        log.info("worker.job_returned_on_shutdown", type=job.get("type"))
+        await consumer.release(claimed)
+        log.info("worker.job_returned_on_shutdown", type=claimed.job.get("type"))
     except (RedisError, OSError):
-        log.exception("worker.job_return_failed", type=job.get("type"))
+        log.exception("worker.job_return_failed", type=claimed.job.get("type"))
+
+
+def _session_scope(engine: AsyncEngine) -> Callable[[], AbstractAsyncContextManager[AsyncSession]]:
+    factory = session_factory(engine)
+
+    @asynccontextmanager
+    async def scope() -> AsyncGenerator[AsyncSession]:
+        async with factory() as session, session.begin():  # commits on success
+            yield session
+
+    return scope
 
 
 async def run_worker(
-    settings: Settings, stop: asyncio.Event, *, redis: Redis | None = None
+    settings: Settings,
+    stop: asyncio.Event,
+    *,
+    redis: Redis | None = None,
+    keys: RedisKeys | None = None,
+    chat: ChatService | None = None,
 ) -> None:
-    """Drain job lanes until ``stop`` is set. A passed-in ``redis`` stays open for its owner."""
+    """Drain job lanes until ``stop`` is set. A passed-in ``redis`` or ``chat`` stays open for
+    its owner; without ``chat`` the worker builds (and closes) its own."""
     token = secret(settings.telegram_bot_token)
     if not token:
         raise RuntimeError("BUDBYTE_TELEGRAM_BOT_TOKEN is required for the worker")
@@ -151,20 +182,47 @@ async def run_worker(
     own_redis = redis is None
     if redis is None:
         redis = redis_from_url(secret(settings.redis_url) or "", block_seconds=block_seconds)
+    keys = keys or RedisKeys(settings.redis_key_prefix)
     db_url = secret(settings.database_url)
     engine = make_engine(db_url) if db_url else None
     db_now = partial(engine_now, engine) if engine is not None else None
+    worker_id = uuid.uuid4().hex
+    consumer = Consumer(redis, keys, worker_id)
+    close_chat: Callable[[], Awaitable[None]] | None = None
 
-    log.info("worker.started", block_seconds=block_seconds)
+    log.info("worker.started", block_seconds=block_seconds, worker_id=worker_id)
     try:
+        if chat is None:
+            chat, close_chat = await build_chat_service(settings, redis, keys, engine)
         async with TelegramClient(token) as tg:
+            session_scope = _session_scope(engine) if engine is not None else None
+            ctx = CommandContext(
+                tg=tg,
+                redis=redis,
+                keys=keys,
+                settings=settings,
+                session_scope=session_scope,
+                db_now=db_now,
+            )
 
             async def handler(job: Job) -> None:
-                await handle_job(job, tg=tg, db_now=db_now)
+                await handle_job(job, ctx=ctx, chat=chat)
 
             while not stop.is_set():
-                await process_one(redis, handler=handler, block_seconds=block_seconds, stop=stop)
+                await process_one(consumer, handler=handler, block_seconds=block_seconds, stop=stop)
     finally:
+        if close_chat is not None:
+            try:
+                await close_chat()
+            except Exception:
+                log.exception("worker.chat_close_failed")
+        try:
+            returned = await asyncio.shield(consumer.release_all())
+            await consumer.deregister()
+            if returned:
+                log.info("worker.processing_returned", jobs=returned)
+        except (RedisError, OSError):
+            log.exception("worker.release_all_failed")  # the reaper recovers them
         if own_redis:
             await close(redis)
         if engine is not None:
@@ -187,4 +245,6 @@ def main() -> None:
                 signal.signal(sig, lambda _signum, _frame: stop.set())  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
         await run_worker(settings, stop)
 
-    asyncio.run(_run())
+    from budbyte_api import aio
+
+    aio.run(_run())

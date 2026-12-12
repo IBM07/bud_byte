@@ -11,7 +11,9 @@ from sqlalchemy.engine import Connection
 from budbyte_api.db import make_engine
 
 config = context.config
-target_metadata = None  # models arrive in Phase 2; migrations are hand-written
+from budbyte_api.models import Base  # noqa: E402
+
+target_metadata = Base.metadata
 
 
 def _run(connection: Connection) -> None:

@@ -2,10 +2,11 @@
 
 Ordered: most urgent first.
 
-Nothing is broken, and nothing is urgent. Phase status: [current-phase.md](current-phase.md).
+Nothing is broken. Phase 2 is in progress: [current-phase.md](current-phase.md).
 
 Worth doing soon (not blocking):
-1. **Decide ticket 14 timing** (UI quality pass now, or in Phase 8).
-2. Optional: Sentry (then its Render variable: [../services/render.md](../services/render.md)).
+1. **Owner tasks U1-U7** (provider keys, Langfuse, deploy env vars): [blocked-on-user.md](blocked-on-user.md). U7 is needed before the Phase 2 deploy.
+2. **Decide Phase 5 ticket 14 timing** (UI quality pass now, or in Phase 8).
+3. Optional: Sentry ([../services/observability.md](../services/observability.md)).
 
-While production is live, follow the shared-Redis safeguards in [../services/upstash.md](../services/upstash.md).
+While production is live, follow the Redis key-prefix rules in [../services/upstash.md](../services/upstash.md).

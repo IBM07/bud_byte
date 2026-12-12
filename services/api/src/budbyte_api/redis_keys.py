@@ -1,0 +1,73 @@
+"""Every Redis key BudByte uses, behind one prefix.
+
+Dev and prod share one Upstash database for now (docs/services/upstash.md), so every key is
+namespaced by ``Settings.redis_key_prefix`` (``prod:`` in production, ``dev:`` locally, a random
+prefix in tests). Never build a Redis key string anywhere else: add a method here.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class RedisKeys:
+    prefix: str
+
+    def _k(self, *parts: str | int) -> str:
+        return self.prefix + ":".join(str(p) for p in parts)
+
+    # --- queue (budbyte_api.queue / worker) ---
+    def queue(self, lane: str) -> str:
+        return self._k("queue", lane)
+
+    def queue_wake(self) -> str:
+        """LIST of wake tokens, one per pushed job: idle workers block on it, not on the lanes."""
+        return self._k("queue", "wake")
+
+    def processing(self, worker_id: str) -> str:
+        return self._k("processing", worker_id)
+
+    def workers(self) -> str:
+        """ZSET of worker_id -> last heartbeat (unix seconds); the reaper reads it."""
+        return self._k("workers")
+
+    # --- telegram webhook ---
+    def tg_update(self, update_id: int) -> str:
+        return self._k("tg", "update", update_id)
+
+    def tg_turn_reply(self, update_id: int) -> str:
+        """The finished reply and how much of it was sent, kept until delivery succeeds."""
+        return self._k("tg", "reply", update_id)
+
+    def tg_chat_rate(self, chat_id: int) -> str:
+        return self._k("rl", "tg", "chat", chat_id)
+
+    # --- auth ---
+    def login_code(self, code_hash: str) -> str:
+        return self._k("auth", "login", code_hash)
+
+    def auth_rate(self, scope: str, ident: str) -> str:
+        return self._k("rl", "auth", scope, ident)
+
+    # --- llm gateway / quota ---
+    def cooldown(self, provider: str, model: str) -> str:
+        return self._k("llm", "cooldown", provider, model)
+
+    def model_usage(self, day: str, provider: str, model: str) -> str:
+        return self._k("llm", "usage", day, provider, model)
+
+    def user_credits(self, day: str, user_id: str) -> str:
+        return self._k("llm", "credits", day, user_id)
+
+    def llm_cache(self, digest: str) -> str:
+        return self._k("llm", "cache", digest)
+
+    # --- chat ---
+    def turn_lock(self, user_id: str) -> str:
+        """Per-user lock: one agent turn at a time per conversation thread (spec D5)."""
+        return self._k("chat", "turn_lock", user_id)
+
+    def tg_turn_done(self, update_id: int) -> str:
+        """Set once the Telegram reply for this update was sent (at-least-once dedupe)."""
+        return self._k("tg", "turn_done", update_id)

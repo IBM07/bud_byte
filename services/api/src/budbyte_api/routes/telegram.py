@@ -7,10 +7,11 @@ from typing import Any
 
 import structlog
 from fastapi import APIRouter, Header, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from redis.exceptions import WatchError
 
-from budbyte_api.queue import Lane, encode_job
+from budbyte_api.queue import Lane, push_commands
+from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings, secret
 
 router = APIRouter(tags=["telegram"])
@@ -27,17 +28,36 @@ class TgChat(BaseModel):
     type: str
 
 
+class TgUser(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: int
+    username: str | None = None
+    first_name: str | None = None
+
+
 class TgMessage(BaseModel):
     model_config = ConfigDict(extra="ignore")
     message_id: int
     chat: TgChat
     text: str | None = None
+    from_: TgUser | None = Field(default=None, alias="from")
+
+
+class TgCallback(BaseModel):
+    """An inline button press."""
+
+    model_config = ConfigDict(extra="ignore")
+    id: str
+    from_: TgUser = Field(alias="from")
+    message: TgMessage | None = None
+    data: str | None = None
 
 
 class TgUpdate(BaseModel):
     model_config = ConfigDict(extra="ignore")
     update_id: int
     message: TgMessage | None = None
+    callback_query: TgCallback | None = None
 
 
 class Ack(BaseModel):
@@ -48,9 +68,9 @@ def _eq(a: str | None, b: str | None) -> bool:
     return a is not None and b is not None and hmac.compare_digest(a.encode(), b.encode())
 
 
-async def _within_rate_limit(redis: Any, chat_id: int) -> bool:
+async def _within_rate_limit(redis: Any, keys: RedisKeys, chat_id: int) -> bool:
     """Fixed-window limiter per chat. Protects free-tier quotas from a single noisy chat."""
-    key = f"rl:tg:chat:{chat_id}"
+    key = keys.tg_chat_rate(chat_id)
     # One MULTI: create the window with its TTL (SET NX EX) and count in it, so a new counter
     # never exists without a TTL and concurrent requests cannot shift the window.
     async with redis.pipeline(transaction=True) as pipe:
@@ -64,7 +84,9 @@ async def _within_rate_limit(redis: Any, chat_id: int) -> bool:
     return int(count) <= CHAT_RATE_LIMIT_PER_MINUTE
 
 
-async def _claim_and_enqueue(redis: Any, dedupe_key: str, job: dict[str, Any]) -> bool:
+async def _claim_and_enqueue(
+    redis: Any, keys: RedisKeys, dedupe_key: str, job: dict[str, Any]
+) -> bool:
     """Mark the update seen AND queue its job in one transaction. False if already seen.
 
     Both writes land together or not at all, so a failure (or a lost reply) can never leave
@@ -77,7 +99,7 @@ async def _claim_and_enqueue(redis: Any, dedupe_key: str, job: dict[str, Any]) -
                 return False
             pipe.multi()
             pipe.set(dedupe_key, "1", ex=DEDUPE_TTL_SECONDS)
-            pipe.rpush(Lane.INTERACTIVE.key, encode_job(job))
+            push_commands(pipe, keys, Lane.INTERACTIVE, job)
             await pipe.execute()
         except WatchError:
             # Usually a concurrent delivery of the same update claimed it first, but redis-py
@@ -87,6 +109,57 @@ async def _claim_and_enqueue(redis: Any, dedupe_key: str, job: dict[str, Any]) -
                 return False
             raise
     return True
+
+
+async def ingest_update(redis: Any, keys: RedisKeys, raw: object) -> None:
+    """Validate, filter, de-duplicate, rate-limit and enqueue one Telegram update.
+
+    Shared by the webhook and ``budbyte-dev-poll``. Unusable updates are dropped (logged);
+    storage errors propagate so the caller (Telegram's retry, or the poller) can retry.
+    """
+    try:
+        update = TgUpdate.model_validate(raw)
+    except ValidationError:
+        # Acknowledge so Telegram does not retry an update we will never understand.
+        log.warning("tg.update.unparseable")
+        return
+
+    press = update.callback_query
+    msg = press.message if press else update.message
+    # v1 handles private chats only; groups are ignored (abuse surface).
+    if msg is None or msg.chat.type != "private":
+        return
+
+    dedupe_key = keys.tg_update(update.update_id)
+    # Cheap early exit so Telegram retries of a queued update don't spend the chat's quota.
+    # Not the source of truth: _claim_and_enqueue re-checks atomically.
+    if await redis.exists(dedupe_key):
+        log.info("tg.update.duplicate", update_id=update.update_id)
+        return
+    if not await _within_rate_limit(redis, keys, msg.chat.id):
+        log.warning("tg.update.rate_limited", chat_id=msg.chat.id)
+        return
+
+    # For a button press the message is the bot's own, so the sender comes from the press.
+    sender = press.from_ if press else msg.from_
+    job: dict[str, Any] = {
+        "type": "tg.callback" if press else "tg.message",
+        "update_id": update.update_id,
+        "chat_id": msg.chat.id,
+        "message_id": msg.message_id,
+        "from_id": sender.id if sender else msg.chat.id,
+        "username": sender.username if sender else None,
+        "first_name": sender.first_name if sender else None,
+    }
+    if press:
+        job |= {"callback_id": press.id, "data": press.data or ""}
+    else:
+        job["text"] = msg.text or ""
+    # Any exception propagates with nothing claimed, so a retry is processed.
+    if not await _claim_and_enqueue(redis, keys, dedupe_key, job):
+        log.info("tg.update.duplicate", update_id=update.update_id)
+        return
+    log.info("tg.update.enqueued", update_id=update.update_id)
 
 
 @router.post("/tg/webhook/{path_secret}", response_model=Ack, include_in_schema=False)
@@ -104,38 +177,9 @@ async def telegram_webhook(
         raise HTTPException(status_code=401)
 
     try:
-        update = TgUpdate.model_validate(await request.json())
-    except (ValidationError, ValueError):
-        # Acknowledge so Telegram does not retry an update we will never understand.
+        raw = await request.json()
+    except ValueError:
         log.warning("tg.update.unparseable")
         return Ack(ok=True)
-
-    msg = update.message
-    # v1 handles private chats only; groups are ignored (abuse surface).
-    if msg is None or msg.chat.type != "private":
-        return Ack(ok=True)
-
-    redis = request.app.state.redis
-    dedupe_key = f"tg:update:{update.update_id}"
-    # Cheap early exit so Telegram retries of a queued update don't spend the chat's quota.
-    # Not the source of truth: _claim_and_enqueue re-checks atomically.
-    if await redis.exists(dedupe_key):
-        log.info("tg.update.duplicate", update_id=update.update_id)
-        return Ack(ok=True)
-    if not await _within_rate_limit(redis, msg.chat.id):
-        log.warning("tg.update.rate_limited", chat_id=msg.chat.id)
-        return Ack(ok=True)
-
-    job: dict[str, Any] = {
-        "type": "tg.message",
-        "update_id": update.update_id,
-        "chat_id": msg.chat.id,
-        "message_id": msg.message_id,
-        "text": msg.text or "",
-    }
-    # Any exception propagates as a 500 with nothing claimed, so Telegram's retry is processed.
-    if not await _claim_and_enqueue(redis, dedupe_key, job):
-        log.info("tg.update.duplicate", update_id=update.update_id)
-        return Ack(ok=True)
-    log.info("tg.update.enqueued", update_id=update.update_id)
+    await ingest_update(request.app.state.redis, request.app.state.keys, raw)
     return Ack(ok=True)
