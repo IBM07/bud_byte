@@ -12,7 +12,7 @@
 | No Docker on the dev PC | Integration tests and the Docker build run only in CI | Accepted; CI covers them |
 | Windows: stopping `pnpm start` can leave the `node` child holding port 3100 | Playwright then reuses the stale server and the smoke test fails | Kill the leftover `node` process on 3100 before running e2e locally |
 | Memory search is plain substring matching in preview | Searching "coffee" finds it, "gift ideas" does not | Phase 3 swaps in hybrid vector + full-text search |
-| No unit-test runner in `apps/web` yet | `lib/diff.ts` is covered only through e2e | Add Vitest in ticket 14 (quality pass) |
+| `apps/web` unit tests run on Node's built-in runner (`pnpm --filter @budbyte/web test:unit`, landing engine and pure modules), but app modules such as `lib/diff.ts` have none | `lib/diff.ts` is covered only through e2e | Add unit tests for app modules in ticket 14 (quality pass); no new runner needed |
 | Board drag doesn't auto-scroll the page | On phones, dragging from Upcoming to Today needs Today on screen | Use the Move menu; add edge auto-scroll in ticket 14 if it bothers testers |
 | The Approvals nav badge doesn't drop after you decide | Badge still says 2 until the next page load | Shared client state or a revalidate once the real API lands (Phase 6) |
 | The theme switch radios don't support arrow keys yet | Keyboard users tab through all three options | Move it onto the same roving-tabindex pattern as `FilterPills` in ticket 14 |
@@ -24,7 +24,7 @@
 | Windows: `taskkill` from Git Bash can silently fail to stop `next start` | A stale server keeps serving the old build on the port | Use PowerShell `Stop-Process` (via `Get-NetTCPConnection -LocalPort <port>`) |
 | Preview data adds 600 ms latency on purpose | `/today` LCP ~1.2 to 1.5 s in probes | Goes away when real data lands (Phase 2+) |
 | Mobile at 4x CPU throttle: one ~150 ms hydration task on `/`, scroll tasks 59-81 ms | Slight jank risk on low-end phones | Revisit in ticket 14 (split the stacked story's in-view work) |
-| No axe run yet | Contrast and focus were checked by eye and probe, not by axe | Ticket 14 |
+| No standalone axe run yet (app or landing) | Contrast and focus checked by eye and probe; Lighthouse accessibility is 100 on the landing, which runs only a subset of axe rules | Ticket 14 (landing ticket 06 waived it) |
 | Screens other than chat, sign-in and account settings still run on sample data | Their changes are not saved; they carry a "Preview data" badge | Phases 3, 4 and 6 |
 | A shutdown in the middle of a Telegram turn can record the message twice | Rare: the redelivered job runs the turn again | Pass a message id derived from the update into the graph (Phase 3) |
 | A Telegram message sent while a web reply is still running (over 30 s) is not processed | The bot asks the user to send it again | Queue it instead, if it happens in practice |
@@ -41,3 +41,4 @@
 | Landing: tall cards (chat, trust, FAQ, closer) cover up to 45% of the screen | By design; the rest stay at 30-34% | Accepted (owner chose the caption bar) |
 | Secret scan (gitleaks) flags the invented login code in `services/api/tests/test_logging.py` (commit `0be82a7`) | CI on that `main` commit is red; later pushes are green because the push scan covers only the newest commit, so any change to that file will trip it again | Add the finding's fingerprint to `.gitleaksignore`, or use an obviously fake value (retro 02) |
 | CodeRabbit and Sourcery skip big PRs on this repo | PR #13 got neither (CodeRabbit: under 10 stars; Sourcery: over 150,000 diff characters) | Local `/code-review` + security pass are the gate; tick "Trigger review" on CodeRabbit when wanted |
+| Landing performance not measured on a real phone or a discrete GPU | All numbers come from one Intel iGPU and a throttled desktop viewport; the owner's phone check was visual | Measure fps and the governor level on a real phone and a discrete GPU (`?debug` shows them) |

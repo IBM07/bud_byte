@@ -16,7 +16,7 @@ Plan: approved 2026-12-11 (bottom caption bar). Docs: `docs/frontend/landing.md`
 
 ## Verified
 - 139 unit, 116 e2e (CI mode, 2 workers), lint, types, personal-email check. PR CI all green; Vercel deployed; Render redeployed the same commit and `/readyz` ok.
-- Live https://budbyte.vercel.app at 1440x900 and 390x844 in real Chrome: 3D reached its first frame, 0 console errors, "Try it" -> sign-in.
+- The live site (`docs/services/vercel.md`) at 1440x900 and 390x844 in real Chrome: 3D reached its first frame, 0 console errors, "Try it" -> sign-in.
 
 ## Left (see `docs/status/known-issues.md`)
 - Lighthouse not re-run on the merged build.

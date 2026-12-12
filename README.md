@@ -4,7 +4,7 @@
 
 BudByte is an open-source AI companion for forgetful and busy people. Tell it things once and it remembers them. It notices the promises you make, nudges you at the right moment, and with your approval does tasks on your Windows PC. You can control all of it from Telegram while you're away.
 
-**Status:** early preview, live at https://budbyte.vercel.app: Telegram sign-in and chat work; memory, nudges and desktop actions are still to come. Details: [current phase](docs/status/current-phase.md) and [where things run](docs/services/README.md). See the [roadmap](#roadmap).
+**Status:** early preview, live ([web](docs/services/vercel.md), [api](docs/services/render.md)): Telegram sign-in and chat work; memory, nudges and desktop actions are still to come. Details: [current phase](docs/status/current-phase.md) and [where things run](docs/services/README.md). See the [roadmap](#roadmap).
 
 ## Architecture
 ```
