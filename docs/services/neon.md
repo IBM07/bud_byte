@@ -13,7 +13,9 @@ Neon hosts BudByte's database: users, memories (with vector search), to-dos, app
 | Services enabled | Postgres database only. Object storage, Functions, AI gateway, Realtime and Better Auth are **off** on purpose. |
 | Database / role | `neondb` / `neondb_owner` (Neon defaults) |
 | Connection | **Pooled** endpoint (host contains `-pooler`), `sslmode=require` |
-| Where the URL lives | `.env` as `BUDBYTE_DATABASE_URL` (gitignored). Also `.env.prod` (gitignored) and the Render service environment. Never in code, logs or docs. |
+| Project id | `morning-river-09870491` (owner's Neon account) |
+| Branches | `production` (`br-sparkling-scene-bbdkq17v`, default, host `ep-young-wave-…`): `.env.prod` and Render. `dev` (`br-rough-silence-bb8rgm4d`, host `ep-long-recipe-…`, created 2026-12-12 from `production`): `.env`. |
+| Where the URL lives | `.env` as `BUDBYTE_DATABASE_URL` (dev branch, gitignored). `.env.prod` (gitignored) and the Render service environment hold the production branch. Never in code, logs or docs. |
 
 ## Free plan limits to remember
 - 1 GB storage, 10 branches per project, autoscaling up to 2 CU.
@@ -39,3 +41,12 @@ On boot the API runs Alembic migrations under an advisory lock (`CREATE EXTENSIO
 - Connection times out the first time: the database was asleep. Retry once.
 - `/readyz` says `database: timeout` when the api runs on the dev PC: usually network distance (see known-issues), but don't assume it. Check with a direct query (Re-check later, above): if that also fails or takes more than ~10 s, look at the Neon console (project suspended, compute limits, outage).
 - `too many connections`: make sure the URL is the pooled one.
+
+## Dev branch (2026-12-12)
+Local work uses the `dev` branch, so a local api boot can no longer migrate production (the cause of the 2026-12-11 outage, see `docs/status/deploy-log-2026-12-12.md`).
+- It started as a full copy of `production`. That's fine while the only data is the owner's. Before real users, recreate it as a schema-only branch and run `alembic stamp head` (a schema-only branch has an empty version table, so the next boot would try to recreate the tables), or use a separate project.
+- Its compute scales to zero when idle and shares the free plan's compute hours.
+- Neon CLI: `npx neonctl@latest` (no global install); sign in with `npx neonctl auth` in a browser already signed in to the owner's Neon account. List: `npx neonctl branches list --project-id morning-river-09870491`.
+- Reset dev to a fresh copy of production: `npx neonctl branches reset dev --parent --project-id morning-river-09870491` (destroys dev's own changes; ask the owner first).
+- Get its URL without printing it: `npx neonctl connection-string dev --project-id morning-river-09870491 --pooled > <file>`, then the owner pastes it into `.env`.
+- Check which branch `.env` points at by printing only the host: `ep-long-recipe-…` is dev, `ep-young-wave-…` is production.

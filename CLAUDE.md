@@ -9,7 +9,7 @@
 - LLMs: only via `budbyte_api.llm.gateway` (ADR 0002). Chain: Groq, Gemini, Mistral, OpenRouter :free, NVIDIA NIM, Cloudflare Workers AI. Cerebras (trial only) and GitHub Models (retired) are NOT free. Never hard-code one provider. Thin in-house gateway, not LiteLLM: ADR 0004. Web login: ADR 0005.
 - Hosting: Render free (api + in-process worker) + Upstash Redis + Neon Postgres/pgvector + Vercel web (ADR 0001). Live details (URLs, IDs, env vars): `docs/services/README.md`. Production values: `.env.prod` (gitignored). Docs keep one home per fact: `docs/status/README.md`.
 - Shared Redis: production uses the dev Upstash database; every key carries `BUDBYTE_REDIS_KEY_PREFIX` (`prod:` / `dev:`). A local worker is OK only with a non-prod prefix; test Telegram locally with the dev bot via `budbyte-dev-poll`, never by pointing the dev bot webhook at a local api. Details: `docs/services/upstash.md`.
-- Database: api boot runs migrations. Until `docs/status/blocked-on-user.md` U8 is done, dev and prod share one Neon DB, so before booting the api locally with a new migration, stop and tell the owner: it would migrate production. After U8, check that `.env` points at the dev branch.
+- Database: api boot runs migrations. `.env` uses the Neon `dev` branch, `.env.prod` and Render the `production` branch (`docs/services/neon.md`). Before booting the api locally with a new migration, check `.env` points at dev (print only the host).
 - Cost: everything FREE, no credit card. Sleeping hosts / paused DBs are acceptable. Flag anything that silently needs a card.
 - Privacy: disclosed upfront (data may be stored); not a design constraint.
 - Open source (MIT) intended. Solo dev.
