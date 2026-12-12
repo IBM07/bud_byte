@@ -1,60 +1,70 @@
 import { Check } from "lucide-react";
 
+import { LlmTierBadge } from "@/components/ui/llm-tier-badge";
 import { Card } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
-import type { Quota } from "@/lib/data/types";
+import type { LlmTier, Usage } from "@/lib/data/types";
+import { LLM_TIERS } from "@/lib/llm-tier";
 
 import { SettingsSection } from "./section";
 
-/** The degradation ladder (plan §5), in the order BudByte steps down. */
-const LADDER: { mode: Quota["mode"]; label: string; meaning: string }[] = [
-  { mode: "full", label: "Full speed", meaning: "The best free models answer you." },
-  { mode: "small-models", label: "Lighter models", meaning: "Smaller models keep things going when the free limits get tight." },
-  { mode: "no-llm", label: "Basic mode", meaning: "No AI: reminders, search and to-dos still work." },
-  { mode: "queued", label: "Queued", meaning: "Messages wait in line and get answered when capacity is back." },
-];
+/** The degradation ladder, in the order BudByte steps down. Copy lives in lib/llm-tier.ts. */
+const LADDER: LlmTier[] = ["full", "small", "no_llm", "queued"];
 
-export function UsageSection({ quota }: { quota: Quota }) {
-  const share = Math.min(1, quota.usedToday / quota.dailyLimit);
-  const current = LADDER.findIndex((s) => s.mode === quota.mode);
+export function UsageSection({ usage }: { usage: Usage }) {
+  const { credits_used: used, credits_limit: limit } = usage;
+  const capped = !usage.byok && limit > 0;
+  const share = capped ? Math.min(1, used / limit) : 0;
+  const current = LADDER.indexOf(usage.tier);
 
   return (
     <SettingsSection
       id="usage"
       title="Usage today"
-      description="BudByte runs on free AI providers shared by everyone, so each person gets a daily allowance. It resets at midnight UTC."
+      description="BudByte runs on free AI providers shared by everyone, so each person gets a daily allowance of credits. It resets at midnight UTC."
     >
       <Card>
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[1.1875rem] font-semibold">
-            {quota.usedToday} of {quota.dailyLimit} messages used
+            {capped ? `${used} of ${limit} credits used` : `${used} credits used today`}
           </p>
-          <p className="text-[0.9375rem] text-fg-muted">{quota.dailyLimit - quota.usedToday} left today</p>
+          <LlmTierBadge tier={usage.tier} />
         </div>
-        <div
-          role="meter"
-          aria-label="Messages used today"
-          aria-valuemin={0}
-          aria-valuemax={quota.dailyLimit}
-          aria-valuenow={quota.usedToday}
-          aria-valuetext={`${quota.usedToday} of ${quota.dailyLimit}`}
-          className="mt-3 h-2.5 overflow-hidden rounded-full bg-surface-2"
-        >
-          <div
-            className={cn("h-full origin-left rounded-full", share > 0.85 ? "bg-warning" : "bg-primary")}
-            style={{ transform: `scaleX(${share})` }}
-          />
-        </div>
+        {capped && (
+          <>
+            <div
+              role="meter"
+              aria-label="Credits used today"
+              aria-valuemin={0}
+              aria-valuemax={limit}
+              aria-valuenow={Math.min(used, limit)}
+              aria-valuetext={`${used} of ${limit}`}
+              className="mt-3 h-2.5 overflow-hidden rounded-full bg-surface-2"
+            >
+              <div
+                className={cn("h-full origin-left rounded-full", share > 0.85 ? "bg-warning" : "bg-primary")}
+                style={{ transform: `scaleX(${share})` }}
+              />
+            </div>
+            <p className="mt-2 text-[0.9375rem] text-fg-muted">{Math.max(0, limit - used)} left today</p>
+          </>
+        )}
+        {usage.byok && (
+          <p className="mt-3 rounded-md bg-primary-soft px-3 py-2 text-[0.9375rem]">
+            You&apos;re using your own key, so the daily allowance doesn&apos;t apply to you.
+          </p>
+        )}
 
         <h3 className="mt-6 font-sans text-[1rem] font-semibold tracking-normal [font-variation-settings:normal]">
           When the free limits run low
         </h3>
         <ol className="mt-2 flex flex-col gap-2">
-          {LADDER.map((step, i) => {
+          {LADDER.map((tier, i) => {
+            const step = LLM_TIERS[tier];
             const active = i === current;
             return (
               <li
-                key={step.mode}
+                key={tier}
                 aria-current={active ? "step" : undefined}
                 className={cn(
                   "flex items-start gap-3 rounded-md px-3 py-2",
@@ -79,9 +89,11 @@ export function UsageSection({ quota }: { quota: Quota }) {
             );
           })}
         </ol>
-        <p className="mt-4 text-[0.9375rem] text-fg-muted">
-          Adding your own provider key (below) lifts your limit and puts your key first.
-        </p>
+        {!usage.byok && (
+          <p className="mt-4 text-[0.9375rem] text-fg-muted">
+            Adding your own provider key (below) lifts your limit and puts your key first.
+          </p>
+        )}
       </Card>
     </SettingsSection>
   );

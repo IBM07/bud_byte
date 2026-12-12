@@ -46,6 +46,7 @@ export function DataSection() {
   return (
     <SettingsSection
       id="data"
+      preview
       title="Your data"
       description="BudByte stores what you tell it so it can remember for you. Free AI providers may use messages to improve their models."
     >

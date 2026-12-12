@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, cast
 
 import fakeredis
 import httpx
@@ -11,6 +12,7 @@ from asgi_lifespan import LifespanManager
 from pydantic import SecretStr
 
 from budbyte_api.main import create_app
+from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
 
 # Tests must never pick up the developer's real .env (DB URLs, Sentry DSN, bot tokens).
@@ -42,7 +44,13 @@ def settings() -> Settings:
         telegram_path_secret=SecretStr(PATH_SECRET),
         sentry_dsn=None,  # the client fixture must never initialise a real Sentry client
         run_migrations_on_startup=False,
+        redis_key_prefix=f"t{uuid.uuid4().hex[:8]}:",
     )
+
+
+@pytest.fixture
+def keys(settings: Settings) -> RedisKeys:
+    return RedisKeys(settings.redis_key_prefix)
 
 
 @pytest.fixture
@@ -72,3 +80,9 @@ def tg_update(update_id: int = 1, text: str = "hi", chat_id: int = 42) -> dict[s
             "text": text,
         },
     }
+
+
+async def stored_keys(r: fakeredis.FakeAsyncRedis, pattern: str = "*") -> list[str]:
+    """Every key matching ``pattern`` (typed: redis-py's scan stubs are partly unknown)."""
+    found: list[str] = await cast(Any, r).keys(pattern)
+    return found

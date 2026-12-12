@@ -1,17 +1,292 @@
-// Tiny stand-in for the BudByte API so the web smoke test runs without Python.
+// Stateful stand-in for the BudByte API so the web e2e suite runs without Python.
+// Mirrors the Phase 2 contract (.scratch/phase-2-auth-gateway-chat/spec.md): Telegram login codes,
+// session cookie, /me, provider keys (BYOK), usage, and chat with an SSE stream.
+//
+// State is per session so parallel tests never see each other's data. Tests create a session by
+// sending a cookie `bb_session=e2e-<anything>` (see e2e/fixtures.ts); real sign-in flows create `mock-*` ones.
+//
+// Test controls (not part of the real API):
+//   POST /__mock/state  with header x-mock-session: JSON {tier, creditsUsed, creditsLimit, messages, append}
+//                       (append: messages added after the existing ones, like a turn from Telegram)
+//   cookie mock_login=expired|conflict|fast-expiry|hold   changes how the next login code resolves
+//   chat text "!error:<busy|quota|providers_down|internal>" answers with an SSE error event
+//   chat text "!drop" ends the stream without a done event
+//   chat text "!lost" saves the message, then ends the stream before the first token
+//   chat text "!signout-drop" saves the message, ends the session, then ends the stream
+//   chat text "!saved-error:<code>" saves the message, then answers with an SSE error event
+//   chat text "!cut" streams one token, then ends the stream; the server still saves the full reply
+//   state clockSkewMs: the server's timestamps run this far off the browser's clock
+import crypto from "node:crypto";
 import http from "node:http";
 
 const port = Number(process.env.MOCK_API_PORT ?? 8765);
-const routes = {
-  "/healthz": [200, { status: "ok", version: "0.1.0-mock" }],
-  "/readyz": [200, { status: "ok", checks: { database: "ok", redis: "ok" } }],
+const WEB_ORIGIN = process.env.MOCK_WEB_ORIGIN ?? `http://localhost:${process.env.WEB_PORT ?? 3100}`;
+const TOKEN_DELAY_MS = Number(process.env.MOCK_TOKEN_DELAY_MS ?? 80);
+
+/** @type {Map<string, ReturnType<typeof newState>>} */
+const sessions = new Map();
+/** @type {Map<string, { polls: number; mode: string; expiresAt: number }>} */
+const codes = new Map();
+
+const PROVIDERS = [
+  { id: "groq", label: "Groq", shared_available: true },
+  { id: "gemini", label: "Google Gemini", shared_available: true },
+  { id: "mistral", label: "Mistral", shared_available: true },
+  { id: "openrouter", label: "OpenRouter (free models)", shared_available: true },
+  { id: "nvidia", label: "NVIDIA NIM", shared_available: false },
+];
+
+const ME = {
+  id: "u_mock",
+  display_name: "Sam",
+  timezone: "Europe/London",
+  is_admin: false,
+  identities: [{ kind: "telegram", username: "sam_mock" }],
 };
 
-http
-  .createServer((req, res) => {
-    const hit = routes[req.url ?? ""];
-    const [code, body] = hit ?? [404, { detail: "Not Found" }];
-    res.writeHead(code, { "content-type": "application/json" });
-    res.end(JSON.stringify(body));
-  })
-  .listen(port, () => console.log(`mock api on ${port}`));
+function newState() {
+  const now = Date.now();
+  return {
+    timezone: ME.timezone,
+    keys: new Map(), // provider id -> last4
+    tier: "full",
+    creditsUsed: 37,
+    creditsLimit: 120,
+    messages: [
+      { id: "m1", role: "user", text: "when is Sam's birthday again?", at: new Date(now - 7_200_000).toISOString(), channel: "telegram" },
+      {
+        id: "m2",
+        role: "buddy",
+        text: "3 December. Want me to remind you a week before?",
+        at: new Date(now - 7_195_000).toISOString(),
+        channel: "telegram",
+      },
+    ],
+  };
+}
+
+function cookies(req) {
+  const out = {};
+  for (const part of (req.headers.cookie ?? "").split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+  }
+  return out;
+}
+
+function sessionFor(req) {
+  const token = req.headers["x-mock-session"] ?? cookies(req).bb_session;
+  if (typeof token !== "string" || !token) return null;
+  if (!sessions.has(token) && token.startsWith("e2e-")) sessions.set(token, newState());
+  return sessions.get(token) ?? null;
+}
+
+function send(res, code, body, headers = {}) {
+  if (body === undefined) {
+    res.writeHead(code, headers);
+    res.end();
+    return;
+  }
+  res.writeHead(code, { "content-type": "application/json", ...headers });
+  res.end(JSON.stringify(body));
+}
+
+async function readJson(req) {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+  } catch {
+    return {};
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sse = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+
+async function chat(req, res, state) {
+  const { text = "" } = await readJson(req);
+  if (typeof text !== "string" || text.length < 1 || text.length > 4000) return send(res, 422, { detail: "invalid text" });
+  res.writeHead(200, {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "no-cache, no-transform",
+    connection: "keep-alive",
+    "x-accel-buffering": "no",
+  });
+  res.flushHeaders();
+
+  const forced = /^!error:(\w+)/.exec(text);
+  if (forced) {
+    await sleep(TOKEN_DELAY_MS);
+    sse(res, "error", { code: forced[1], message: `mock ${forced[1]}` });
+    return res.end();
+  }
+  if (text.startsWith("!drop")) {
+    await sleep(TOKEN_DELAY_MS);
+    return res.end();
+  }
+
+  const now = Date.now();
+  // The server's clock, which a test can set off from the browser's.
+  const serverAt = () => new Date(Date.now() + (state.clockSkewMs ?? 0)).toISOString();
+  state.messages.push({ id: `u${now}`, role: "user", text, at: serverAt(), channel: "web" });
+  if (text.startsWith("!lost")) {
+    // The server got the message, then the connection dropped before the first token.
+    await sleep(TOKEN_DELAY_MS);
+    return res.end();
+  }
+  if (text.startsWith("!signout-drop")) {
+    // The session ends while the message is in flight, then the connection drops.
+    state.revoked = true; // not deleted: test sessions (e2e-*) would be recreated on the next request
+    await sleep(TOKEN_DELAY_MS);
+    return res.end();
+  }
+  const savedError = /^!saved-error:(\w+)/.exec(text);
+  if (savedError) {
+    // The message was saved, then the turn failed before the first token.
+    await sleep(TOKEN_DELAY_MS);
+    sse(res, "error", { code: savedError[1], message: `mock ${savedError[1]}` });
+    return res.end();
+  }
+  const tokens =
+    state.tier === "no_llm"
+      ? ["I'm on a tight budget right now, so I can't think deeply until tomorrow. I still logged your message."]
+      : ["Got it. ", "I'll keep ", "that in ", "mind."];
+  const cut = text.startsWith("!cut");
+  let reply = "";
+  for (const [i, t] of tokens.entries()) {
+    await sleep(TOKEN_DELAY_MS);
+    reply += t;
+    if (!cut || i === 0) sse(res, "token", { text: t });
+  }
+  const id = `b${now}`;
+  const todo = /remind me to (.+)/i.exec(text);
+  const chips = todo ? [{ type: "commitment", id: `c${now}`, label: todo[1].replace(/\.$/, ""), dueAt: null }] : [];
+  state.messages.push({ id, role: "buddy", text: reply, at: serverAt(), channel: "web" });
+  if (cut) return res.end(); // the browser lost the stream after one token; the server finished the turn
+  state.creditsUsed += 1;
+  sse(res, "done", { message_id: id, tier: state.tier, chips });
+  res.end();
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url ?? "/", "http://mock");
+  const path = url.pathname;
+  const method = req.method ?? "GET";
+
+  if (path === "/healthz") return send(res, 200, { status: "ok", version: "0.1.0-mock" });
+  if (path === "/readyz") return send(res, 200, { status: "ok", checks: { database: "ok", redis: "ok" } });
+
+  // Origin check, like the real API: state-changing requests with a session cookie must come from the web origin.
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && !path.startsWith("/__mock") && cookies(req).bb_session) {
+    if (req.headers.origin !== WEB_ORIGIN) return send(res, 403, { error: "origin" });
+  }
+
+  if (path === "/__mock/state" && method === "POST") {
+    const state = sessionFor(req);
+    if (!state) return send(res, 401, { detail: "no session" });
+    const { append, ...patch } = await readJson(req);
+    Object.assign(state, patch);
+    if (Array.isArray(append)) state.messages.push(...append);
+    return send(res, 204);
+  }
+
+  if (path === "/auth/telegram/start" && method === "POST") {
+    const code = crypto.randomBytes(16).toString("base64url");
+    const mode = cookies(req).mock_login ?? "ok";
+    const ttl = mode === "fast-expiry" ? 3_000 : 600_000;
+    codes.set(code, { polls: 0, mode, expiresAt: Date.now() + ttl });
+    return send(res, 200, {
+      code,
+      deep_link: `https://t.me/budbyte_mock_bot?start=login_${code}`,
+      expires_at: new Date(Date.now() + ttl).toISOString(),
+      match_number: "47",
+    });
+  }
+
+  if (path === "/auth/telegram/status" && method === "POST") {
+    const { code = "" } = await readJson(req);
+    const entry = codes.get(code);
+    if (!entry || entry.expiresAt < Date.now()) return send(res, 200, { status: "expired" });
+    entry.polls += 1;
+    // The user "taps Start in Telegram" between the first and second poll.
+    if (entry.polls < 2) return send(res, 200, { status: "pending" });
+    if (entry.mode === "expired") return send(res, 200, { status: "expired" });
+    if (entry.mode === "conflict") return send(res, 200, { status: "conflict" });
+    if (entry.mode === "denied") return send(res, 200, { status: "denied" });
+    if (entry.mode === "fast-expiry" || entry.mode === "hold") return send(res, 200, { status: "pending" });
+    codes.delete(code);
+    const token = `mock-${crypto.randomBytes(12).toString("base64url")}`;
+    sessions.set(token, newState());
+    return send(res, 200, { status: "done", user: ME }, { "set-cookie": `bb_session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400` });
+  }
+
+  const state = sessionFor(req);
+  if (!state || state.revoked) return send(res, 401, { detail: "Not authenticated" });
+
+  if (path === "/me" && method === "GET") return send(res, 200, { ...ME, timezone: state.timezone });
+  if (path === "/me" && method === "PATCH") {
+    const { timezone } = await readJson(req);
+    // Like the real API: only real IANA names are accepted.
+    let valid = typeof timezone === "string" && timezone.length <= 64;
+    try {
+      if (valid) new Intl.DateTimeFormat("en", { timeZone: timezone });
+    } catch {
+      valid = false;
+    }
+    if (!valid) return send(res, 422, { detail: "unknown time zone" });
+    state.timezone = timezone;
+    return send(res, 200, { ...ME, timezone });
+  }
+
+  if (path === "/auth/logout" && method === "POST") {
+    const token = cookies(req).bb_session;
+    if (token) sessions.delete(token);
+    return send(res, 204, undefined, { "set-cookie": "bb_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" });
+  }
+
+  if (path === "/settings/providers" && method === "GET") {
+    return send(
+      res,
+      200,
+      PROVIDERS.map((p) => ({ ...p, byok: state.keys.has(p.id) ? { last4: state.keys.get(p.id) } : null })),
+    );
+  }
+
+  const prov = /^\/settings\/providers\/([\w-]+)$/.exec(path);
+  if (prov) {
+    const id = prov[1];
+    if (!PROVIDERS.some((p) => p.id === id)) return send(res, 404, { detail: "unknown provider" });
+    if (method === "PUT") {
+      const { api_key: key = "" } = await readJson(req);
+      if (key.includes("unavailable")) return send(res, 422, { error: "provider_unavailable" });
+      if (key.includes("flaky")) return send(res, 502, { error: "validation_failed" });
+      if (key.includes("invalid")) return send(res, 422, { error: "invalid_key" });
+      state.keys.set(id, String(key).slice(-4));
+      return send(res, 204);
+    }
+    if (method === "DELETE") {
+      state.keys.delete(id);
+      return send(res, 204);
+    }
+  }
+
+  if (path === "/usage/today" && method === "GET") {
+    return send(res, 200, {
+      tier: state.tier,
+      credits_used: state.creditsUsed,
+      credits_limit: state.creditsLimit,
+      byok: state.keys.size > 0,
+    });
+  }
+
+  if (path === "/chat/messages" && method === "GET") {
+    const limit = Number(url.searchParams.get("limit") ?? 50);
+    return send(res, 200, { messages: state.messages.slice(-limit), tier: state.tier });
+  }
+  if (path === "/chat/messages" && method === "POST") return chat(req, res, state);
+
+  return send(res, 404, { detail: "Not Found" });
+});
+
+server.listen(port, () => console.log(`mock api on ${port}`));

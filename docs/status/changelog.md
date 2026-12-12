@@ -2,7 +2,31 @@
 
 Newest first. One entry per increment.
 
+## 2026-12-11
+- **Hand tests passed:** chat refresh, provider keys, time zone and sign out; mobile + dark mode on a quick look (check again later). Found and fixed: the Settings usage panel did not update after a key was saved or removed until a reload (it now re-reads the page; new browser test).
+
+## 2026-12-09
+- **Battle test:** number-matching sign-in and the wrong-number refusal passed by hand against the real dev bot.
+- **Web Chat refreshes itself** (polling schedule in decisions.md): Telegram turns appear without a reload; a refresh keeps captured chips and never duplicates a just-sent message; someone reading older messages is not scrolled down when one arrives, and a conversation longer than 50 messages doesn't lose its top. Coming back during a reply refreshes as soon as it ends.
+- **Code review fixes:** messages are matched by id, not time (a PC clock minutes off duplicated sent messages); a reply cut off in the browser is replaced by the full saved one ("The rest of the reply will show up here in a moment" instead of "try again"); an error after the server saved the message keeps it on screen instead of putting the text back in the box; a session that ends during a send goes to sign-in; moving the mouse or scrolling wakes a stopped refresh; returning to a tab sends one request, not two.
+- Checks: lint, typecheck, 82/82 browser tests (11 new); all 23 chat tests 92/92 on repeat.
+
+## 2026-12-05
+- **Phase 2 reviews (code, security, standards, spec) and fixes:**
+  - Security: number matching for Telegram sign-in and linking; sign-in result bound to the requesting browser; `?next=` can no longer leave the site; key saving rate-limited.
+  - Reliability: a provider dropping mid-reply keeps the partial reply; a failed Telegram send is resent without rerunning the turn; the "busy" reply asks for the message again; a dropped web connection no longer invites a duplicate; database changes commit before the response.
+  - Quota and keys: see decisions.md. Time zone data now ships on Linux (legacy zone names such as `Asia/Calcutta`).
+  - Checks: `just lint`, `typecheck`, 495 Python tests, 71 browser tests, offline evals. Key validation checked live on Groq and Gemini. Number-matching sign-in not yet tried against real Telegram.
+- **Phase 2 battle-test fixes** (uncommitted on `feat/phase-2-auth-gateway-chat`):
+  - Sign-in page no longer stops checking while the tab is hidden (it stayed on "Open Telegram" in VS Code's browser).
+  - The buddy sees where and on which day each user message was sent (`[telegram, today]`), answers questions about the recent conversation on either channel instead of calling it "coming soon", and counts only messages from that day as "today".
+  - Account time zone saved from the browser (`PATCH /me`); web chat times were shown in UTC (4 hours off for the owner).
+  - Login codes redacted from access logs; Neon's dropped idle connections no longer break `/chat/messages` (pool checks connections); a LangGraph "unregistered type" warning fixed.
+  - Eval recorder starts from an empty cassette and prunes unused rows; new companion cases for cross-channel recall and "today".
+  - Two sign-in polish items deferred until the whole product is built: [../../.scratch/after-launch/spec.md](../../.scratch/after-launch/spec.md).
+
 ## 2026-11-29
+- **Phase 2 started; wave 0 foundation** (`0754329`): spec, tickets, settings, Redis key builders, deps. Docs ticket (12): ADR 0004 (thin gateway), ADR 0005 (Telegram web login), [../auth/telegram-login.md](../auth/telegram-login.md), `GLOSSARY.md`, service docs for Mistral, OpenRouter, NVIDIA NIM, Cloudflare Workers AI and Langfuse, Gemini and Groq corrected, Upstash key-prefix rule, CLAUDE.md shared-Redis rule, status docs refreshed.
 - **Phase 1 close-out:** audit updated ([phase-1-audit.md](phase-1-audit.md)); retro added to [../retros/01-phase-1-foundations.md](../retros/01-phase-1-foundations.md).
 - **Retro fixes:** `tools/check_personal_emails.py` runs in `just lint` and CI (blocks personal emails in this public repo); TypeScript/YAML files forced to LF in `.gitattributes` (no more `schema.d.ts` noise after `just check`); docs follow "one home per fact" (`docs/status/README.md`), enforced by a CodeRabbit path rule.
 - **Web app live on Vercel** (via the Vercel CLI): https://budbyte.vercel.app, project `budbyte`, root `apps/web`, Node 22, `API_BASE_URL` = Render api; `/status` shows "All systems go"; `/api/readyz` through the rewrite all ok.

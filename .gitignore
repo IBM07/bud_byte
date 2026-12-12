@@ -44,3 +44,6 @@ Thumbs.db
 
 # impeccable runtime captures (skill review evidence)
 .impeccable/review/
+
+# Eval reports
+evals/reports/

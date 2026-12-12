@@ -1,19 +1,36 @@
 /**
- * The ONLY place screens get data from. Today it serves preview data with fake
- * latency; in Phases 2-4 each function becomes a call to the BudByte API through
- * @budbyte/api-client, with the same signature. Screens must not import ./seed.
+ * The ONLY place screens get data from. Chat and settings read the BudByte API (session
+ * cookie forwarded); the other screens still serve preview data with fake latency until
+ * their phases land (see PREVIEW_ROUTES in lib/preview.ts). Screens must not import ./seed.
  */
 import "server-only";
 
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { cache } from "react";
 
+import { apiGet } from "../api-server";
 import { seed } from "./seed";
-import type { ActivityEntry, Approval, ChatData, Commitment, HomeData, Memory, MemoryData, SettingsData, TodosData, ApprovalsData, ActivityData } from "./types";
+import type {
+  ActivityData,
+  ActivityEntry,
+  Approval,
+  ApprovalsData,
+  ChatData,
+  ChatMessage,
+  Commitment,
+  HomeData,
+  LlmTier,
+  Me,
+  Memory,
+  MemoryData,
+  Provider,
+  SettingsData,
+  TodosData,
+  Usage,
+} from "./types";
 
 export * from "./types";
-
-/** True while the UI runs on preview data. Drives the "Preview data" badge. */
-export const PREVIEW_MODE = true;
 
 const LATENCY_MS = { fast: 250, normal: 600 } as const;
 
@@ -90,12 +107,34 @@ export async function getActivity(): Promise<ActivityData> {
   return { now: s.now, timezone: s.user.timezone, entries };
 }
 
+/** The signed-in user, or null when there is no valid session (401). Deduped per request. */
+export const getMe = cache(async (): Promise<Me | null> => {
+  await connection();
+  return apiGet<Me>("/me");
+});
+
+/** Like getMe, but sends visitors without a valid session to sign in. */
+export async function requireMe(): Promise<Me> {
+  const me = await getMe();
+  if (!me) redirect("/sign-in?expired=1");
+  return me;
+}
+
 export async function getChat(): Promise<ChatData> {
-  const s = await load(LATENCY_MS.normal);
-  return { now: s.now, timezone: s.user.timezone, messages: s.chat };
+  const me = await requireMe();
+  const chat = await apiGet<{ messages: ChatMessage[]; tier: LlmTier }>("/chat/messages?limit=50");
+  if (!chat) redirect("/sign-in?expired=1");
+  return { now: Date.now(), timezone: me.timezone, messages: chat.messages, tier: chat.tier };
 }
 
 export async function getSettings(): Promise<SettingsData> {
-  const s = await load(LATENCY_MS.normal);
-  return { now: s.now, user: s.user, providers: s.providers, quota: s.quota, nudges: s.nudges, devices: s.devices };
+  const me = await requireMe();
+  const [providers, usage, s] = await Promise.all([
+    apiGet<Provider[]>("/settings/providers"),
+    apiGet<Usage>("/usage/today"),
+    load(LATENCY_MS.fast),
+  ]);
+  if (!providers || !usage) redirect("/sign-in?expired=1");
+  // Nudges and devices are still preview data.
+  return { now: s.now, me, providers, usage, nudges: s.nudges, devices: s.devices };
 }

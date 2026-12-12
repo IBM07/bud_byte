@@ -1,0 +1,792 @@
+from __future__ import annotations
+
+import json
+from collections.abc import AsyncIterator
+from typing import Any
+
+import fakeredis
+import httpx
+import pytest
+import respx
+import structlog
+from pydantic import BaseModel, SecretStr
+
+from budbyte_api.llm.chains import ChainConfig, load_chains
+from budbyte_api.llm.gateway import Gateway
+from budbyte_api.llm.providers import AuthError, BadResponse, ConnectFailed, ProviderError
+from budbyte_api.llm.types import (
+    AllProvidersFailed,
+    LLMRequest,
+    LLMResult,
+    QuotaDecision,
+    QuotaExhausted,
+    StreamDone,
+    StreamEvent,
+    TextDelta,
+    Usage,
+)
+from budbyte_api.logging import configure_logging
+from budbyte_api.queue import Lane
+from budbyte_api.redis_keys import RedisKeys
+from budbyte_api.settings import Settings
+
+GROQ = "https://groq.test/v1/chat/completions"
+GEMINI = "https://gemini.test/v1/chat/completions"
+MISTRAL = "https://mistral.test/v1/chat/completions"
+GROQ_KEY = "gsk-SECRET-groq-key"
+GEMINI_KEY = "gem-SECRET-gemini-key"
+USER_KEY = "user-SECRET-byok-key"
+PROMPT_TEXT = "my-private-prompt-text-xyz"
+
+CHAINS = ChainConfig.model_validate(
+    {
+        "providers": {
+            "groq": {"base_url": "https://groq.test/v1", "key": "groq_api_key", "family": "oss"},
+            "gemini": {
+                "base_url": "https://gemini.test/v1",
+                "key": "gemini_api_key",
+                "family": "gemini",
+            },
+            "mistral": {
+                "base_url": "https://mistral.test/v1",
+                "key": "mistral_api_key",
+                "family": "mistral",
+            },
+        },
+        "chains": {
+            "route": {"full": ["groq/m-a", "gemini/m-b"], "small": ["groq/m-small"]},
+            "extract": {"full": ["groq/m-a"]},
+            "agent": {"full": ["groq/m-a", "groq/m-a2", "mistral/m-c", "gemini/m-b"]},
+            "judge": {"full": ["gemini/m-b"]},
+        },
+        "daily_limits": {
+            "groq/m-a": 1,
+            "groq/m-a2": 1,
+            "groq/m-small": 1,
+            "gemini/m-b": 1,
+            "mistral/m-c": 1,
+        },
+    }
+)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class Answer(BaseModel):
+    answer: str
+
+
+def ok(text: str = "hello", usage: tuple[int, int] = (3, 2)) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "choices": [{"message": {"content": text, "reasoning": "ignored"}}],
+            "usage": {"prompt_tokens": usage[0], "completion_tokens": usage[1]},
+            "extra_content": {"google": {"thought_signature": "x"}},
+        },
+    )
+
+
+def make_settings(**overrides: Any) -> Settings:
+    base: dict[str, Any] = {
+        "environment": "test",
+        "database_url": None,
+        "redis_url": SecretStr("redis://unused:6379/0"),
+        "sentry_dsn": None,
+        "run_migrations_on_startup": False,
+        "groq_api_key": SecretStr(GROQ_KEY),
+        "gemini_api_key": SecretStr(GEMINI_KEY),
+    }
+    base.update(overrides)
+    return Settings(**base)
+
+
+def req(**kw: Any) -> LLMRequest:
+    kw.setdefault("task", "route")
+    kw.setdefault("messages", [{"role": "user", "content": PROMPT_TEXT}])
+    return LLMRequest(**kw)
+
+
+class FakeKeys:
+    def __init__(self, keys: dict[str, str]) -> None:
+        self.keys = keys
+
+    async def user_keys(self, user_id: str) -> dict[str, str]:
+        return self.keys
+
+
+class RecordingQuota:
+    def __init__(self, tier: str = "full") -> None:
+        self.tier = tier
+        self.records: list[tuple[str, str, bool]] = []
+
+    async def decide(self, *, user_id: str | None, lane: Lane, task: str) -> Any:
+        return QuotaDecision(tier=self.tier)  # type: ignore[arg-type]
+
+    async def record(
+        self, *, user_id: str | None, provider: str, model: str, usage: Usage, byok: bool
+    ) -> None:
+        self.records.append((provider, model, byok))
+
+
+class MemoryCache:
+    def __init__(self) -> None:
+        self.store: dict[int, LLMResult] = {}
+
+    async def get(self, req: LLMRequest) -> LLMResult | None:
+        return self.store.get(hash(req.prompt_version))
+
+    async def put(self, req: LLMRequest, result: LLMResult) -> None:
+        self.store[hash(req.prompt_version)] = result
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+async def http() -> AsyncIterator[httpx.AsyncClient]:
+    async with httpx.AsyncClient() as client:
+        yield client
+
+
+@pytest.fixture
+def rkeys() -> RedisKeys:
+    return RedisKeys("test:")
+
+
+def gateway(
+    http: httpx.AsyncClient,
+    clock: Clock,
+    rkeys: RedisKeys,
+    redis: fakeredis.FakeAsyncRedis,
+    *,
+    settings: Settings | None = None,
+    chains: ChainConfig = CHAINS,
+    **kw: Any,
+) -> Gateway:
+    return Gateway(
+        settings or make_settings(),
+        redis,
+        rkeys,
+        chains=chains,
+        http=http,
+        clock=clock,
+        **kw,
+    )
+
+
+@respx.mock
+async def test_happy_path_uses_first_step_with_bearer_auth(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    route = respx.post(GROQ).mock(return_value=ok("hi there"))
+    quota = RecordingQuota()
+    gw = gateway(http, clock, rkeys, fake_redis, quota=quota)
+    result = await gw.complete(req())
+    assert result.text == "hi there"
+    assert (result.provider, result.model, result.tier) == ("groq", "m-a", "full")
+    assert result.usage == Usage(3, 2)
+    sent = route.calls.last.request
+    assert sent.headers["authorization"] == f"Bearer {GROQ_KEY}"
+    assert json.loads(sent.content)["model"] == "m-a"
+    assert quota.records == [("groq", "m-a", False)]
+
+
+@respx.mock
+async def test_429_sets_cooldown_then_honoured_then_expires(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    groq = respx.post(GROQ).mock(return_value=httpx.Response(429, headers={"retry-after": "30"}))
+    gemini = respx.post(GEMINI).mock(return_value=ok("from gemini"))
+    gw = gateway(http, clock, rkeys, fake_redis)
+
+    first = await gw.complete(req())
+    assert first.provider == "gemini"
+    assert groq.call_count == 1
+    assert await fake_redis.exists(rkeys.cooldown("groq", "m-a")) == 1
+
+    clock.now += 10  # still cooling: groq is not even tried
+    await gw.complete(req())
+    assert groq.call_count == 1
+    assert gemini.call_count == 2
+
+    clock.now += 25  # past the 30 s Retry-After
+    groq.mock(return_value=ok("groq is back"))
+    back = await gw.complete(req())
+    assert back.provider == "groq"
+    assert groq.call_count == 2
+
+
+@respx.mock
+async def test_429_without_retry_after_defaults_to_60s(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    groq = respx.post(GROQ).mock(return_value=httpx.Response(429))
+    respx.post(GEMINI).mock(return_value=ok())
+    gw = gateway(http, clock, rkeys, fake_redis)
+    await gw.complete(req())
+    clock.now += 59
+    await gw.complete(req())
+    assert groq.call_count == 1
+    clock.now += 2
+    await gw.complete(req())
+    assert groq.call_count == 2
+
+
+@respx.mock
+async def test_5xx_falls_back_without_cooldown(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(GROQ).mock(return_value=httpx.Response(503))
+    respx.post(GEMINI).mock(return_value=ok("g"))
+    result = await gateway(http, clock, rkeys, fake_redis).complete(req())
+    assert result.provider == "gemini"
+
+
+@respx.mock
+@pytest.mark.parametrize("error", [httpx.ReadTimeout("slow"), httpx.ConnectError("down")])
+async def test_timeout_and_connect_error_fall_back(
+    http: httpx.AsyncClient,
+    clock: Clock,
+    rkeys: RedisKeys,
+    fake_redis: fakeredis.FakeAsyncRedis,
+    error: Exception,
+) -> None:
+    respx.post(GROQ).mock(side_effect=error)
+    respx.post(GEMINI).mock(return_value=ok("g"))
+    result = await gateway(http, clock, rkeys, fake_redis).complete(req())
+    assert result.provider == "gemini"
+
+
+@respx.mock
+async def test_invalid_json_retries_same_step_once_then_next(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    groq = respx.post(GROQ).mock(return_value=ok("not json"))
+    respx.post(GEMINI).mock(return_value=ok('{"answer": "42"}'))
+    result = await gateway(http, clock, rkeys, fake_redis).complete(req(response_model=Answer))
+    assert groq.call_count == 2  # one retry on the same step
+    assert result.provider == "gemini"
+    assert result.parsed == Answer(answer="42")
+
+
+@respx.mock
+async def test_invalid_json_then_valid_on_retry_stays_on_step(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    groq = respx.post(GROQ).mock(side_effect=[ok('{"wrong": 1}'), ok('{"answer": "ok"}')])
+    gemini = respx.post(GEMINI).mock(return_value=ok())
+    result = await gateway(http, clock, rkeys, fake_redis).complete(req(response_model=Answer))
+    assert result.provider == "groq"
+    assert groq.call_count == 2
+    assert gemini.call_count == 0
+
+
+@respx.mock
+async def test_structured_output_request_shape_and_fence_tolerance(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    route = respx.post(GROQ).mock(return_value=ok('Sure!\n```json\n{"answer": "fenced"}\n```'))
+    messages: Any = [
+        {"role": "system", "content": "be brief"},
+        {"role": "user", "content": "q"},
+    ]
+    result = await gateway(http, clock, rkeys, fake_redis).complete(
+        req(response_model=Answer, messages=messages)
+    )
+    assert result.parsed == Answer(answer="fenced")
+    body = json.loads(route.calls.last.request.content)
+    assert body["response_format"] == {"type": "json_object"}
+    assert body["messages"][0]["role"] == "system"
+    assert body["messages"][0]["content"].startswith("be brief")
+    assert "answer" in body["messages"][0]["content"]  # the JSON schema
+    assert body["messages"][1] == {"role": "user", "content": "q"}
+    assert messages[0]["content"] == "be brief"  # the caller's list is not mutated
+
+
+@respx.mock
+async def test_structured_output_adds_system_message_when_missing(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    route = respx.post(GROQ).mock(return_value=ok('{"answer": "x"}'))
+    await gateway(http, clock, rkeys, fake_redis).complete(req(response_model=Answer))
+    body = json.loads(route.calls.last.request.content)
+    assert body["messages"][0]["role"] == "system"
+    assert body["messages"][1]["role"] == "user"
+
+
+@respx.mock
+async def test_missing_shared_key_skips_provider(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    groq = respx.post(GROQ).mock(return_value=ok())
+    respx.post(GEMINI).mock(return_value=ok("g"))
+    gw = gateway(http, clock, rkeys, fake_redis, settings=make_settings(groq_api_key=None))
+    result = await gw.complete(req())
+    assert result.provider == "gemini"
+    assert groq.call_count == 0
+
+
+@respx.mock
+async def test_byok_step_goes_first_and_uses_user_key(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    groq = respx.post(GROQ).mock(return_value=ok("shared"))
+    gemini = respx.post(GEMINI).mock(return_value=ok("byok"))
+    quota = RecordingQuota()
+    gw = gateway(
+        http, clock, rkeys, fake_redis, quota=quota, key_resolver=FakeKeys({"gemini": USER_KEY})
+    )
+    result = await gw.complete(req(user_id="u1"))
+    assert result.provider == "gemini"
+    assert groq.call_count == 0
+    assert gemini.calls.last.request.headers["authorization"] == f"Bearer {USER_KEY}"
+    assert quota.records == [("gemini", "m-b", True)]
+
+
+@respx.mock
+async def test_byok_failure_falls_back_to_shared_without_cooldown(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    def by_key(request: httpx.Request) -> httpx.Response:
+        if request.headers["authorization"].endswith(USER_KEY):
+            return httpx.Response(429)
+        return ok("shared gemini")
+
+    respx.post(GEMINI).mock(side_effect=by_key)
+    respx.post(GROQ).mock(return_value=httpx.Response(500))
+    gw = gateway(http, clock, rkeys, fake_redis, key_resolver=FakeKeys({"gemini": USER_KEY}))
+    result = await gw.complete(req(user_id="u1"))
+    assert result.text == "shared gemini"
+    assert await fake_redis.exists(rkeys.cooldown("gemini", "m-b")) == 0
+
+
+@respx.mock
+async def test_auth_error_on_shared_key_cools_provider_for_an_hour(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    groq = respx.post(GROQ).mock(return_value=httpx.Response(401))
+    respx.post(GEMINI).mock(return_value=ok("g"))
+    gw = gateway(http, clock, rkeys, fake_redis)
+    await gw.complete(req(task="agent"))  # groq/m-a gets 401 -> whole provider cooled
+    assert groq.call_count == 1
+    clock.now += 3000
+    await gw.complete(req(task="agent"))
+    assert groq.call_count == 1  # m-a2 skipped via the provider-wide cooldown
+    clock.now += 700
+    await gw.complete(req(task="agent"))
+    assert groq.call_count == 2
+
+
+@respx.mock
+async def test_all_providers_failed_lists_every_attempt(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(GROQ).mock(return_value=httpx.Response(429))
+    respx.post(GEMINI).mock(return_value=httpx.Response(502))
+    respx.post(MISTRAL).mock(side_effect=httpx.ReadTimeout("t"))
+    gw = gateway(
+        http,
+        clock,
+        rkeys,
+        fake_redis,
+        settings=make_settings(mistral_api_key=SecretStr("mis-key")),
+    )
+    with pytest.raises(AllProvidersFailed) as info:
+        await gw.complete(req(task="agent"))
+    got = [(a.provider, a.model, a.reason) for a in info.value.attempts]
+    assert got == [
+        ("groq", "m-a", "429"),
+        ("groq", "m-a2", "429"),
+        ("mistral", "m-c", "timeout"),
+        ("gemini", "m-b", "502"),
+    ]
+
+
+@respx.mock
+async def test_skipped_steps_appear_in_attempts(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(GEMINI).mock(return_value=httpx.Response(500))
+    gw = gateway(http, clock, rkeys, fake_redis, settings=make_settings(groq_api_key=None))
+    with pytest.raises(AllProvidersFailed) as info:
+        await gw.complete(req())
+    assert [(a.provider, a.reason) for a in info.value.attempts] == [
+        ("groq", "no_key"),
+        ("gemini", "500"),
+    ]
+
+
+@respx.mock
+async def test_full_groq_outage_falls_back_to_gemini_with_packaged_chains(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    cfg = load_chains()
+    groq = respx.post("https://api.groq.com/openai/v1/chat/completions").mock(
+        return_value=httpx.Response(503)
+    )
+    gemini = respx.post(
+        "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    ).mock(return_value=ok("gemini answers"))
+    gw = gateway(http, clock, rkeys, fake_redis, chains=cfg)
+    result = await gw.complete(req(task="agent"))
+    assert result.provider == "gemini"
+    assert result.model == "gemini-3.5-flash"
+    assert groq.call_count == 2  # gpt-oss-120b and qwen: both Groq models were tried first
+    assert gemini.call_count == 1
+
+
+@respx.mock
+async def test_quota_small_tier_uses_small_chain(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    route = respx.post(GROQ).mock(return_value=ok())
+    gw = gateway(http, clock, rkeys, fake_redis, quota=RecordingQuota("small"))
+    result = await gw.complete(req())
+    assert (result.model, result.tier) == ("m-small", "small")
+    assert json.loads(route.calls.last.request.content)["model"] == "m-small"
+
+
+@respx.mock
+@pytest.mark.parametrize("tier", ["no_llm", "queued"])
+async def test_quota_exhausted_raises_without_calling_providers(
+    http: httpx.AsyncClient,
+    clock: Clock,
+    rkeys: RedisKeys,
+    fake_redis: fakeredis.FakeAsyncRedis,
+    tier: str,
+) -> None:
+    groq = respx.post(GROQ).mock(return_value=ok())
+    gw = gateway(http, clock, rkeys, fake_redis, quota=RecordingQuota(tier))
+    with pytest.raises(QuotaExhausted) as info:
+        await gw.complete(req())
+    assert info.value.tier == tier
+    assert groq.call_count == 0
+
+
+@respx.mock
+async def test_cache_hit_skips_providers_and_miss_is_stored(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    groq = respx.post(GROQ).mock(return_value=ok("fresh"))
+    cache = MemoryCache()
+    gw = gateway(http, clock, rkeys, fake_redis, cache=cache)
+    first = await gw.complete(req(prompt_version="v1"))
+    assert first.text == "fresh"
+    assert cache.store
+    cached = LLMResult("cached", None, "x", "y", "full", Usage(), 0, cached=True)
+    cache.store[hash("v1")] = cached
+    again = await gw.complete(req(prompt_version="v1"))
+    assert again.cached
+    assert groq.call_count == 1
+
+
+@respx.mock
+async def test_inline_think_block_is_stripped(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(GROQ).mock(return_value=ok("<think>secret reasoning</think>\nFinal answer"))
+    result = await gateway(http, clock, rkeys, fake_redis).complete(req())
+    assert result.text == "Final answer"
+
+
+@respx.mock
+async def test_empty_content_counts_as_a_failed_attempt(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(GROQ).mock(
+        return_value=httpx.Response(200, json={"choices": [{"message": {"content": None}}]})
+    )
+    respx.post(GEMINI).mock(return_value=ok("g"))
+    result = await gateway(http, clock, rkeys, fake_redis).complete(req())
+    assert result.provider == "gemini"
+
+
+# --- streaming ------------------------------------------------------------------------------
+
+
+def sse(*deltas: str, usage: bool = True) -> bytes:
+    lines = [
+        "data: " + json.dumps({"choices": [{"delta": {"content": d}}]}) + "\n\n" for d in deltas
+    ]
+    if usage:
+        lines.append(
+            "data: "
+            + json.dumps({"choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 7}})
+            + "\n\n"
+        )
+    lines.append("data: [DONE]\n\n")
+    return "".join(lines).encode()
+
+
+async def collect(gw: Gateway, request: LLMRequest) -> list[StreamEvent]:
+    return [event async for event in gw.stream(request)]
+
+
+@respx.mock
+async def test_stream_yields_deltas_then_done(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    route = respx.post(GROQ).mock(return_value=httpx.Response(200, content=sse("Hel", "lo")))
+    quota = RecordingQuota()
+    events = await collect(gateway(http, clock, rkeys, fake_redis, quota=quota), req())
+    assert [e.text for e in events if isinstance(e, TextDelta)] == ["Hel", "lo"]
+    done = events[-1]
+    assert isinstance(done, StreamDone)
+    assert done.result.text == "Hello"
+    assert done.result.usage == Usage(5, 7)
+    assert json.loads(route.calls.last.request.content)["stream"] is True
+    assert quota.records == [("groq", "m-a", False)]
+
+
+@respx.mock
+async def test_stream_falls_back_before_first_delta(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(GROQ).mock(return_value=httpx.Response(429, headers={"retry-after": "5"}))
+    respx.post(GEMINI).mock(return_value=httpx.Response(200, content=sse("from gemini")))
+    events = await collect(gateway(http, clock, rkeys, fake_redis), req())
+    assert isinstance(events[0], TextDelta)
+    done = events[-1]
+    assert isinstance(done, StreamDone)
+    assert done.result.provider == "gemini"
+    assert await fake_redis.exists(rkeys.cooldown("groq", "m-a")) == 1
+
+
+class _DiesMidStream(httpx.AsyncByteStream):
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield b'data: {"choices": [{"delta": {"content": "partial"}}]}\n\n'
+        raise httpx.ReadError("connection reset")
+
+
+@respx.mock
+async def test_stream_error_after_first_delta_propagates_without_fallback(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(GROQ).mock(return_value=httpx.Response(200, stream=_DiesMidStream()))
+    gemini = respx.post(GEMINI).mock(return_value=httpx.Response(200, content=sse("x")))
+    gw = gateway(http, clock, rkeys, fake_redis)
+    seen: list[StreamEvent] = []
+
+    async def drain() -> None:
+        async for event in gw.stream(req()):
+            seen.append(event)
+
+    with pytest.raises(AllProvidersFailed) as info:
+        await drain()
+    assert isinstance(info.value.__cause__, ConnectFailed)
+    assert [e.text for e in seen if isinstance(e, TextDelta)] == ["partial"]
+    assert gemini.call_count == 0
+
+
+@respx.mock
+async def test_stream_all_failed(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(GROQ).mock(return_value=httpx.Response(500))
+    respx.post(GEMINI).mock(side_effect=httpx.ReadTimeout("t"))
+    with pytest.raises(AllProvidersFailed) as info:
+        await collect(gateway(http, clock, rkeys, fake_redis), req())
+    assert [a.reason for a in info.value.attempts] == ["500", "timeout"]
+
+
+@respx.mock
+async def test_stream_strips_think_tags_split_across_chunks(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(GROQ).mock(
+        return_value=httpx.Response(
+            200, content=sse("<th", "ink>hidden</th", "ink>\n", "Visible", usage=False)
+        )
+    )
+    events = await collect(gateway(http, clock, rkeys, fake_redis), req())
+    done = events[-1]
+    assert isinstance(done, StreamDone)
+    assert done.result.text == "Visible"
+
+
+# --- validate_key, cloudflare ---------------------------------------------------------------
+
+
+@respx.mock
+async def test_validate_key_makes_a_call_that_needs_the_key(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    """Some providers list models without a key (OpenRouter), so ask for a tiny completion."""
+    gw = gateway(http, clock, rkeys, fake_redis)
+    chat = respx.post(GROQ)
+    chat.mock(return_value=ok(""))
+    assert await gw.validate_key("groq", "k1") is True
+    sent = chat.calls.last.request
+    assert sent.headers["authorization"] == "Bearer k1"
+    body = json.loads(sent.content)
+    assert (body["model"], body["max_tokens"]) == ("m-a", 1)
+    for status in (401, 403):
+        chat.mock(return_value=httpx.Response(status))
+        assert await gw.validate_key("groq", "bad") is False
+    chat.mock(
+        return_value=httpx.Response(400, text='[{"error": {"message": "API key not valid."}}]')
+    )
+    assert await gw.validate_key("groq", "bad") is False  # how Gemini rejects a key
+    for status in (400, 429, 500):
+        chat.mock(return_value=httpx.Response(status))
+        with pytest.raises(ProviderError):
+            await gw.validate_key("groq", "k")
+    with pytest.raises(ValueError, match="unknown provider"):
+        await gw.validate_key("nope", "k")
+
+
+async def test_cloudflare_cannot_take_a_user_key(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    """Its URL carries the server's account id, so someone else's token could never work."""
+    gw = gateway(http, clock, rkeys, fake_redis, chains=load_chains())
+    with pytest.raises(ValueError, match="own key"):
+        await gw.validate_key("cloudflare", "token")
+
+
+@respx.mock
+async def test_cloudflare_base_url_is_templated_with_account_id(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    cfg = load_chains()
+    route = respx.post(
+        "https://api.cloudflare.com/client/v4/accounts/acc123/ai/v1/chat/completions"
+    )
+    route.mock(return_value=ok("cf"))
+    settings = make_settings(
+        groq_api_key=None,
+        gemini_api_key=None,
+        cloudflare_account_id="acc123",
+        cloudflare_api_token=SecretStr("cf-token"),
+    )
+    gw = gateway(http, clock, rkeys, fake_redis, settings=settings, chains=cfg)
+    result = await gw.complete(req(task="route"))
+    assert result.provider == "cloudflare"
+    assert route.calls.last.request.headers["authorization"] == "Bearer cf-token"
+
+
+# --- logging / tracing ----------------------------------------------------------------------
+
+
+@respx.mock
+async def test_secrets_and_prompts_never_appear_in_logs(
+    http: httpx.AsyncClient,
+    clock: Clock,
+    rkeys: RedisKeys,
+    fake_redis: fakeredis.FakeAsyncRedis,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("DEBUG")
+    try:
+        respx.post(GROQ).mock(return_value=httpx.Response(429, text=f"{GROQ_KEY} {PROMPT_TEXT}"))
+        respx.post(GEMINI).mock(return_value=ok(f"reply {PROMPT_TEXT}"))
+        gw = gateway(http, clock, rkeys, fake_redis, key_resolver=FakeKeys({"mistral": USER_KEY}))
+        await gw.complete(req(user_id="u1"))
+        respx.post(GEMINI).mock(return_value=httpx.Response(500))
+        with pytest.raises(AllProvidersFailed):
+            await gw.complete(req(user_id="u1", task="extract"))
+    finally:
+        structlog.reset_defaults()
+    out = capsys.readouterr().out
+    assert "llm_attempt_failed" in out
+    for secret in (GROQ_KEY, GEMINI_KEY, USER_KEY, PROMPT_TEXT):
+        assert secret not in out
+
+
+class _BoomTracer:
+    def record(self, trace: Any) -> None:
+        raise RuntimeError("tracing is down")
+
+    def flush(self) -> None:
+        raise RuntimeError("tracing is down")
+
+
+@respx.mock
+async def test_tracer_errors_never_break_a_call(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(GROQ).mock(return_value=ok("fine"))
+    gw = gateway(http, clock, rkeys, fake_redis, tracer=_BoomTracer())
+    assert (await gw.complete(req())).text == "fine"
+
+
+def test_error_types_carry_reasons() -> None:
+    assert AuthError(401).reason == "401"
+    assert BadResponse("x", reason="400").reason == "400"
+
+
+@respx.mock
+async def test_own_key_works_when_the_shared_allowance_is_used_up(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(GEMINI).mock(return_value=ok("mine"))
+    gw = gateway(
+        http,
+        clock,
+        rkeys,
+        fake_redis,
+        quota=RecordingQuota("no_llm"),
+        key_resolver=FakeKeys({"gemini": USER_KEY}),
+    )
+    result = await gw.complete(req(user_id="u1"))
+    assert (result.text, result.tier) == ("mine", "full")
+
+
+@respx.mock
+async def test_own_key_failure_cannot_spend_a_used_up_shared_allowance(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    groq = respx.post(GROQ).mock(return_value=ok("shared"))
+    gemini = respx.post(GEMINI).mock(return_value=httpx.Response(500))
+    gw = gateway(
+        http,
+        clock,
+        rkeys,
+        fake_redis,
+        quota=RecordingQuota("no_llm"),
+        key_resolver=FakeKeys({"gemini": USER_KEY}),
+    )
+    with pytest.raises(AllProvidersFailed):
+        await gw.complete(req(user_id="u1"))
+    assert (groq.call_count, gemini.call_count) == (0, 1)
+
+
+@respx.mock
+async def test_own_key_for_another_task_does_not_lift_the_allowance(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    gw = gateway(
+        http,
+        clock,
+        rkeys,
+        fake_redis,
+        quota=RecordingQuota("no_llm"),
+        key_resolver=FakeKeys({"mistral": USER_KEY}),  # not in the route chain
+    )
+    with pytest.raises(QuotaExhausted):
+        await gw.complete(req(user_id="u1"))
+
+
+@respx.mock
+async def test_shared_fallback_after_an_own_key_uses_the_shared_tier(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(GEMINI).mock(return_value=httpx.Response(500))
+    groq = respx.post(GROQ).mock(return_value=ok("shared"))
+    quota = RecordingQuota("small")
+    gw = gateway(
+        http, clock, rkeys, fake_redis, quota=quota, key_resolver=FakeKeys({"gemini": USER_KEY})
+    )
+    result = await gw.complete(req(user_id="u1"))
+    assert (result.tier, result.model) == ("small", "m-small")
+    assert json.loads(groq.calls.last.request.content)["model"] == "m-small"
+    assert quota.records == [("groq", "m-small", False)]

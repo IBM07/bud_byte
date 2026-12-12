@@ -12,3 +12,4 @@
 *.jpg binary
 *.ico binary
 *.woff2 binary
+*.jsonl text eol=lf

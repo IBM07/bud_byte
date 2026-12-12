@@ -17,6 +17,33 @@ def test_webhook_path_secret_is_redacted_but_route_kept() -> None:
     assert "/tg/webhook/[REDACTED]?x=1 HTTP/1.1" in out
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/auth/telegram/status?code=8sk7TJqzFlBscUtTzqwkWQ",
+        "/auth/telegram/status?x=1&code=8sk7TJqzFlBscUtTzqwkWQ",
+        "/auth/email/verify?token=8sk7TJqzFlBscUtTzqwkWQ",
+    ],
+)
+def test_access_log_scrubs_login_codes_in_query_strings(path: str) -> None:
+    # Battle test 2026-12-01: the web polls /auth/telegram/status?code=<pending code>. Anyone
+    # who can read the logs could redeem that code for a session before the browser does.
+    record = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        1,
+        '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:1", "GET", path, "1.1", 200),
+        None,
+    )
+    assert RedactingFilter().filter(record)
+    message = record.getMessage()
+    assert "8sk7TJqzFlBscUtTzqwkWQ" not in message
+    assert "/auth/" in message
+    assert "=[REDACTED]" in message
+
+
 def test_access_log_record_has_webhook_path_secret_scrubbed() -> None:
     # uvicorn.access formats the path from record.args, so the filter must catch it there.
     record = logging.LogRecord(

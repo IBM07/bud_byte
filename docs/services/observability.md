@@ -1,9 +1,9 @@
-# Sentry and Langfuse (optional for now)
+# Sentry (errors); Langfuse lives in its own file
 
-**Status: not started.** `BUDBYTE_SENTRY_DSN`, `BUDBYTE_LANGFUSE_PUBLIC_KEY` and `BUDBYTE_LANGFUSE_SECRET_KEY` are empty in `.env`; `BUDBYTE_LANGFUSE_HOST` is set.
+**Status: not started.** `BUDBYTE_SENTRY_DSN` is empty in `.env`.
 
-- **Sentry** (sentry.io, Developer plan, free): create a **Python** project and copy its DSN. Catches api errors.
-- **Langfuse** (cloud.langfuse.com, Hobby, free): traces of LLM calls; used from Phase 2 when the gateway exists.
+- **Sentry** (sentry.io, Developer plan, free): create a **Python** project and copy its DSN. Catches api errors. Add `BUDBYTE_SENTRY_DSN` to `.env.prod` and the Render env.
+- **Langfuse** (LLM traces): see [langfuse.md](langfuse.md), the home for it.
 
 ## To record here when done
-Project names, regions, date, and a test event seen in each dashboard.
+Project name, region, date, and a test event seen in the dashboard.

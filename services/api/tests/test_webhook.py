@@ -5,15 +5,17 @@ import httpx
 import pytest
 from redis.asyncio.client import Pipeline
 
-from budbyte_api.queue import Lane
+from budbyte_api.redis_keys import RedisKeys
+from budbyte_api.settings import Settings
 
-from .conftest import HEADER_SECRET, PATH_SECRET, tg_update
+from .conftest import HEADER_SECRET, PATH_SECRET, stored_keys, tg_update
 
 HDR = "X-Telegram-Bot-Api-Secret-Token"
 
 
 async def _queued(r: fakeredis.FakeAsyncRedis) -> list[dict[str, object]]:
-    raw = await r.lrange(Lane.INTERACTIVE.key, 0, -1)  # type: ignore[misc]
+    found = await stored_keys(r, "*queue:interactive")
+    raw: list[str] = await r.lrange(found[0], 0, -1) if found else []  # type: ignore[misc]
     return [json.loads(x) for x in raw]
 
 
@@ -92,21 +94,21 @@ async def test_failed_rate_limit_check_leaves_no_dedupe_mark(
         await client.post(
             f"/tg/webhook/{PATH_SECRET}", json=tg_update(update_id=22), headers={HDR: HEADER_SECRET}
         )
-    assert await fake_redis.get("tg:update:22") is None
+    assert await stored_keys(fake_redis, "*tg:update:*") == []
 
 
 async def test_rate_limit_counter_always_carries_a_ttl(
-    client: httpx.AsyncClient, fake_redis: fakeredis.FakeAsyncRedis
+    client: httpx.AsyncClient, fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys
 ) -> None:
     # A counter left without a TTL (e.g. EXPIRE failed once) would rate-limit the chat forever.
-    await fake_redis.set("rl:tg:chat:88", 5)
+    await fake_redis.set(keys.tg_chat_rate(88), 5)
     r = await client.post(
         f"/tg/webhook/{PATH_SECRET}",
         json=tg_update(update_id=300, chat_id=88),
         headers={HDR: HEADER_SECRET},
     )
     assert r.status_code == 200
-    assert 0 < await fake_redis.ttl("rl:tg:chat:88") <= 60
+    assert 0 < await fake_redis.ttl(keys.tg_chat_rate(88)) <= 60
 
 
 async def test_duplicate_retry_does_not_spend_rate_limit_quota(
@@ -179,7 +181,7 @@ async def test_failed_enqueue_leaves_no_dedupe_mark_so_telegram_can_retry(
         await client.post(
             f"/tg/webhook/{PATH_SECRET}", json=tg_update(update_id=21), headers={HDR: HEADER_SECRET}
         )
-    assert await fake_redis.get("tg:update:21") is None
+    assert await stored_keys(fake_redis, "*tg:update:*") == []
     assert await _queued(fake_redis) == []
 
     monkeypatch.setattr(Pipeline, "execute", real_execute)  # Redis is back: the retry goes through
@@ -203,3 +205,15 @@ async def test_per_chat_rate_limit(
         )
         assert r.status_code == 200
     assert len(await _queued(fake_redis)) == CHAT_RATE_LIMIT_PER_MINUTE
+
+
+async def test_every_key_written_carries_the_prefix(
+    client: httpx.AsyncClient, fake_redis: fakeredis.FakeAsyncRedis, settings: Settings
+) -> None:
+    r = await client.post(
+        f"/tg/webhook/{PATH_SECRET}", json=tg_update(update_id=5), headers={HDR: HEADER_SECRET}
+    )
+    assert r.status_code == 200
+    found = await stored_keys(fake_redis)
+    assert found  # dedupe mark, rate counter, lane, wake token
+    assert all(k.startswith(settings.redis_key_prefix) for k in found), found

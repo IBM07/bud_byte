@@ -1,0 +1,52 @@
+{"id":"route-001","input":"ok","expected_intent":"chat"}
+{"id":"route-002","input":"lol 😂","expected_intent":"chat"}
+{"id":"route-003","input":"ugh today was brutal, back to back meetings since 9","expected_intent":"chat"}
+{"id":"route-004","input":"👍","expected_intent":"chat"}
+{"id":"route-005","input":"thanks yaar, that helped a lot","expected_intent":"chat"}
+{"id":"route-006","input":"good morning!! slept terribly tho","expected_intent":"chat"}
+{"id":"route-007","input":"can't focus at all rn, brain is mush","expected_intent":"chat"}
+{"id":"route-008","input":"what do you think, should i take the new job offer or stay","expected_intent":"chat"}
+{"id":"route-009","input":"remember that my wifi password is mango-tree-42","expected_intent":"memory_save"}
+{"id":"route-010","input":"note to self: landlord's name is Mr. Deshpande, flat 4B","expected_intent":"memory_save"}
+{"id":"route-011","input":"btw i parked on level 3 near the red pillar","expected_intent":"memory_save"}
+{"id":"route-012","input":"save this: priya's birthday is march 14, she loves orchids","expected_intent":"memory_save"}
+{"id":"route-013","input":"pls remeber i'm allergic to penicillin","expected_intent":"memory_save"}
+{"id":"route-014","input":"jot down - dentist is dr. rao, clinic opposite the bus stand","expected_intent":"memory_save"}
+{"id":"route-015","input":"the gate code for the office is 4471, dont forget it","expected_intent":"memory_save"}
+{"id":"route-016","input":"where did i put my passport","expected_intent":"memory_recall"}
+{"id":"route-017","input":"what was the name of that restaurant sam recommended?","expected_intent":"memory_recall"}
+{"id":"route-018","input":"wats my wifi password again","expected_intent":"memory_recall"}
+{"id":"route-019","input":"did i ever tell you which dentist i go to","expected_intent":"memory_recall"}
+{"id":"route-020","input":"what did we decide about the vendor contract last week?","expected_intent":"memory_recall"}
+{"id":"route-021","input":"remind me what priya likes, her bday is coming","expected_intent":"memory_recall"}
+{"id":"route-022","input":"what's the gate code","expected_intent":"memory_recall"}
+{"id":"route-023","input":"remind me to call mom at 6pm","expected_intent":"commitment"}
+{"id":"route-024","input":"i need to submit the tax form by friday","expected_intent":"commitment"}
+{"id":"route-025","input":"ping me tmrw morning to renew the car insurance","expected_intent":"commitment"}
+{"id":"route-026","input":"i promised rahul i'd send him the deck by EOD","expected_intent":"commitment"}
+{"id":"route-027","input":"every monday 9am remind me to water the plants","expected_intent":"commitment"}
+{"id":"route-028","input":"don't let me forget the parent-teacher meeting on the 22nd","expected_intent":"commitment"}
+{"id":"route-029","input":"in 20 mins tell me to take the biryani out of the oven!!","expected_intent":"commitment"}
+{"id":"route-030","input":"gotta pay the electricity bill before the 10th, nudge me","expected_intent":"commitment"}
+{"id":"route-031","input":"i'm back, what was i doing before lunch?","expected_intent":"context_restore"}
+{"id":"route-032","input":"where did i leave off on the pitch deck","expected_intent":"context_restore"}
+{"id":"route-033","input":"just got out of a call, remind me what i was working on","expected_intent":"context_restore"}
+{"id":"route-034","input":"catch me up on yesterday","expected_intent":"context_restore"}
+{"id":"route-035","input":"i got distracted, what's the thing i was in the middle of","expected_intent":"context_restore"}
+{"id":"route-036","input":"summary of what's still open from this morning pls","expected_intent":"context_restore"}
+{"id":"route-037","input":"open spotify on my pc","expected_intent":"desktop_action"}
+{"id":"route-038","input":"take a screenshot of my desktop","expected_intent":"desktop_action"}
+{"id":"route-039","input":"lock my laptop, i left it open at home","expected_intent":"desktop_action"}
+{"id":"route-040","input":"send the latest report.pdf from my downloads folder to telegram","expected_intent":"desktop_action"}
+{"id":"route-041","input":"close chrome and shut down the pc","expected_intent":"desktop_action"}
+{"id":"route-042","input":"pause the video playing on my computer","expected_intent":"desktop_action"}
+{"id":"route-043","input":"what can you do?","expected_intent":"help"}
+{"id":"route-044","input":"/help","expected_intent":"help"}
+{"id":"route-045","input":"how do i connect my pc to you","expected_intent":"help"}
+{"id":"route-046","input":"how does this work, do you actually remember stuff","expected_intent":"help"}
+{"id":"route-047","input":"help me understand the commands","expected_intent":"help"}
+{"id":"route-048","input":"also remind me about the dentist thing tmrw, dr rao's number is 98450 11223","expected_intent":"commitment"}
+{"id":"route-049","input":"hmm","expected_intent":"chat"}
+{"id":"route-050","input":"save my mom's number 98200 12345 and tell me when i last called her","expected_intent":"memory_save"}
+{"id":"route-051","input":"idk man, feeling kinda overwhelmed with everything on my list","expected_intent":"chat"}
+{"id":"route-052","input":"remind me what was i supposed to buy at the store","expected_intent":"memory_recall"}

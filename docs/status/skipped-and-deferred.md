@@ -14,6 +14,8 @@ Things left out on purpose. Each says why and when it comes back.
 | Teach-once skills | Scope control | v1.1 |
 | `packages/ui` shared component package | Only one app uses the UI today | Phase 6 (desktop app) |
 | Desktop tray mini-window UI | Needs the Tauri app (Phase 6) | Phase 6 |
+| Close the leftover Telegram tab after web sign-in ([ticket](../../.scratch/after-launch/issues/01-close-telegram-tab-after-sign-in.md)) | Owner decision (2026-12-05): polish waits for the full product | After the entire product is built; remind the owner |
+| Remember "setup done" on the account, not per browser ([ticket](../../.scratch/after-launch/issues/02-remember-setup-on-the-account.md)) | Same decision; needs a database and API change | After the entire product is built; remind the owner |
 
 ## Skipped (not doing)
 | Item | Why |
