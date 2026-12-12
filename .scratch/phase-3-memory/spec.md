@@ -89,13 +89,29 @@ index ix_episodes_user_ended on episodes(user_id, ended_at desc)
 ```python
 class Vector(UserDefinedType[list[float]]):
     cache_ok = True
-    def __init__(self, dims: int) -> None: self.dims = dims
-    def get_col_spec(self, **_: Any) -> str: return f"vector({self.dims})"
-    def bind_processor(self, dialect): return lambda v: None if v is None else to_literal(v)
-    def result_processor(self, dialect, coltype): return lambda v: None if v is None else from_literal(v)
-    def bind_expression(self, bindvalue): return sa.cast(bindvalue, self)   # '[..]'::vector
-def to_literal(v: Sequence[float]) -> str: return "[" + ",".join(f"{x:.6g}" for x in v) + "]"
-def from_literal(s: str) -> list[float]: return [float(x) for x in s.strip("[]").split(",")] if s != "[]" else []
+
+    def __init__(self, dims: int) -> None:
+        self.dims = dims
+
+    def get_col_spec(self, **_: Any) -> str:
+        return f"vector({self.dims})"
+
+    def bind_processor(self, dialect):
+        return lambda v: None if v is None else to_literal(v)
+
+    def result_processor(self, dialect, coltype):
+        return lambda v: None if v is None else from_literal(v)
+
+    def bind_expression(self, bindvalue):
+        return sa.cast(bindvalue, self)  # '[..]'::vector
+
+
+def to_literal(v: Sequence[float]) -> str:
+    return "[" + ",".join(f"{x:.6g}" for x in v) + "]"
+
+
+def from_literal(s: str) -> list[float]:
+    return [float(x) for x in s.strip("[]").split(",")] if s != "[]" else []
 ```
 Add unit tests for the round trip and for `to_literal` rejecting NaN/inf (raise `ValueError`).
 
