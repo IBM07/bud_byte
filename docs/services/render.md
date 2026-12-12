@@ -1,6 +1,6 @@
 # Render (backend hosting)
 
-**Status: LIVE since 2026-11-29.** Chosen the same day after Northflank turned out to need a card. One env var is still to add: `BUDBYTE_SENTRY_DSN` (below).
+**Status: LIVE since 2026-11-29** (Phase 2 since 2026-12-12). Saving an environment variable with a deploy option restarts the service on the current commit; "Save only" changes nothing until the next deploy. Chosen the same day after Northflank turned out to need a card. One env var is still to add: `BUDBYTE_SENTRY_DSN` (below).
 
 Hosts the FastAPI api as **one free web service** from `infra/render.yaml` (Docker, `infra/Dockerfile`). The worker loop runs inside the api process (`BUDBYTE_INPROCESS_WORKER=true`, PR #7). The two cron jobs are still no-ops, so there are **no scheduled workflows yet**; they become scheduled GitHub Actions when they get real work (Phases 3 and 7). Redis: Upstash. Database: Neon.
 
@@ -44,7 +44,8 @@ Set them in the Render dashboard: IBM_Space > budbyte-api > **Environment** > ed
 
 | Variable | Now | Set it to | When |
 |---|---|---|---|
-| `BUDBYTE_WEB_ORIGIN` | **`https://budbyte.vercel.app`** (set by the owner 2026-11-29; redeploy `dep-dc5mj0mi0phs73eao8ug` live) | done | **No code reads it yet** (no CORS middleware: browser calls go through Vercel's `/api/*` rewrite, so they are same-origin). Phase 2 uses it for sign-in links/redirects; add CORS only if a browser ever calls the api directly. |
+| `BUDBYTE_WEB_ORIGIN` | **`https://budbyte.vercel.app`** (set by the owner 2026-11-29; redeploy `dep-dc5mj0mi0phs73eao8ug` live) | done | Read by the sign-in Origin check since Phase 2 (no CORS middleware: browser calls go through Vercel's `/api/*` rewrite, so they are same-origin). Phase 2 uses it for sign-in links/redirects; add CORS only if a browser ever calls the api directly. |
+| `BUDBYTE_SESSION_SECRET`, `BUDBYTE_ENCRYPTION_KEY`, `BUDBYTE_TELEGRAM_BOT_USERNAME` | set by the owner 2026-12-11 (values in `.env.prod`) | done | Production does not start without them |
 | `BUDBYTE_SENTRY_DSN` | not set (Sentry off; the api treats blank as off) | The DSN of a Sentry **Python** project (free Developer plan) | When Sentry is set up (`docs/services/observability.md`). Then trigger a test error and check it arrives with no secrets. |
 
 ## Render CLI (Claude uses it for deploys, logs, health)

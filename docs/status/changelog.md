@@ -2,6 +2,11 @@
 
 Newest first. One entry per increment.
 
+## 2026-12-12
+- **Phase 2 is live.** PR #12 merged (`0be82a7`) and deployed; the owner signed in and chatted on the production bot and web. Record: [deploy-log-2026-12-12.md](deploy-log-2026-12-12.md).
+- **CI:** Python pinned to 3.12 (`.python-version`, matches the Docker image); the redelivery integration test updated.
+- Retro: [../retros/02-phase-2-auth-gateway-chat.md](../retros/02-phase-2-auth-gateway-chat.md).
+
 ## 2026-12-11
 - **Hand tests passed:** chat refresh, provider keys, time zone and sign out; mobile + dark mode on a quick look (check again later). Found and fixed: the Settings usage panel did not update after a key was saved or removed until a reload (it now re-reads the page; new browser test).
 

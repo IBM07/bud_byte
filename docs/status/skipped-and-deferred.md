@@ -9,6 +9,7 @@ Things left out on purpose. Each says why and when it comes back.
 | Live deploy (Render, Vercel) | Needs accounts (Neon done) | Any time the user creates them |
 | Email magic-link login | Needs a sending domain (~1 week, 2026-11-15) | Phase 2, behind a feature flag |
 | Real data in the UI | No backend features yet | Mocks swapped per screen as Phases 2 to 4 land |
+| Linking a Telegram account from the web (spec: "settings (linked accounts)"). The api and bot support it; Settings only shows the linked account | Every account starts from Telegram today, so there is nothing to link to (2026-12-12) | With email login |
 | At-least-once job queue (BLMOVE + reaper) | Phase 1 retro item, not needed for the skeleton | Phase 2 ticket 01 |
 | In-process worker flag | Needed for Render (Northflank dropped) | Built 2026-11-29 (PR #7) |
 | Teach-once skills | Scope control | v1.1 |
