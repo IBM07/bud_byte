@@ -9,6 +9,7 @@
 - LLMs: only via `budbyte_api.llm.gateway` (ADR 0002). Chain: Groq, Gemini, Mistral, OpenRouter :free, NVIDIA NIM, Cloudflare Workers AI. Cerebras (trial only) and GitHub Models (retired) are NOT free. Never hard-code one provider. Thin in-house gateway, not LiteLLM: ADR 0004. Web login: ADR 0005.
 - Hosting: Render free (api + in-process worker) + Upstash Redis + Neon Postgres/pgvector + Vercel web (ADR 0001). Live details (URLs, IDs, env vars): `docs/services/README.md`. Production values: `.env.prod` (gitignored). Docs keep one home per fact: `docs/status/README.md`.
 - Shared Redis: production uses the dev Upstash database; every key carries `BUDBYTE_REDIS_KEY_PREFIX` (`prod:` / `dev:`). A local worker is OK only with a non-prod prefix; test Telegram locally with the dev bot via `budbyte-dev-poll`, never by pointing the dev bot webhook at a local api. Details: `docs/services/upstash.md`.
+- Shared database: dev and prod share one Neon DB until `docs/status/blocked-on-user.md` U8 is done, and api boot runs migrations. Before booting the api locally with a new migration, stop and tell the owner: it would migrate production.
 - Cost: everything FREE, no credit card. Sleeping hosts / paused DBs are acceptable. Flag anything that silently needs a card.
 - Privacy: disclosed upfront (data may be stored); not a design constraint.
 - Open source (MIT) intended. Solo dev.
@@ -28,7 +29,7 @@ Single-context: `GLOSSARY.md` + `docs/adr/` at the root, created lazily. See `do
 - `infra/`, `docs/adr/`, `docs/runbooks/deploy.md`, `docs/spikes/`.
 - `PRODUCT.md` (product truth) and `DESIGN.md` (portable mirror of `design-system/budbyte/MASTER.md`, which stays the source of truth). Page briefs: `design-system/budbyte/pages/`. Frontend implementation docs: `docs/frontend/`.
 - Commands: `just check` (all local gates), `just e2e`, `just gen`. Integration tests need `BUDBYTE_TEST_DATABASE_URL` + `BUDBYTE_TEST_REDIS_URL` (run in CI).
-- Git flow: `feat/*` branch -> local gates + /code-review + /security-review -> commit -> USER pushes -> PR -> CI + CodeRabbit (`.coderabbit.yaml`) -> resolve -> squash-merge.
+- Git flow: `feat/*` branch -> local gates + /code-review + /security-review -> commit -> USER pushes -> draft PR early (integration tests run only in CI) -> CI + CodeRabbit (`.coderabbit.yaml`; no auto review under 10 stars, tick "Trigger review") -> resolve -> squash-merge.
 
 ## Process levels
 - Feature (new behaviour, >1 file, any agent/LLM/UI/security change): full spine below.
