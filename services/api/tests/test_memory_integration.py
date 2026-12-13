@@ -5,6 +5,7 @@ Run in CI (service containers); skipped locally without BUDBYTE_TEST_* env.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 from collections.abc import AsyncIterator
@@ -21,6 +22,7 @@ from budbyte_api.db import make_engine, session_factory
 from budbyte_api.llm.embeddings import FakeEmbedder
 from budbyte_api.llm.types import EmbeddingUnavailable, EmbedResult, LLMGateway, QuotaExhausted
 from budbyte_api.memory import store as ms
+from budbyte_api.memory.episodes import EpisodeTracker, PgEpisodeStore
 from budbyte_api.memory.search import search
 from budbyte_api.memory.service import MemoryService
 from budbyte_api.memory.store import InvalidMemory
@@ -261,12 +263,14 @@ async def test_user_isolation(env: Env) -> None:
 
 async def test_pinned_outranks_a_stale_memory_at_similar_rrf(env: Env) -> None:
     stale = await _put(env, "gym membership renews in spring")
-    pinned = await _put(env, "gym locker code is memorised", pinned=True)
+    pinned = await _put(env, "gym locker code is memorised")
     async with env.sessions() as db, db.begin():
+        # Both rows are ten years old, so only the pin can lift one above the floor.
         await db.execute(
             text("UPDATE memories SET created_at = :old WHERE id = ANY(:ids)"),
             {"old": NOW - timedelta(days=3650), "ids": [stale, pinned]},
         )
+        await db.execute(text("UPDATE memories SET pinned = true WHERE id = :id"), {"id": pinned})
     hits = await _find(env, "gym")
     assert [h.id for h in hits][:2] == [pinned, stale]
     assert hits[0].strength == 1.0
@@ -606,3 +610,60 @@ async def test_edit_skips_embedding_for_missing_rows_and_unchanged_text(env: Env
     assert gw.calls == 2  # the "?" makes it a real change
     assert await svc.edit(env.user, added.id, content="original   TEXT?", pinned=True) is not None
     assert gw.calls == 2  # same normalised text: no re-embed
+
+
+# --- episodes (spec 4.10) ---
+
+
+async def _open_episodes(env: Env) -> list[Any]:
+    async with env.sessions() as db, db.begin():
+        rows = await db.execute(
+            text("SELECT id, turn_count FROM episodes WHERE user_id = :u AND status = 'open'"),
+            {"u": env.user},
+        )
+        return list(rows)
+
+
+def _tracker(env: Env) -> EpisodeTracker:
+    return EpisodeTracker(
+        PgEpisodeStore(env.sessions),
+        cast(LLMGateway, None),
+        lambda: NOW,
+        gap_minutes=120,
+        history_loader=None,
+    )
+
+
+async def test_concurrent_first_touches_leave_exactly_one_open_episode(env: Env) -> None:
+    tracker = _tracker(env)
+    closed = await asyncio.gather(
+        tracker.touch(env.user, at=NOW, channel="web", message_id="a"),
+        tracker.touch(env.user, at=NOW + timedelta(seconds=1), channel="telegram", message_id="b"),
+    )
+    assert closed == [None, None]
+    [row] = await _open_episodes(env)
+    assert row.turn_count == 2
+
+
+async def test_touch_closes_after_the_gap_and_scopes_by_user(env: Env) -> None:
+    tracker = _tracker(env)
+    await tracker.touch(env.user, at=NOW, channel="web", message_id="a")
+    await tracker.touch(env.other, at=NOW, channel="web", message_id="z")
+    closed = await tracker.touch(
+        env.user, at=NOW + timedelta(minutes=120), channel="telegram", message_id="b"
+    )
+    assert closed is not None
+    [row] = await _open_episodes(env)
+    assert row.turn_count == 1
+    async with env.sessions() as db, db.begin():
+        statuses = (
+            (
+                await db.execute(
+                    text("SELECT status FROM episodes WHERE user_id = :u ORDER BY started_at"),
+                    {"u": env.other},
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert statuses == ["open"]
