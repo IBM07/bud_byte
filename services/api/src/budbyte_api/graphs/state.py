@@ -61,7 +61,7 @@ class MemoryContext(TypedDict, total=False):
     """What the memory node hands the companion for one turn. TypedDict, not pydantic, so the
     checkpoint serializer needs no allow-list entry."""
 
-    mode: Literal["saved", "save_empty", "recall", "forget", "restore", "ambient"]
+    mode: Literal["saved", "save_empty", "recall", "forget", "restore", "ambient", "unavailable"]
     saved: list[str]
     recalled: list[RecalledItem]
     episode: EpisodeCard | None

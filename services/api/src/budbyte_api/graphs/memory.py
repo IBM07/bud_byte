@@ -41,8 +41,9 @@ def _last_user_turn(state: AgentState) -> Turn | None:
     return next((t for t in reversed(state.get("messages", [])) if t["role"] == "user"), None)
 
 
-def _label(content: str) -> str:
-    return content if len(content) <= LABEL_CHARS else content[: LABEL_CHARS - 1].rstrip() + "…"
+def action_label(content: str) -> str:
+    flat = " ".join(content.split())
+    return flat if len(flat) <= LABEL_CHARS else flat[: LABEL_CHARS - 1].rstrip() + "…"
 
 
 def _item(hit: Recalled, zone: Any) -> RecalledItem:
@@ -74,7 +75,7 @@ def make_memory_node(memory: MemoryService | None, *, clock: Callable[[], dateti
             ctx = await _build(memory, state, turn, UUID(str(raw_uid)), configurable, clock)
         except Exception as exc:  # chat must never break because of memory
             log.warning("memory.node_failed", error=type(exc).__name__)
-            ctx = MemoryContext(mode="ambient", profile="", recalled=[])
+            ctx = MemoryContext(mode="unavailable", profile="", recalled=[])
         return {"memory": ctx}
 
     return run
@@ -116,7 +117,8 @@ async def _build(
         ctx["mode"] = "forget"
         ctx["recalled"] = [_item(h, zone) for h in hits]
         ctx["actions"] = [
-            TurnAction(type="forget", memory_id=str(h.id), label=_label(h.content)) for h in hits
+            TurnAction(type="forget", memory_id=str(h.id), label=action_label(h.content))
+            for h in hits
         ]
     elif intent == "context_restore":
         ctx["mode"] = "restore"

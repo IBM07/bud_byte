@@ -64,16 +64,28 @@ def _situation(route: Route | None, memory: MemoryContext | None = None) -> str:
     mode = memory.get("mode") if memory else None
     if mode in MEMORY_SECTIONS and route.intent in MEMORY_INTENTS:
         return str(mode)
-    if route.intent in NOT_YET_BUILT or route.intent in MEMORY_INTENTS:
+    if mode == "unavailable" and route.intent in MEMORY_INTENTS:
+        return "memory_unavailable"  # the service exists but failed: not "coming soon"
+    if route.intent in NOT_YET_BUILT or (memory is None and route.intent in MEMORY_INTENTS):
         return "coming_soon"
     if route.intent == "help":
         return "help"
     return "chat"
 
 
+def _defang(text: str) -> str:
+    """Neutralise angle brackets (data tags) and braces (the canary placeholder)."""
+    return text.replace("<", "(").replace(">", ")").replace("{", "(").replace("}", ")")
+
+
+def _clean_block(text: str) -> str:
+    """Multi-line markdown, defanged."""
+    return _defang(text)
+
+
 def _clean(text: str) -> str:
     """One line, no angle brackets: stored text must not be able to close our data tags."""
-    return " ".join(text.replace("<", "(").replace(">", ")").split())
+    return " ".join(_defang(text).split())
 
 
 def _episode_block(card: EpisodeCard | None) -> str:
@@ -116,19 +128,13 @@ def memory_block(memory: MemoryContext | None) -> str:
     return "\n".join(lines)
 
 
-def _clean_block(text: str) -> str:
-    """Multi-line markdown with angle brackets neutralised."""
-    return text.replace("<", "(").replace(">", ")")
-
-
 def system_prompt(route: Route | None, canary: str, memory: MemoryContext | None = None) -> str:
     base, sections = split_sections(load_prompt("companion"))
     note = sections[_situation(route, memory)]
-    prompt = f"{base}\n\n{note}"
+    # Substitute the canary before appending stored text, so a stored "{canary}" stays inert.
+    prompt = f"{base}\n\n{note}".replace("{canary}", canary)
     block = memory_block(memory)
-    if block:
-        prompt = f"{prompt}\n\n{block}"
-    return prompt.replace("{canary}", canary)
+    return f"{prompt}\n\n{block}" if block else prompt
 
 
 def _day_label(at: str, now: str, zone: tzinfo) -> str:

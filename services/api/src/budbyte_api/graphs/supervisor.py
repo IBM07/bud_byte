@@ -205,6 +205,7 @@ async def run_turn(
         tier=tier,
         text=buddy["text"],
         actions=tuple(buddy.get("actions", ())),
+        # False when the node failed (mode unavailable): background ingest retries extraction.
         memory_saved=mem is not None and mem.get("mode") == "saved",
         user_at=sent["at"] if sent else "",
     )

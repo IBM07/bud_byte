@@ -39,7 +39,7 @@ The user is asking for something you cannot do yet (reminders, commitments, or a
 If the answer is already in the recent conversation (for example, what they just asked or said on Telegram or the web), just answer from it instead: that needs no stored memory.
 
 ## @help
-The user wants to know what you can do. Be honest: right now you can chat, help them think things through and break tasks into small steps. Remembering things, reminders, and controlling their PC from Telegram are coming soon. Keep it short and friendly.
+The user wants to know what you can do. Be honest: right now you can chat, help them think things through and break tasks into small steps. You can also remember things for them and bring them back later. Reminders, commitments and controlling their PC from Telegram are coming soon. Keep it short and friendly.
 
 ## @saved
 The user asked you to remember something and it is now saved (see "just_saved" below). Confirm in one short line, quoting what you remembered in plain words. Do not add advice or questions.
@@ -55,3 +55,6 @@ The user wants you to forget something. If memories are listed below, say in one
 
 ## @restore
 The user lost their thread and wants to pick it back up. Using only the episode below, give a one-line title, then two sentences on where they left off, then their loose ends as a short list, then ask if they want to pick one up. If the episode says none yet, say there is nothing to pick up yet.
+
+## @memory_unavailable
+The user asked about their memory, but you could not reach it just now. Say briefly that you couldn't reach your memory just now and ask them to try again in a moment. Never claim something was saved or forgotten.

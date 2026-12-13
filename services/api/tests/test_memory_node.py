@@ -8,12 +8,14 @@ from typing import Any, cast
 from uuid import UUID, uuid4
 
 from langgraph.checkpoint.memory import InMemorySaver
+from structlog.testing import capture_logs
 
 from budbyte_api.graphs import Route, TurnDone, build_graph, history, run_turn
 from budbyte_api.graphs.checkpointer import checkpoint_serde
 from budbyte_api.graphs.companion import memory_block, system_prompt
 from budbyte_api.graphs.state import EpisodeCard, MemoryContext
 from budbyte_api.llm.types import AllProvidersFailed
+from budbyte_api.memory.config import FORGET_K, FORGET_MIN_COS, RECALL_K, TURN_K
 from budbyte_api.memory.service import MemoryService, Saved
 from budbyte_api.memory.types import NewMemory, Recalled, StoreOutcome
 from budbyte_api.queue import Lane
@@ -122,13 +124,14 @@ async def test_save_with_nothing_extracted_asks_what_to_remember() -> None:
     assert "nothing clear was saved" in _system(gw)
 
 
-async def test_quota_during_save_degrades_to_ambient_and_chat_still_replies() -> None:
+async def test_quota_during_save_says_memory_unreachable_not_coming_soon() -> None:
     gw = FakeGateway()
     mem = FakeMemory(save_error=AllProvidersFailed([]), hits=[_hit("x")])
     done = await _run(gw, mem, "memory_save")
     assert done.memory_saved is False
     assert done.text == "ok"
-    assert "coming soon" in _system(gw)  # honest: it did not save
+    assert "couldn't reach your memory" in _system(gw)
+    assert "coming soon, and that you have NOT saved" not in _system(gw)
 
 
 async def test_recall_lists_memories_with_unverified_label_and_no_ids() -> None:
@@ -142,7 +145,7 @@ async def test_recall_lists_memories_with_unverified_label_and_no_ids() -> None:
     assert "- (fact, saved 3 Mar, unverified) Wifi is hunter2" in system
     assert str(ok.id) not in system
     assert str(bad.id) not in system
-    assert mem.calls[-1]["k"] == 8
+    assert mem.calls[-1]["k"] == RECALL_K
 
 
 async def test_ambient_recall_for_chat_uses_turn_k_and_profile() -> None:
@@ -151,7 +154,7 @@ async def test_ambient_recall_for_chat_uses_turn_k_and_profile() -> None:
     system = _system(gw)
     assert "<profile>\nlikes tea\n</profile>" in system
     assert "Likes oat milk" in system
-    assert mem.calls[-1]["k"] == 5
+    assert mem.calls[-1]["k"] == TURN_K
     assert "never list what you remember" in system
 
 
@@ -173,7 +176,7 @@ async def test_forget_yields_actions_on_done_and_history() -> None:
     assert len(action["label"]) <= 60
     assert action["label"].endswith("…")
     call = mem.calls[-1]
-    assert (call["k"], call["min_cos"], call["touch"]) == (3, 0.6, False)
+    assert (call["k"], call["min_cos"], call["touch"]) == (FORGET_K, FORGET_MIN_COS, False)
     assert done.memory_saved is False
     assert "tap the button" in _system(gw)
     buddy = (await history(graph, USER))[-1]
@@ -208,13 +211,22 @@ async def test_restore_without_an_episode_says_none_yet() -> None:
     assert "(none yet)" in _system(gw)
 
 
-async def test_node_failure_still_gives_a_normal_reply() -> None:
+async def test_node_failure_still_gives_a_normal_reply_and_logs() -> None:
     gw = FakeGateway()
     gw.replies = [["fine"]]
-    done = await _run(gw, FakeMemory(recall_error=RuntimeError("db down")), "memory_recall")
+    with capture_logs() as logs:
+        done = await _run(gw, FakeMemory(recall_error=RuntimeError("db down")), "memory_recall")
     assert done.text == "fine"
     assert done.actions == ()
     assert "<memories>" not in _system(gw)
+    assert "couldn't reach your memory" in _system(gw)
+    assert any(e["event"] == "memory.node_failed" for e in logs)
+
+
+async def test_node_failure_on_a_chat_turn_behaves_like_plain_chat() -> None:
+    gw = FakeGateway()
+    await _run(gw, FakeMemory(recall_error=RuntimeError("x")), "chat")
+    assert "Reply naturally" in _system(gw)
 
 
 async def test_no_memory_service_keeps_the_coming_soon_behaviour() -> None:
@@ -285,3 +297,48 @@ def test_new_state_keys_survive_the_checkpoint_serializer() -> None:
         ],
     }
     assert serde.loads_typed(serde.dumps_typed(state)) == state
+
+
+SECRET = "CANARY-secret99"
+TRAP = "{canary}"
+
+
+def test_stored_text_cannot_become_the_canary() -> None:
+    card: EpisodeCard = {
+        "id": "e",
+        "title": f"t {TRAP}",
+        "summary": f"s {TRAP}",
+        "open_threads": [f"o {TRAP}"],
+        "ended_at": WHEN.isoformat(),
+    }
+    ctx: MemoryContext = {
+        "mode": "restore",
+        "profile": f"p {TRAP}",
+        "saved": [f"v {TRAP}"],
+        "recalled": [
+            {"id": "i", "kind": "fact", "content": f"m {TRAP}", "trust": "trusted", "when": "1 Jan"}
+        ],
+        "episode": card,
+    }
+    prompt = system_prompt(Route(intent="context_restore", confidence=0.9), SECRET, ctx)
+    assert prompt.count(SECRET) == 1  # only the base prompt's marker line
+    assert f"any reply: {SECRET}" in prompt
+
+
+def test_canary_still_in_the_base_prompt() -> None:
+    assert SECRET in system_prompt(Route(intent="chat", confidence=0.9), SECRET)
+
+
+def test_help_and_coming_soon_do_not_call_memory_coming_soon() -> None:
+    from budbyte_api.graphs.prompts import load_prompt, split_sections
+
+    _, sections = split_sections(load_prompt("companion"))
+    assert "Remembering things" not in sections["help"]
+    assert "saving or recalling" not in sections["coming_soon"]
+    assert "reminders" in sections["help"].lower()
+
+
+def test_label_collapses_whitespace_before_truncating() -> None:
+    from budbyte_api.graphs.memory import action_label
+
+    assert action_label("a\n\n  b") == "a b"
