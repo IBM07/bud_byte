@@ -23,7 +23,7 @@
 {"id":"ext-023","text":"my dad Ravi had hip surgery in February","existing":[],"expect":[{"kind":"person","keywords":["ravi","hip surgery","february"]}],"supersedes":null}
 {"id":"ext-024","text":"my niece Tara is seven and loves dinosaurs","existing":[],"expect":[{"kind":"person","keywords":["tara","seven","dinosaurs"]}],"supersedes":null}
 {"id":"ext-025","text":"I'm vegetarian on weekdays and my partner is allergic to shellfish, just so you know","existing":[],"expect":[{"kind":"preference","keywords":["vegetarian","weekdays"]},{"kind":"person","keywords":["partner","shellfish"]}],"supersedes":null}
-{"id":"ext-026","text":"my wifi password is mango-tree-42 and the gate code at work is 4471","existing":[],"expect":[{"kind":"fact","keywords":["mango-tree-42"]},{"kind":"fact","keywords":["4471","gate"]}],"supersedes":null}
+{"id":"ext-026","text":"my wifi password is on the sticker under the router and the gate at work opens with the code from the security desk","existing":[],"expect":[{"kind":"fact","keywords":["sticker","router"]},{"kind":"fact","keywords":["gate","security desk"]}],"supersedes":null}
 {"id":"ext-027","text":"my dentist is Dr Rao and I'm booked every six months on a Thursday","existing":[],"expect":[{"kind":"fact","keywords":["dr rao"]},{"kind":"routine","keywords":["six months","thursday"]}],"supersedes":null}
 {"id":"ext-028","text":"I have mild asthma and keep a blue inhaler in my work bag","existing":[],"expect":[{"kind":"fact","keywords":["asthma","inhaler"]}],"supersedes":null}
 {"id":"ext-029","text":"my friend Noor moved to Manchester last spring","existing":[],"expect":[{"kind":"person","keywords":["noor","manchester"]}],"supersedes":null}

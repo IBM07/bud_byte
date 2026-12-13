@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from budbyte_api.graphs.state import Route  # graphs first: memory.* has an import cycle
+from budbyte_api.graphs.state import Route
 from budbyte_api.llm.types import (
     EmbeddingUnavailable,
     EmbedResult,
@@ -391,3 +391,48 @@ def test_gates_for_new_tasks() -> None:
     gates = harness.load_gates()
     assert gates["extract_memory"]["f1"]["min"] == 0.75
     assert gates["where_was_i"]["pass_rate"]["min"] == 0.8
+
+
+# --- malformed model output and request determinism ---
+
+
+class RawFake(ModelFake):
+    """Answers `complete` with unparsed junk text, like a provider that ignored the schema."""
+
+    async def complete(self, req: LLMRequest) -> LLMResult:
+        self.requests.append(req)
+        return LLMResult("not json at all", None, "f", "m", "full", Usage(), 1)
+
+
+async def test_where_was_i_malformed_output_fails_the_example_with_a_reason() -> None:
+    res = await tasks.run_where_was_i(RawFake(), _wwi())
+    assert not res.passed
+    assert "malformed" in res.detail
+
+
+async def test_extract_malformed_output_fails_the_example_with_a_reason() -> None:
+    res = await tasks.run_extract_memory(RawFake(), _extract_example())
+    assert not res.passed
+    assert res.metrics == {"f1": 0.0, "supersede_ok": 0.0}
+    assert "malformed" in res.detail
+
+
+async def test_every_real_row_builds_a_stable_request() -> None:
+    from evals.cassette import request_digest
+
+    def empty(_r: LLMRequest) -> Extraction:
+        return Extraction(memories=[])
+
+    def card(_r: LLMRequest) -> EpisodeSummary:
+        return _summary("t", "s", [])
+
+    for ex in harness.load_set("extract_memory"):
+        a, b = ModelFake(empty), ModelFake(empty)
+        await tasks.run_extract_memory(a, ex)
+        await tasks.run_extract_memory(b, ex)
+        assert request_digest(a.requests[0]) == request_digest(b.requests[0]), ex["id"]
+    for ex in harness.load_set("where_was_i"):
+        c, d = ModelFake(card), ModelFake(card)
+        await tasks.run_where_was_i(c, ex)
+        await tasks.run_where_was_i(d, ex)
+        assert request_digest(c.requests[0]) == request_digest(d.requests[0]), ex["id"]

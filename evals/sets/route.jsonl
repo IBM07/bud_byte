@@ -6,13 +6,13 @@
 {"id":"route-006","input":"good morning!! slept terribly tho","expected_intent":"chat"}
 {"id":"route-007","input":"can't focus at all rn, brain is mush","expected_intent":"chat"}
 {"id":"route-008","input":"what do you think, should i take the new job offer or stay","expected_intent":"chat"}
-{"id":"route-009","input":"remember that my wifi password is mango-tree-42","expected_intent":"memory_save"}
+{"id":"route-009","input":"remember that my wifi password is on the sticker under the router","expected_intent":"memory_save"}
 {"id":"route-010","input":"note to self: landlord's name is Mr. Deshpande, flat 4B","expected_intent":"memory_save"}
 {"id":"route-011","input":"btw i parked on level 3 near the red pillar","expected_intent":"memory_save"}
 {"id":"route-012","input":"save this: priya's birthday is march 14, she loves orchids","expected_intent":"memory_save"}
 {"id":"route-013","input":"pls remeber i'm allergic to penicillin","expected_intent":"memory_save"}
 {"id":"route-014","input":"jot down - dentist is dr. rao, clinic opposite the bus stand","expected_intent":"memory_save"}
-{"id":"route-015","input":"the gate code for the office is 4471, dont forget it","expected_intent":"memory_save"}
+{"id":"route-015","input":"the gate code for the office is on the card in my wallet, dont forget it","expected_intent":"memory_save"}
 {"id":"route-016","input":"where did i put my passport","expected_intent":"memory_recall"}
 {"id":"route-017","input":"what was the name of that restaurant sam recommended?","expected_intent":"memory_recall"}
 {"id":"route-018","input":"wats my wifi password again","expected_intent":"memory_recall"}

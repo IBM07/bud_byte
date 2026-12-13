@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 import structlog
@@ -25,10 +25,12 @@ from budbyte_api.graphs.state import (
     TurnAction,
 )
 from budbyte_api.memory.config import FORGET_K, FORGET_MIN_COS, RECALL_K, TURN_K
-from budbyte_api.memory.service import MemoryService
 from budbyte_api.memory.types import Channel, Recalled, Trust
 from budbyte_api.queue import Lane
 from budbyte_api.timezones import zone_of
+
+if TYPE_CHECKING:  # type-only: a runtime import closes the graphs <-> memory cycle
+    from budbyte_api.memory.service import MemoryService
 
 log = structlog.get_logger()
 

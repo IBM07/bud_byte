@@ -56,7 +56,7 @@
 {"id":"m056","kind":"place","content":"Booked the Hotel Albergo in Edinburgh for the March weekend away","days_ago":50,"recall_count":1,"salience":0.5,"pinned":false}
 {"id":"m057","kind":"place","content":"Winter coats are in the storage box under the bed","days_ago":75,"recall_count":0,"salience":0.3,"pinned":false}
 {"id":"m058","kind":"place","content":"Spare key is under the blue pot by the back door","days_ago":85,"recall_count":3,"salience":0.6,"pinned":false}
-{"id":"m059","kind":"place","content":"Bike is locked in the shared shed behind the flats; the code is 2290","days_ago":65,"recall_count":2,"salience":0.4,"pinned":false}
+{"id":"m059","kind":"place","content":"Bike is locked in the shared shed behind the flats; the shed lock uses the same number as the flat door","days_ago":65,"recall_count":2,"salience":0.4,"pinned":false}
 {"id":"m060","kind":"place","content":"Post office on Otley Road closes at 5:30pm and is shut on Sundays","days_ago":44,"recall_count":0,"salience":0.3,"pinned":false}
 {"id":"m061","kind":"preference","content":"Prefers tea over coffee, strong with a splash of oat milk","days_ago":300,"recall_count":4,"salience":0.6,"pinned":false}
 {"id":"m062","kind":"preference","content":"Drinks coffee only on Sunday mornings","days_ago":280,"recall_count":0,"salience":0.4,"pinned":false}
@@ -84,8 +84,8 @@
 {"id":"m084","kind":"routine","content":"Climbs with Jordan on Tuesday evenings when off shift","days_ago":130,"recall_count":1,"salience":0.4,"pinned":false}
 {"id":"m085","kind":"routine","content":"Reviews the monthly budget on the first Sunday of the month","days_ago":200,"recall_count":0,"salience":0.4,"pinned":false}
 {"id":"m086","kind":"routine","content":"Backs up the laptop to the external drive every Friday","days_ago":150,"recall_count":0,"salience":0.3,"pinned":false}
-{"id":"m087","kind":"fact","content":"Home wifi password is mango-tree-42","days_ago":90,"recall_count":3,"salience":0.5,"pinned":false}
-{"id":"m088","kind":"fact","content":"Hospital staff entrance gate code is 4471","days_ago":70,"recall_count":2,"salience":0.5,"pinned":false}
+{"id":"m087","kind":"fact","content":"Home wifi password is on the sticker under the router","days_ago":90,"recall_count":3,"salience":0.5,"pinned":false}
+{"id":"m088","kind":"fact","content":"Hospital staff entrance gate opens with the shared code from the security desk","days_ago":70,"recall_count":2,"salience":0.5,"pinned":false}
 {"id":"m089","kind":"fact","content":"Main bank is Monzo and savings are with Nationwide","days_ago":320,"recall_count":0,"salience":0.5,"pinned":false}
 {"id":"m090","kind":"fact","content":"Rent is due on the 28th of each month and is 1150 pounds","days_ago":110,"recall_count":2,"salience":0.7,"pinned":false}
 {"id":"m091","kind":"person","content":"Landlord is Mr Deshpande; flat 4B","days_ago":115,"recall_count":1,"salience":0.5,"pinned":false}

@@ -14,7 +14,8 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-# graphs first: importing `budbyte_api.memory.*` before `budbyte_api.graphs` is an import cycle
+from pydantic import ValidationError
+
 from budbyte_api.graphs.companion import collect_reply, companion_request
 from budbyte_api.graphs.state import MemoryContext, RecalledItem, Route, Turn
 from budbyte_api.graphs.supervisor import classify
@@ -217,14 +218,22 @@ async def run_extract_memory(gateway: LLMGateway, example: Example) -> ExampleRe
                 uid, "fact", str(row["content"]), "trusted", "web", False, now, None, 1.0, 1.0, None
             )
         )
-    extracted = await extract(
-        gateway,
-        str(example["text"]),
-        existing,
-        user_id=None,
-        lane=Lane.EVAL,
-        today=EVAL_AT[:10],
-    )
+    try:
+        extracted = await extract(
+            gateway,
+            str(example["text"]),
+            existing,
+            user_id=None,
+            lane=Lane.EVAL,
+            today=EVAL_AT[:10],
+        )
+    except ValidationError as exc:  # a provider ignoring the schema fails this row, not the run
+        return ExampleResult(
+            ex_id,
+            False,
+            {"f1": 0.0, "supersede_ok": 0.0},
+            f"malformed output: {exc.error_count()} errors",
+        )
     items = [(m.content, shown.get(m.supersedes) if m.supersedes else None) for m in extracted]
     expected = example.get("supersedes")
     score = score_extraction(items, example["expect"], str(expected) if expected else None)
@@ -275,11 +284,14 @@ async def run_where_was_i(gateway: LLMGateway, example: Example) -> ExampleResul
         for i, raw in enumerate(example["turns"])
     ]
     result = await gateway.complete(episode_request(turns, date.fromisoformat(EVAL_AT[:10])))
-    summary = (
-        result.parsed
-        if isinstance(result.parsed, EpisodeSummary)
-        else EpisodeSummary.model_validate_json(result.text)
-    )
+    try:
+        summary = (
+            result.parsed
+            if isinstance(result.parsed, EpisodeSummary)
+            else EpisodeSummary.model_validate_json(result.text)
+        )
+    except ValidationError as exc:
+        return ExampleResult(ex_id, False, {}, f"malformed output: {exc.error_count()} errors")
     problems = score_episode(summary, example)
     return ExampleResult(ex_id, not problems, {}, "; ".join(problems))
 

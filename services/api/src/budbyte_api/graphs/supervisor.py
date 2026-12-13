@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import datetime
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 from langchain_core.runnables import RunnableConfig
@@ -33,7 +33,9 @@ from budbyte_api.llm.types import (
     QuotaExhausted,
     Tier,
 )
-from budbyte_api.memory.service import MemoryService
+
+if TYPE_CHECKING:  # type-only: a runtime import closes the graphs <-> memory cycle
+    from budbyte_api.memory.service import MemoryService
 
 ROUTE_TEMPERATURE = 0.0
 # Reasoning models (gpt-oss) spend hidden tokens before the JSON; 100 left Groq with an empty
