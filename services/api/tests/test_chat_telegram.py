@@ -43,13 +43,21 @@ class Tg:
 class Chat:
     def __init__(self) -> None:
         self.zones: list[str] = []
+        self.trusts: list[str] = []
         self.reply = "hello there"
         self.error: Exception | None = None
         self.calls: list[tuple[str, str, str]] = []
 
     async def turn(
-        self, user_id: str, channel: str, text: str, *, timezone: str = "UTC"
+        self,
+        user_id: str,
+        channel: str,
+        text: str,
+        *,
+        timezone: str = "UTC",
+        trust: str = "trusted",
     ) -> AsyncIterator[TurnEvent]:
+        self.trusts.append(trust)
         self.zones.append(timezone)
         self.calls.append((user_id, channel, text))
         if self.error is not None:
@@ -75,7 +83,14 @@ class Env:
     keys: RedisKeys
     created: list[dict[str, Any]]
 
-    async def run(self, text: str = "hi", *, update_id: int | None = 5, chat: bool = True) -> None:
+    async def run(
+        self,
+        text: str = "hi",
+        *,
+        update_id: int | None = 5,
+        chat: bool = True,
+        forwarded: bool = False,
+    ) -> None:
         job: dict[str, Any] = {
             "type": "tg.message",
             "chat_id": 42,
@@ -84,6 +99,8 @@ class Env:
             "first_name": "Ann",
             "text": text,
         }
+        if forwarded:
+            job["forwarded"] = True
         if update_id is not None:
             job["update_id"] = update_id
         await handle_job(job, ctx=self.ctx, chat=self.chat if chat else None)  # type: ignore[arg-type]
@@ -123,6 +140,12 @@ async def test_message_creates_user_types_and_replies(env: Env) -> None:
     assert env.tg.sent == [(42, "hello there")]
     assert [c[1:] for c in env.chat.calls] == [("telegram", "remember milk")]
     assert env.chat.zones == ["Asia/Dubai"]
+
+
+async def test_forwarded_messages_run_the_turn_as_untrusted(env: Env) -> None:
+    await env.run("their words", forwarded=True)
+    await env.run("my words", update_id=6)
+    assert env.chat.trusts == ["untrusted", "trusted"]
 
 
 async def test_commands_still_win_over_chat(env: Env) -> None:

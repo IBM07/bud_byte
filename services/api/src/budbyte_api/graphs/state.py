@@ -74,6 +74,8 @@ class TurnDone:
     message_id: str
     tier: Tier
     text: str
+    memory_saved: bool = False  # the turn already saved the user's memory (ticket 05 sets it)
+    user_at: str = ""  # ISO 8601 stamp of the user's turn, for the episode tracker
 
 
 TurnEvent = TurnDelta | TurnDone

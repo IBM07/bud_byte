@@ -160,9 +160,8 @@ async def run_turn(
     timezone: str = "UTC",
 ) -> AsyncIterator[TurnEvent]:
     """Run one user turn. Yields TurnDelta(s), then exactly one TurnDone."""
-    state_in: AgentState = {
-        "incoming": {"id": message_id or uuid4().hex, "text": text, "channel": channel}
-    }
+    incoming_id = message_id or uuid4().hex
+    state_in: AgentState = {"incoming": {"id": incoming_id, "text": text, "channel": channel}}
     final: dict[str, Any] = {}
     config: RunnableConfig = {
         "configurable": {**thread_config(user_id).get("configurable", {}), "timezone": timezone}
@@ -182,7 +181,16 @@ async def run_turn(
             final = chunk
     buddy: Turn = final["messages"][-1]
     tier: Tier = final.get("tier", "full")
-    yield TurnDone(message_id=buddy["id"], tier=tier, text=buddy["text"])
+    sent = next(
+        (t for t in reversed(final["messages"]) if t["role"] == "user" and t["id"] == incoming_id),
+        None,
+    )
+    yield TurnDone(
+        message_id=buddy["id"],
+        tier=tier,
+        text=buddy["text"],
+        user_at=sent["at"] if sent else "",
+    )
 
 
 async def history(graph: Graph, user_id: str, limit: int = 50) -> list[Turn]:

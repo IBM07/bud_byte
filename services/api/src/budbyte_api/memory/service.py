@@ -9,6 +9,7 @@ catches them). ``save_from_message`` arrives in later tickets.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
@@ -20,6 +21,7 @@ from budbyte_api.llm.types import EmbeddingUnavailable, EmbedResult, LLMGateway,
 from budbyte_api.memory import store as memory_store
 from budbyte_api.memory.config import MIN_COS
 from budbyte_api.memory.episodes import EpisodeTracker, HistoryLoader, PgEpisodeStore
+from budbyte_api.memory.extract import extract
 from budbyte_api.memory.profile import PgProfileStore, ProfileService
 from budbyte_api.memory.search import search
 from budbyte_api.memory.types import (
@@ -29,6 +31,8 @@ from budbyte_api.memory.types import (
     MemoryView,
     NewMemory,
     Recalled,
+    StoreOutcome,
+    Trust,
 )
 from budbyte_api.queue import Lane
 from budbyte_api.redis_keys import RedisKeys
@@ -36,6 +40,15 @@ from budbyte_api.redis_keys import RedisKeys
 log = structlog.get_logger()
 
 MANUAL_SALIENCE = 0.7  # something the user typed in themselves matters
+EXISTING_SHOWN = 3  # memories shown to the extractor so it can supersede one
+
+
+@dataclass(frozen=True, slots=True)
+class Saved:
+    """One extracted item and what the store did with it."""
+
+    item: NewMemory
+    outcome: StoreOutcome
 
 
 class MemoryService:
@@ -76,6 +89,90 @@ class MemoryService:
             log.info("memory.embed_unavailable", count=len(texts))
             return None
 
+    async def backfill(self, user_id: UUID, limit: int = 20) -> int:
+        """Embed active memories that were stored without a vector. Returns how many."""
+        async with self._sessions() as db, db.begin():
+            missing = await memory_store.missing_embeddings(db, user_id, limit)
+        if not missing:
+            return 0
+        embedded = await self.embed_texts(user_id, [text for _, text in missing], Lane.INGEST)
+        if embedded is None:
+            return 0
+        async with self._sessions() as db, db.begin():
+            for (memory_id, _), vector in zip(missing, embedded.vectors, strict=True):
+                await memory_store.set_embedding(db, user_id, memory_id, vector, embedded.model)
+        log.info("memory.backfilled", count=len(missing))
+        return len(missing)
+
+    async def extract_and_store(
+        self,
+        user_id: UUID,
+        text: str,
+        *,
+        channel: Channel,
+        message_id: str | None,
+        trust: Trust,
+        lane: Lane,
+    ) -> list[Saved]:
+        """Extract durable memories from one message and store them.
+
+        ``QuotaExhausted`` / ``AllProvidersFailed`` from extraction propagate: the caller
+        decides (the ingest job skips, an explicit save tells the user)."""
+        embedded = await self.embed_texts(user_id, [text], lane)
+        existing = await self._search(
+            user_id, text, embedded, k=EXISTING_SHOWN, min_cos=MIN_COS, touch=False
+        )
+        now = self._clock()
+        found = await extract(
+            self._gateway,
+            text,
+            existing,
+            user_id=str(user_id),
+            lane=lane,
+            today=now.date().isoformat(),
+        )
+        if not found:
+            return []
+        items = [
+            NewMemory(
+                kind=f.kind,
+                content=f.content,
+                salience=f.salience,
+                trust=trust,
+                source_channel=channel,
+                source_message_id=message_id,
+                supersedes=UUID(f.supersedes) if f.supersedes else None,
+            )
+            for f in found
+        ]
+        vectors = await self.embed_texts(user_id, [i.content for i in items], lane)
+        async with self._sessions() as db, db.begin():
+            outcomes = await memory_store.store(
+                db,
+                user_id=user_id,
+                items=items,
+                vectors=list(vectors.vectors) if vectors else [None] * len(items),
+                now=now,
+                embed_model=vectors.model if vectors else None,
+            )
+        log.info("memory.saved", count=len(outcomes))
+        return [Saved(i, o) for i, o in zip(items, outcomes, strict=True)]
+
+    async def save_from_message(
+        self,
+        user_id: UUID,
+        text: str,
+        *,
+        channel: Channel,
+        message_id: str | None,
+        trust: Trust,
+        lane: Lane,
+    ) -> list[StoreOutcome]:
+        saved = await self.extract_and_store(
+            user_id, text, channel=channel, message_id=message_id, trust=trust, lane=lane
+        )
+        return [s.outcome for s in saved]
+
     async def recall(
         self,
         user_id: UUID,
@@ -87,8 +184,22 @@ class MemoryService:
         lane: Lane = Lane.INTERACTIVE,
     ) -> list[Recalled]:
         embedded = await self.embed_texts(user_id, [query], lane)
+        hits = await self._search(user_id, query, embedded, k=k, min_cos=min_cos, touch=touch)
+        log.info("memory.recalled", count=len(hits), keyword_only=embedded is None)
+        return hits
+
+    async def _search(
+        self,
+        user_id: UUID,
+        query: str,
+        embedded: EmbedResult | None,
+        *,
+        k: int,
+        min_cos: float,
+        touch: bool,
+    ) -> list[Recalled]:
         async with self._sessions() as db, db.begin():
-            hits = await search(
+            return await search(
                 db,
                 user_id=user_id,
                 query=query,
@@ -98,8 +209,6 @@ class MemoryService:
                 touch=touch,
                 now=self._clock(),
             )
-        log.info("memory.recalled", count=len(hits), keyword_only=embedded is None)
-        return hits
 
     async def add_manual(
         self, user_id: UUID, content: str, kind: Kind, *, channel: Channel = "web"

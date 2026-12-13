@@ -1,0 +1,134 @@
+"""Extraction (spec 4.5): request shape, pre-filter, supersede/duplicate cleanup."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import cast
+from uuid import UUID, uuid4
+
+import pytest
+
+from budbyte_api.graphs.prompts import prompt_version
+from budbyte_api.llm.types import AllProvidersFailed, LLMGateway, LLMRequest, LLMResult, Usage
+from budbyte_api.memory.extract import (
+    ExtractedMemory,
+    Extraction,
+    extract,
+    extract_request,
+    worth_extracting,
+)
+from budbyte_api.memory.types import Recalled
+from budbyte_api.queue import Lane
+
+NOW = datetime(2026, 12, 13, tzinfo=UTC)
+
+
+def _hit(content: str, id_: UUID | None = None) -> Recalled:
+    return Recalled(
+        id_ or uuid4(), "fact", content, "trusted", "web", False, NOW, None, 1.0, 1.0, 0.9
+    )
+
+
+class Gateway:
+    def __init__(self, result: Extraction | Exception) -> None:
+        self.result = result
+        self.requests: list[LLMRequest] = []
+
+    async def complete(self, req: LLMRequest) -> LLMResult:
+        self.requests.append(req)
+        if isinstance(self.result, Exception):
+            raise self.result
+        return LLMResult(
+            self.result.model_dump_json(), self.result, "fake", "m", "full", Usage(), 1
+        )
+
+
+def _mem(content: str, supersedes: str | None = None) -> ExtractedMemory:
+    return ExtractedMemory(kind="fact", content=content, salience=0.6, supersedes=supersedes)
+
+
+def test_request_shape_wraps_the_message_as_untrusted() -> None:
+    old = _hit("Lives in York")
+    req = extract_request(
+        "I moved to Leeds", [old], user_id="u", lane=Lane.INGEST, today="2026-12-13"
+    )
+    assert req.task == "extract"
+    assert req.response_model is Extraction
+    assert req.temperature == 0.0
+    assert req.max_tokens == 700
+    assert req.lane is Lane.INGEST
+    assert req.trace_name == "extract_memory"
+    assert req.prompt_version == prompt_version("extract_memory")
+    system, user = req.messages[0]["content"], req.messages[1]["content"]
+    assert "2026-12-13" in system
+    assert "{today}" not in system
+    assert "<<<\nI moved to Leeds\n>>>" in user
+    assert f"[{old.id}] Lives in York" in user
+
+
+def test_prompt_has_five_examples_and_the_rules() -> None:
+    system = extract_request("x", [], user_id=None, lane=Lane.INGEST, today="d").messages[0][
+        "content"
+    ]
+    assert system.count("\nMessage: ") == 6  # five required cases, plus the multi-fact variant
+    assert "untrusted" in system
+    assert "supersedes" in system
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("hi", False),
+        ("short one", False),
+        ("/start now please", False),
+        ("Thank you!!!!!!", False),  # 10 chars: too short anyway
+        ("  Good morning  ", False),
+        ("My sister Mia likes tea", True),
+        ("a" * 12, True),
+    ],
+)
+def test_worth_extracting(text: str, expected: bool) -> None:
+    assert worth_extracting(text) is expected
+
+
+def test_worth_extracting_small_talk_phrase_with_punctuation() -> None:
+    assert worth_extracting("Good morning!!!") is False
+
+
+async def test_invalid_supersedes_is_dropped_and_valid_is_kept() -> None:
+    old = _hit("Lives in York")
+    gw = Gateway(
+        Extraction(
+            memories=[
+                _mem("Lives in Leeds", str(old.id)),
+                _mem("Works as a nurse", str(uuid4())),
+                _mem("Likes tea", "not-an-id"),
+            ]
+        )
+    )
+    got = await extract(
+        cast(LLMGateway, gw), "msg", [old], user_id="u", lane=Lane.INGEST, today="d"
+    )
+    assert [g.supersedes for g in got] == [str(old.id), None, None]
+
+
+async def test_duplicate_contents_are_dropped() -> None:
+    gw = Gateway(Extraction(memories=[_mem("Likes tea"), _mem("likes  TEA"), _mem("Has a cat")]))
+    got = await extract(cast(LLMGateway, gw), "msg", [], user_id=None, lane=Lane.INGEST, today="d")
+    assert [g.content for g in got] == ["Likes tea", "Has a cat"]
+
+
+async def test_gateway_errors_propagate() -> None:
+    gw = Gateway(AllProvidersFailed([]))
+    with pytest.raises(AllProvidersFailed):
+        await extract(cast(LLMGateway, gw), "msg", [], user_id=None, lane=Lane.INGEST, today="d")
+
+
+async def test_falls_back_to_the_json_text_when_not_parsed() -> None:
+    class Raw:
+        async def complete(self, req: LLMRequest) -> LLMResult:
+            body = Extraction(memories=[_mem("Likes tea")]).model_dump_json()
+            return LLMResult(body, None, "fake", "m", "full", Usage(), 1)
+
+    got = await extract(cast(LLMGateway, Raw()), "m", [], user_id=None, lane=Lane.INGEST, today="d")
+    assert [g.content for g in got] == ["Likes tea"]

@@ -41,6 +41,7 @@ class TgMessage(BaseModel):
     chat: TgChat
     text: str | None = None
     from_: TgUser | None = Field(default=None, alias="from")
+    forward_origin: dict[str, Any] | None = None  # set when the user forwarded someone's message
 
 
 class TgCallback(BaseModel):
@@ -155,6 +156,7 @@ async def ingest_update(redis: Any, keys: RedisKeys, raw: object) -> None:
         job |= {"callback_id": press.id, "data": press.data or ""}
     else:
         job["text"] = msg.text or ""
+        job["forwarded"] = msg.forward_origin is not None  # forwarded text is not the user's own
     # Any exception propagates with nothing claimed, so a retry is processed.
     if not await _claim_and_enqueue(redis, keys, dedupe_key, job):
         log.info("tg.update.duplicate", update_id=update.update_id)

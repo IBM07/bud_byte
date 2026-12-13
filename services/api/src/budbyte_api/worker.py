@@ -23,6 +23,7 @@ from budbyte_api.chat.telegram_reply import reply_to_message
 from budbyte_api.db import db_now as engine_now
 from budbyte_api.db import make_engine, session_factory
 from budbyte_api.logging import configure_logging
+from budbyte_api.memory.jobs import handle_ingest
 from budbyte_api.observability import init_sentry
 from budbyte_api.queue import (
     Claimed,
@@ -52,12 +53,22 @@ async def handle_job(job: Job, *, ctx: CommandContext, chat: ChatService | None 
         await reply_to_message(ctx, chat, job)
     elif kind == "tg.callback":
         await handle_callback(ctx, job)
+    elif kind == "memory.ingest":
+        await _ingest(ctx, chat, job)
     elif kind == "episode.summarize":
         await _summarize_episode(chat, job)
     elif kind == "profile.propose":
         await _propose_profile(chat, job)
     else:
         log.warning("worker.unknown_job", type=kind)
+
+
+async def _ingest(ctx: CommandContext, chat: ChatService | None, job: Job) -> None:
+    memory = chat.memory if chat is not None else None
+    if memory is None:
+        log.warning("worker.memory_unavailable", type="memory.ingest")
+        return
+    await handle_ingest(job, memory, ctx.redis, ctx.keys)
 
 
 async def _summarize_episode(chat: ChatService | None, job: Job) -> None:

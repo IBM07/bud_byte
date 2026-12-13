@@ -11,6 +11,7 @@ import structlog
 from budbyte_api import repo
 from budbyte_api.chat.service import ChatService, TurnBusy
 from budbyte_api.graphs import TurnDelta
+from budbyte_api.memory.types import Trust
 from budbyte_api.queue import Job
 from budbyte_api.telegram.client import TelegramError
 from budbyte_api.telegram.commands import DB_DOWN, CommandContext
@@ -90,7 +91,8 @@ async def reply_to_message(ctx: CommandContext, chat: ChatService | None, job: J
     await _send_typing(ctx, chat_id)
     typing = asyncio.create_task(_keep_typing(ctx, chat_id))
     try:
-        reply = await _run(chat, user_id, text[:MAX_INPUT_CHARS], timezone)
+        trust: Trust = "untrusted" if job.get("forwarded") else "trusted"
+        reply = await _run(chat, user_id, text[:MAX_INPUT_CHARS], timezone, trust)
     except TurnBusy:
         reply = BUSY
     except Exception as exc:
@@ -135,10 +137,10 @@ async def _keep_typing(ctx: CommandContext, chat_id: int) -> None:
         await _send_typing(ctx, chat_id)
 
 
-async def _run(chat: ChatService, user_id: str, text: str, timezone: str) -> str:
+async def _run(chat: ChatService, user_id: str, text: str, timezone: str, trust: Trust) -> str:
     streamed: list[str] = []
     final: str | None = None
-    async for event in chat.turn(user_id, "telegram", text, timezone=timezone):
+    async for event in chat.turn(user_id, "telegram", text, timezone=timezone, trust=trust):
         if isinstance(event, TurnDelta):
             streamed.append(event.text)
         else:

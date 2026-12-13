@@ -20,9 +20,18 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from budbyte_api.db import make_engine, session_factory
 from budbyte_api.llm.embeddings import FakeEmbedder
-from budbyte_api.llm.types import EmbeddingUnavailable, EmbedResult, LLMGateway, QuotaExhausted
+from budbyte_api.llm.types import (
+    EmbeddingUnavailable,
+    EmbedResult,
+    LLMGateway,
+    LLMRequest,
+    LLMResult,
+    QuotaExhausted,
+    Usage,
+)
 from budbyte_api.memory import store as ms
 from budbyte_api.memory.episodes import EpisodeTracker, PgEpisodeStore
+from budbyte_api.memory.extract import ExtractedMemory, Extraction
 from budbyte_api.memory.search import search
 from budbyte_api.memory.service import MemoryService
 from budbyte_api.memory.store import InvalidMemory
@@ -428,6 +437,11 @@ async def test_delete_also_removes_older_versions_so_they_cannot_resurface(env: 
 class _Gateway:
     def __init__(self, fail: Exception | None = None) -> None:
         self.fail = fail
+        self.extractions: list[Extraction] = []
+
+    async def complete(self, req: LLMRequest) -> LLMResult:
+        item = self.extractions.pop(0)
+        return LLMResult(item.model_dump_json(), item, "fake", "m", "full", Usage(), 1)
 
     async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
         if self.fail is not None:
@@ -772,3 +786,52 @@ async def test_profile_save_propose_apply_round_trip(env: Env) -> None:
             )
         ).scalar_one()
     assert n == 4  # save, applied proposal, dismissed stale proposal, save
+
+
+async def test_extract_and_store_saves_supersedes_and_reinforces(env: Env) -> None:
+    old = await _put(env, "Lives in York")
+    gw = _Gateway()
+    gw.extractions = [
+        Extraction(
+            memories=[
+                ExtractedMemory(
+                    kind="place", content="Lives in Leeds", salience=0.9, supersedes=str(old)
+                )
+            ]
+        )
+    ] * 2
+    svc = _svc(env, gw)
+    first = await svc.extract_and_store(
+        env.user, "I moved to Leeds", channel="telegram", message_id="m1",
+        trust="trusted", lane=Lane.INGEST,
+    )  # fmt: skip
+    assert [s.outcome.action for s in first] == ["superseded"]
+    again = await svc.save_from_message(  # the same job delivered twice only reinforces
+        env.user, "I moved to Leeds", channel="telegram", message_id="m1",
+        trust="trusted", lane=Lane.INGEST,
+    )  # fmt: skip
+    assert [o.action for o in again] == ["reinforced"]
+    async with env.sessions() as db:
+        rows = (
+            await db.execute(
+                select(Memory.content, Memory.source_message_id, Memory.superseded_by).where(
+                    Memory.user_id == env.user
+                )
+            )
+        ).all()
+    assert len(rows) == 2
+    assert {r.source_message_id for r in rows if r.content == "Lives in Leeds"} == {"m1"}
+    assert [r.superseded_by for r in rows if r.content == "Lives in York"] != [None]
+
+
+async def test_backfill_embeds_only_this_users_missing_vectors(env: Env) -> None:
+    mine = await _put(env, "Likes tea", embed=False)
+    theirs = await _put(env, "Likes coffee", embed=False, user=env.other)
+    assert await _svc(env).backfill(env.user) == 1
+    async with env.sessions() as db:
+        got = {
+            r.id: r.embedding is not None
+            for r in (await db.execute(select(Memory.id, Memory.embedding))).all()
+            if r.id in (mine, theirs)
+        }
+    assert got == {mine: True, theirs: False}

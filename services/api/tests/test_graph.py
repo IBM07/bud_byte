@@ -119,6 +119,21 @@ async def test_routes_to_companion_and_streams_then_done() -> None:
     assert [r.task for r in gw.requests] == ["route", "agent"]
 
 
+async def test_turn_done_carries_the_user_turns_timestamp_and_id_is_honoured() -> None:
+    gw = FakeGateway()
+    gw.replies = [["ok"]]
+    graph = make_graph(gw, InMemorySaver())
+    events = [
+        e async for e in run_turn(graph, user_id="u1", channel="web", text="hi", message_id="mine")
+    ]
+    done = events[-1]
+    assert isinstance(done, TurnDone)
+    [user_turn, _buddy] = await history(graph, "u1")
+    assert user_turn["id"] == "mine"
+    assert done.user_at == user_turn["at"]
+    assert done.memory_saved is False
+
+
 async def test_route_request_shape() -> None:
     gw = FakeGateway()
     await turn(make_graph(gw), "hi")
