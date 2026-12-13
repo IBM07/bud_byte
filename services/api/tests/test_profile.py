@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -75,6 +75,21 @@ class FakeTx:
         self.s.revs.append((user_id, row))
         return row.id
 
+    async def add_proposal(
+        self, user_id: UUID, *, reason: str, before: str, after: str, now: datetime
+    ) -> UUID | None:
+        if self.s.race_on_proposal:
+            return None
+        return await self.add_revision(
+            user_id,
+            author="budbyte",
+            status="proposed",
+            reason=reason,
+            before=before,
+            after=after,
+            now=now,
+        )
+
     async def get_revision(self, user_id: UUID, revision_id: UUID) -> ProfileRevisionRow | None:
         return next((r for u, r in self.s.revs if u == user_id and r.id == revision_id), None)
 
@@ -93,6 +108,8 @@ class FakeTx:
         return list(reversed(mine))[:limit]
 
     async def memories(self, user_id: UUID, limit: int, min_salience: float) -> list[str]:
+        if self.s.on_memories:
+            self.s.on_memories()
         return self.s.memory_texts
 
 
@@ -101,6 +118,8 @@ class FakeStore:
         self.profiles: dict[UUID, tuple[str, int, datetime]] = {}
         self.revs: list[tuple[UUID, ProfileRevisionRow]] = []
         self.memory_texts: list[str] = ["Sister Priya lives in Leeds"]
+        self.race_on_proposal = False
+        self.on_memories: Callable[[], None] | None = None
 
     @asynccontextmanager
     async def tx(self) -> AsyncGenerator[ProfileTx]:
@@ -291,3 +310,30 @@ def test_prompt_is_complete_and_short() -> None:
     p = load_prompt("profile_propose")
     for h in ("## About", "## People", "## Preferences", "## Routines", "2000", "Example"):
         assert h in p
+
+
+async def test_propose_losing_the_insert_race_returns_normally(env: Env) -> None:
+    env.store.race_on_proposal = True
+    env.gw.script = [draft("new")]
+    await env.svc.propose(USER)
+    assert env.proposals() == []
+
+
+async def test_propose_skips_when_the_profile_changed_during_the_llm_call(env: Env) -> None:
+    class EditingGateway(ScriptedGateway):
+        async def complete(self, req: LLMRequest) -> LLMResult:
+            env.store.profiles[USER] = ("edited", 1, NOW)  # the user saves mid-call
+            return await super().complete(req)
+
+    gw = EditingGateway()
+    gw.script = [draft("new")]
+    svc = ProfileService(env.store, cast(LLMGateway, gw), lambda: NOW)
+    await svc.propose(USER)
+    assert env.proposals() == []
+
+
+async def test_propose_never_proposes_wiping_a_profile(env: Env) -> None:
+    await env.svc.save(USER, "keep me", 0)
+    env.gw.script = [draft("  \n\n ")]
+    await env.svc.propose(USER)
+    assert env.proposals() == []

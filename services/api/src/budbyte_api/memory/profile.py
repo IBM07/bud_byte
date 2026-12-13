@@ -106,6 +106,12 @@ class ProfileTx(Protocol):
         now: datetime,
     ) -> UUID: ...
 
+    async def add_proposal(
+        self, user_id: UUID, *, reason: str, before: str, after: str, now: datetime
+    ) -> UUID | None:
+        """Insert the pending proposal, or None when another one won the race for the slot."""
+        ...
+
     async def get_revision(self, user_id: UUID, revision_id: UUID) -> ProfileRevisionRow | None: ...
 
     async def set_status(
@@ -183,6 +189,30 @@ class _PgTx:
         self._db.add(rev)
         await self._db.flush()
         return rev.id
+
+    async def add_proposal(
+        self, user_id: UUID, *, reason: str, before: str, after: str, now: datetime
+    ) -> UUID | None:
+        # ON CONFLICT on the partial unique index: a concurrent propose loses quietly, and the
+        # surrounding transaction stays usable (no savepoint needed).
+        stmt = (
+            pg_insert(ProfileRevision)
+            .values(
+                user_id=user_id,
+                author="budbyte",
+                status="proposed",
+                reason=reason,
+                before=before,
+                after=after,
+                created_at=now,
+            )
+            .on_conflict_do_nothing(
+                index_elements=[ProfileRevision.user_id],
+                index_where=ProfileRevision.status == "proposed",
+            )
+            .returning(ProfileRevision.id)
+        )
+        return (await self._db.execute(stmt)).scalar_one_or_none()
 
     async def get_revision(self, user_id: UUID, revision_id: UUID) -> ProfileRevisionRow | None:
         stmt = (
@@ -336,6 +366,9 @@ class ProfileService:
             log.info("profile.propose_unavailable", error=type(exc).__name__)
             return
         after = normalize(draft.markdown)
+        if normalize(current) and not after:
+            log.info("profile.propose_empty_draft")  # never propose wiping a profile
+            return
         if not draft.changed or after == normalize(current):
             log.info("profile.propose_unchanged", memories=len(memories))
             return
@@ -348,15 +381,12 @@ class ProfileService:
             old = await tx.pending(user_id)
             if old is not None:
                 await tx.set_status(user_id, old.id, "dismissed", now)
-            rid = await tx.add_revision(
-                user_id,
-                author="budbyte",
-                status="proposed",
-                reason=draft.reason,
-                before=current,
-                after=after,
-                now=now,
+            rid = await tx.add_proposal(
+                user_id, reason=draft.reason, before=current, after=after, now=now
             )
+            if rid is None:
+                log.info("profile.propose_raced")  # a concurrent propose took the slot
+                return
         log.info("profile.proposed", revision_id=str(rid), memories=len(memories))
 
     async def apply(self, user_id: UUID, revision_id: UUID) -> ProfileView:
