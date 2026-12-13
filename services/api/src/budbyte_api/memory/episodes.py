@@ -266,6 +266,8 @@ def _card(row: EpisodeRow, summary: EpisodeSummary | None) -> EpisodeCard:
             "summary": None,
             "open_threads": [],
             "ended_at": row.ended_at.isoformat(),
+            "started_at": row.started_at.isoformat(),
+            "channels": list(row.channels),
         }
     return {
         "id": str(row.id),
@@ -273,6 +275,8 @@ def _card(row: EpisodeRow, summary: EpisodeSummary | None) -> EpisodeCard:
         "summary": summary.summary,
         "open_threads": list(summary.open_threads),
         "ended_at": row.ended_at.isoformat(),
+        "started_at": row.started_at.isoformat(),
+        "channels": list(row.channels),
     }
 
 

@@ -17,6 +17,7 @@ from budbyte_api.auth.deps import current_user
 from budbyte_api.chat.service import TurnBusy
 from budbyte_api.deps import get_db
 from budbyte_api.graphs import TurnDelta, TurnDone, TurnEvent
+from budbyte_api.graphs.state import TurnAction
 from budbyte_api.llm.types import AllProvidersFailed, QuotaExhausted
 from budbyte_api.main import create_app
 from budbyte_api.models import User
@@ -30,7 +31,7 @@ class FakeChat:
         self.script: list[TurnEvent] = []
         self.error: Exception | None = None
         self.calls: list[tuple[str, str, str]] = []
-        self.turns: list[dict[str, str]] = []
+        self.turns: list[dict[str, Any]] = []
         self.zones: list[str] = []
 
     async def turn(
@@ -43,7 +44,7 @@ class FakeChat:
         for e in self.script:
             yield e
 
-    async def history(self, user_id: str, limit: int = 50) -> list[dict[str, str]]:
+    async def history(self, user_id: str, limit: int = 50) -> list[dict[str, Any]]:
         return self.turns[-limit:]
 
 
@@ -99,7 +100,7 @@ async def test_streams_tokens_then_done(web: httpx.AsyncClient, chat: FakeChat) 
     assert _events(r.text) == [
         ("token", {"text": "Hel"}),
         ("token", {"text": "lo"}),
-        ("done", {"message_id": "m1", "tier": "small", "chips": []}),
+        ("done", {"message_id": "m1", "tier": "small", "chips": [], "actions": []}),
     ]
     assert chat.calls == [(str(USER.id), "web", "hi")]
     assert chat.zones == ["Asia/Dubai"]
@@ -169,6 +170,25 @@ async def test_history_returns_turns_and_tier(web: httpx.AsyncClient, chat: Fake
     body = r.json()
     assert [m["id"] for m in body["messages"]] == ["3", "4"]
     assert body["tier"] in ("full", "small", "no_llm", "queued")
+
+
+async def test_history_items_carry_actions_defaulting_to_empty(
+    web: httpx.AsyncClient, chat: FakeChat
+) -> None:
+    base = {"role": "buddy", "text": "t", "at": "2026-01-01T00:00:00", "channel": "web"}
+    action = {"type": "forget", "memory_id": "mem-1", "label": "my old address"}
+    chat.turns = [{"id": "a", **base}, {"id": "b", **base, "actions": [action]}]
+    r = await web.get("/chat/messages")
+    assert [m["actions"] for m in r.json()["messages"]] == [[], [action]]
+
+
+async def test_done_event_carries_the_turn_actions(web: httpx.AsyncClient, chat: FakeChat) -> None:
+    action = TurnAction(type="forget", memory_id="mem-1", label="my old address")
+    chat.script = [TurnDone("m1", "full", "ok", actions=(action,))]
+    r = await web.post("/chat/messages", json={"text": "hi"})
+    [(name, data)] = _events(r.text)
+    assert name == "done"
+    assert data["actions"] == [dict(action)]
 
 
 async def test_history_limit_is_bounded(web: httpx.AsyncClient) -> None:

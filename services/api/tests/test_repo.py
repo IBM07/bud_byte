@@ -74,6 +74,20 @@ async def test_get_or_create_is_idempotent(factory: Factory) -> None:
         assert [(i.kind, i.subject, i.username) for i in idents] == [("telegram", str(tg), "ann")]
 
 
+async def test_user_by_telegram_is_lookup_only(factory: Factory) -> None:
+    tg_id = _rand()
+    async with factory() as db:
+        assert await repo.user_by_telegram(db, tg_id) is None
+        assert await repo.user_by_telegram(db, tg_id) is None  # still nothing was created
+        made = await repo.get_or_create_telegram_user(
+            db, tg_id=tg_id, username=None, first_name="Ann"
+        )
+        found = await repo.user_by_telegram(db, tg_id)
+        assert found is not None
+        assert found.id == made.id
+        await db.rollback()
+
+
 async def test_get_or_create_concurrent_calls_make_one_user(factory: Factory) -> None:
     tg = _rand()
 

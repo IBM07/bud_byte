@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 import structlog
@@ -18,7 +18,12 @@ from budbyte_api.auth import codes
 from budbyte_api.queue import Job
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
+from budbyte_api.telegram import memory_buttons
 from budbyte_api.telegram.client import TelegramClient, TelegramError
+from budbyte_api.telegram.text import split_message
+
+if TYPE_CHECKING:
+    from budbyte_api.memory.service import MemoryService
 
 log = structlog.get_logger()
 
@@ -64,6 +69,7 @@ class CommandContext:
     settings: Settings
     session_scope: SessionScope | None = None
     db_now: DbNow | None = None
+    memory: MemoryService | None = None
 
 
 async def handle_command(ctx: CommandContext, job: Job) -> bool:
@@ -84,7 +90,36 @@ async def handle_command(ctx: CommandContext, job: Job) -> bool:
     if command == "/ping":
         await ctx.tg.send_message(chat_id, await pong_text(ctx.db_now))
         return True
+    if command == "/forget":
+        await ctx.tg.send_message(chat_id, memory_buttons.FORGET_HELP)
+        return True
+    if command in ("/where", "/profile"):
+        await _memory_command(ctx, command, chat_id, int(job.get("from_id") or chat_id))
+        return True
     return False
+
+
+async def _memory_command(ctx: CommandContext, command: str, chat_id: int, tg_id: int) -> None:
+    if ctx.memory is None or ctx.session_scope is None:
+        await ctx.tg.send_message(chat_id, DB_DOWN)
+        return
+    if command == "/where":
+        text = await memory_buttons.where_text(ctx.session_scope, ctx.memory, tg_id)
+        await ctx.tg.send_message(chat_id, text)
+        return
+    profile, proposal, revision_id = await memory_buttons.profile_messages(
+        ctx.session_scope, ctx.memory, tg_id
+    )
+    for part in split_message(profile):
+        await ctx.tg.send_message(chat_id, part)
+    if proposal is None or revision_id is None:
+        return
+    parts = split_message(proposal)
+    for part in parts[:-1]:
+        await ctx.tg.send_message(chat_id, part)
+    await ctx.tg.send_message(
+        chat_id, parts[-1], buttons=memory_buttons.proposal_buttons(revision_id)
+    )
 
 
 async def pong_text(db_now: DbNow | None) -> str:
@@ -138,6 +173,9 @@ async def handle_callback(ctx: CommandContext, job: Job) -> None:
     with contextlib.suppress(TelegramError, OSError):  # only stops the spinner
         await ctx.tg.answer_callback_query(str(job.get("callback_id") or ""))
     data = str(job.get("data") or "")
+    if data.startswith((memory_buttons.MEMORY_PREFIX, memory_buttons.PROFILE_PREFIX)):
+        await _memory_press(ctx, job, chat_id)
+        return
     if not data.startswith(CALLBACK_PREFIX):
         return
     code, sep, choice = data.removeprefix(CALLBACK_PREFIX).rpartition(":")
@@ -167,6 +205,19 @@ async def handle_callback(ctx: CommandContext, job: Job) -> None:
         await close(await _link(ctx, job, chat_id, code, state))
     else:
         await close(await _sign_in(ctx, job, chat_id, code))
+
+
+async def _memory_press(ctx: CommandContext, job: Job, chat_id: int) -> None:
+    if ctx.memory is None or ctx.session_scope is None:
+        await ctx.tg.send_message(chat_id, DB_DOWN)
+        return
+    text = await memory_buttons.answer_press(ctx.session_scope, ctx.memory, job)
+    if text is None:
+        return
+    try:
+        await ctx.tg.edit_message_text(chat_id, int(job["message_id"]), text)
+    except TelegramError:  # too old to edit: say it in a new message
+        await ctx.tg.send_message(chat_id, text)
 
 
 async def _sign_in(ctx: CommandContext, job: Job, chat_id: int, code: str) -> str:

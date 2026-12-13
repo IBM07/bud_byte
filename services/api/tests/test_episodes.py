@@ -282,6 +282,8 @@ async def test_cached_summary_is_reused_when_summarized_for_matches(env: Env) ->
         "summary": "Done",
         "open_threads": ["a"],
         "ended_at": end.isoformat(),
+        "started_at": (end - timedelta(minutes=10)).isoformat(),
+        "channels": ["web"],
     }
     assert env.gateway.requests == []
     assert env.loaded == []
@@ -315,6 +317,8 @@ async def test_llm_failure_gives_the_fallback_card(env: Env, exc: Exception) -> 
         "summary": None,
         "open_threads": [],
         "ended_at": end.isoformat(),
+        "started_at": (end - timedelta(minutes=10)).isoformat(),
+        "channels": ["web"],
     }
     assert FALLBACK_TITLE == "Your last conversation"
     assert env.store.get(eid).summarized_for is None  # not cached, so it is retried

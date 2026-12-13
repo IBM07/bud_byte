@@ -44,6 +44,11 @@ async def _user_by_identity(db: AsyncSession, kind: str, subject: str) -> User |
     return result.scalar_one_or_none()
 
 
+async def user_by_telegram(db: AsyncSession, tg_id: int) -> User | None:
+    """Lookup only: button presses must never create an account."""
+    return await _user_by_identity(db, "telegram", str(tg_id))
+
+
 async def get_or_create_telegram_user(
     db: AsyncSession,
     *,

@@ -12,13 +12,14 @@ import pytest
 
 from budbyte_api import repo
 from budbyte_api.chat.service import TurnBusy
-from budbyte_api.chat.telegram_reply import BUSY, FAILED, TEXT_ONLY, split_message
+from budbyte_api.chat.telegram_reply import BUSY, FAILED, TEXT_ONLY
 from budbyte_api.graphs import TurnDelta, TurnDone, TurnEvent
 from budbyte_api.models import User
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
 from budbyte_api.telegram.client import TelegramError
 from budbyte_api.telegram.commands import DB_DOWN, CommandContext
+from budbyte_api.telegram.text import split_message
 from budbyte_api.worker import handle_job
 
 

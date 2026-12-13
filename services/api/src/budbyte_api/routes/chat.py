@@ -38,12 +38,21 @@ class ChatIn(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 
 
+class ActionOut(BaseModel):
+    """A button under a buddy reply. Only "forget" exists; the client confirms it."""
+
+    type: Literal["forget"]
+    memory_id: str
+    label: str
+
+
 class TurnOut(BaseModel):
     id: str
     role: Literal["user", "buddy"]
     text: str
     at: str
     channel: str
+    actions: list[ActionOut] = []
 
 
 class HistoryOut(BaseModel):
@@ -63,6 +72,7 @@ class DoneEvent(BaseModel):
     message_id: str
     tier: Tier
     chips: list[str]
+    actions: list[ActionOut] = []
 
 
 class ErrorEvent(BaseModel):
@@ -96,7 +106,15 @@ async def _produce(
                 out.put_nowait(_sse("token", TokenEvent(text=event.text)))
             else:
                 out.put_nowait(
-                    _sse("done", DoneEvent(message_id=event.message_id, tier=event.tier, chips=[]))
+                    _sse(
+                        "done",
+                        DoneEvent(
+                            message_id=event.message_id,
+                            tier=event.tier,
+                            chips=[],
+                            actions=[ActionOut(**a) for a in event.actions],
+                        ),
+                    )
                 )
     except TurnBusy:
         out.put_nowait(_error("busy"))
@@ -139,7 +157,8 @@ async def _stream(chat: ChatService, user_id: str, text: str, timezone: str) -> 
                     "examples": {
                         "turn": {
                             "value": 'event: token\ndata: {"text":"Hi"}\n\n'
-                            'event: done\ndata: {"message_id":"…","tier":"full","chips":[]}\n\n'
+                            'event: done\ndata: {"message_id":"…","tier":"full",'
+                            '"chips":[],"actions":[]}\n\n'
                         }
                     },
                 }
@@ -172,7 +191,14 @@ async def get_messages(
         tier = (await guard.today(str(user.id), byok)).tier
     return HistoryOut(
         messages=[
-            TurnOut(id=t["id"], role=t["role"], text=t["text"], at=t["at"], channel=t["channel"])
+            TurnOut(
+                id=t["id"],
+                role=t["role"],
+                text=t["text"],
+                at=t["at"],
+                channel=t["channel"],
+                actions=[ActionOut(**a) for a in t.get("actions", [])],
+            )
             for t in turns
         ],
         tier=tier,

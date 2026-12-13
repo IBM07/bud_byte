@@ -47,6 +47,8 @@ class EpisodeCard(TypedDict):
     summary: str | None
     open_threads: list[str]
     ended_at: str  # ISO 8601
+    started_at: NotRequired[str]  # ISO 8601; set by the tracker, absent on hand-built cards
+    channels: NotRequired[list[str]]
 
 
 class RecalledItem(TypedDict):

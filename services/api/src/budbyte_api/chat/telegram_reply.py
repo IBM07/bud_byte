@@ -11,14 +11,16 @@ import structlog
 from budbyte_api import repo
 from budbyte_api.chat.service import ChatService, TurnBusy
 from budbyte_api.graphs import TurnDelta
+from budbyte_api.graphs.state import TurnAction
 from budbyte_api.memory.types import Trust
 from budbyte_api.queue import Job
 from budbyte_api.telegram.client import TelegramError
 from budbyte_api.telegram.commands import DB_DOWN, CommandContext
+from budbyte_api.telegram.memory_buttons import Buttons, forget_buttons
+from budbyte_api.telegram.text import split_message
 
 log = structlog.get_logger()
 
-TG_MESSAGE_LIMIT = 4096
 MAX_INPUT_CHARS = 4000
 DONE_TTL_SECONDS = 24 * 3600
 
@@ -27,26 +29,6 @@ FAILED = "Sorry, something went wrong on my side. Please try again in a moment."
 TEXT_ONLY = "I can only read text messages for now."
 # Telegram shows "typing" for ~5 s per chat action, so refresh it while the turn runs.
 TYPING_REFRESH_SECONDS = 4.0
-
-
-def split_message(text: str, limit: int = TG_MESSAGE_LIMIT) -> list[str]:
-    """Split on paragraph, then line, then word boundaries; hard-cut only as a last resort."""
-    chunks: list[str] = []
-    rest = text.strip()
-    while len(rest) > limit:
-        window = rest[:limit]
-        cut = -1
-        for sep in ("\n\n", "\n", " "):
-            cut = window.rfind(sep)
-            if cut > 0:
-                break
-        if cut <= 0:
-            cut = limit
-        chunks.append(rest[:cut].rstrip())
-        rest = rest[cut:].lstrip()
-    if rest:
-        chunks.append(rest)
-    return chunks or [""]
 
 
 async def reply_to_message(ctx: CommandContext, chat: ChatService | None, job: Job) -> None:
@@ -63,7 +45,17 @@ async def reply_to_message(ctx: CommandContext, chat: ChatService | None, job: J
         saved = await ctx.redis.get(reply_key)
         if saved is not None:  # the turn ran, delivery failed: finish delivering
             pending = json.loads(saved)
-            await _deliver(ctx, chat_id, pending["parts"], pending["sent"], done_key, reply_key)
+            saved_rows: list[list[list[str]]] = pending.get("buttons") or []
+            resume: Buttons = [[(pair[0], pair[1]) for pair in row] for row in saved_rows]
+            await _deliver(
+                ctx,
+                chat_id,
+                pending["parts"],
+                pending["sent"],
+                done_key,
+                reply_key,
+                resume or None,
+            )
             return
     if chat is None or ctx.session_scope is None:
         await ctx.tg.send_message(chat_id, DB_DOWN)
@@ -92,18 +84,19 @@ async def reply_to_message(ctx: CommandContext, chat: ChatService | None, job: J
     typing = asyncio.create_task(_keep_typing(ctx, chat_id))
     try:
         trust: Trust = "untrusted" if job.get("forwarded") else "trusted"
-        reply = await _run(chat, user_id, text[:MAX_INPUT_CHARS], timezone, trust)
+        reply, actions = await _run(chat, user_id, text[:MAX_INPUT_CHARS], timezone, trust)
     except TurnBusy:
-        reply = BUSY
+        reply, actions = BUSY, []
     except Exception as exc:
         # Not retried: the turn may already be checkpointed, and a rerun would duplicate it.
         log.error("worker.turn_failed", error=type(exc).__name__)
-        reply = FAILED
+        reply, actions = FAILED, []
     finally:
         typing.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await typing
-    await _deliver(ctx, chat_id, split_message(reply), 0, done_key, reply_key)
+    buttons = forget_buttons([(a["label"], a["memory_id"]) for a in actions]) if actions else None
+    await _deliver(ctx, chat_id, split_message(reply), 0, done_key, reply_key, buttons)
 
 
 async def _deliver(
@@ -113,13 +106,18 @@ async def _deliver(
     sent: int,
     done_key: str | None,
     reply_key: str | None,
+    buttons: Buttons | None = None,
 ) -> None:
-    """Send ``parts[sent:]``, recording progress so a retried job repeats nothing."""
+    """Send ``parts[sent:]``, recording progress so a retried job repeats nothing. Buttons go
+    under the last part only."""
     for index in range(sent, len(parts)):
         if reply_key is not None:
-            progress = json.dumps({"parts": parts, "sent": index})
+            progress = json.dumps({"parts": parts, "sent": index, "buttons": buttons})
             await ctx.redis.set(reply_key, progress, ex=DONE_TTL_SECONDS)
-        await ctx.tg.send_message(chat_id, parts[index])
+        if buttons and index == len(parts) - 1:
+            await ctx.tg.send_message(chat_id, parts[index], buttons=buttons)
+        else:
+            await ctx.tg.send_message(chat_id, parts[index])
     await _mark_done(ctx, done_key)
     if reply_key is not None:
         await ctx.redis.delete(reply_key)
@@ -137,15 +135,19 @@ async def _keep_typing(ctx: CommandContext, chat_id: int) -> None:
         await _send_typing(ctx, chat_id)
 
 
-async def _run(chat: ChatService, user_id: str, text: str, timezone: str, trust: Trust) -> str:
+async def _run(
+    chat: ChatService, user_id: str, text: str, timezone: str, trust: Trust
+) -> tuple[str, list[TurnAction]]:
     streamed: list[str] = []
     final: str | None = None
+    actions: list[TurnAction] = []
     async for event in chat.turn(user_id, "telegram", text, timezone=timezone, trust=trust):
         if isinstance(event, TurnDelta):
             streamed.append(event.text)
         else:
             final = event.text
-    return final if final is not None else "".join(streamed)
+            actions = list(event.actions)
+    return (final if final is not None else "".join(streamed)), actions
 
 
 async def _mark_done(ctx: CommandContext, done_key: str | None) -> None:

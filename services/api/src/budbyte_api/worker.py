@@ -236,6 +236,7 @@ async def run_worker(
                 settings=settings,
                 session_scope=session_scope,
                 db_now=db_now,
+                memory=getattr(chat, "memory", None),
             )
 
             async def handler(job: Job) -> None:
