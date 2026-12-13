@@ -94,6 +94,7 @@ def create_app(
         else:
             chat_service = chat
         app.state.chat = chat_service
+        app.state.memory = getattr(chat_service, "memory", None)  # test doubles have none
         app.state.readiness_checks = {
             "database": check_db if eng is not None else None,
             "redis": check_redis,

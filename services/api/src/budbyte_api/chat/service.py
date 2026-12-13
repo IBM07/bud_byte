@@ -14,6 +14,7 @@ from redis.asyncio import Redis
 from redis.exceptions import WatchError
 
 from budbyte_api.graphs import Graph, Turn, TurnEvent, history, run_turn
+from budbyte_api.memory.service import MemoryService
 from budbyte_api.redis_keys import RedisKeys
 
 log = structlog.get_logger()
@@ -50,7 +51,9 @@ class ChatService:
         sleep: Sleep = asyncio.sleep,
         heartbeat_sleep: Sleep = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
+        memory: MemoryService | None = None,
     ) -> None:
+        self.memory = memory  # used by turn() from ticket 04; the worker reaches it via ``chat``
         self._graph = graph
         self._redis = redis
         self._keys = keys

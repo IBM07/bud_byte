@@ -13,10 +13,12 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from budbyte_api.chat.service import ChatService
+from budbyte_api.db import session_factory
 from budbyte_api.graphs import build_graph
 from budbyte_api.graphs.checkpointer import open_checkpointer
 from budbyte_api.llm.factory import build_gateway
 from budbyte_api.llm.types import LLMGateway
+from budbyte_api.memory.service import MemoryService
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings, secret
 
@@ -25,6 +27,13 @@ Closer = Callable[[], Awaitable[None]]
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _embedder_ready(settings: Settings) -> bool:
+    """Mirror of the gateway's choice: fake, or Cloudflare with both credentials set."""
+    if settings.embed_provider == "fake":
+        return True
+    return bool(secret(settings.cloudflare_api_token) and settings.cloudflare_account_id)
 
 
 async def build_chat_service(
@@ -59,4 +68,9 @@ async def build_chat_service(
         for fn in reversed(closers):
             await fn()
 
-    return ChatService(graph, redis, keys), close
+    memory = None
+    if engine is not None and db_url:
+        memory = MemoryService(
+            session_factory(engine), gw, _embedder_ready(settings), redis, keys, _now
+        )
+    return ChatService(graph, redis, keys, memory=memory), close

@@ -1,0 +1,329 @@
+"""Writing and listing memories (spec 4.3). Functions take a session and never commit: the
+caller owns the transaction. Every query filters ``user_id``; content is never logged."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import json
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import Boolean, func, literal_column, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from budbyte_api.db_types import to_literal
+from budbyte_api.memory.config import DEDUPE_COS
+from budbyte_api.memory.strength import strength
+from budbyte_api.memory.types import DuplicateMemory, MemoryView, NewMemory, StoreOutcome
+from budbyte_api.models import Memory
+
+MAX_CONTENT = 500
+REINFORCE_BUMP = 0.1
+
+
+def normalise(content: str) -> tuple[str, str]:
+    """Collapse whitespace, cap at 500 chars, and hash the case-folded result."""
+    clean = " ".join(content.split())[:MAX_CONTENT]
+    return clean, hashlib.sha256(clean.lower().encode()).hexdigest()
+
+
+# --- cursors -----------------------------------------------------------------------------
+
+
+def encode_cursor(created_at: datetime, memory_id: UUID) -> str:
+    raw = json.dumps([created_at.isoformat(), str(memory_id)])
+    return base64.urlsafe_b64encode(raw.encode()).decode()
+
+
+def decode_cursor(cursor: str) -> tuple[datetime, UUID]:
+    try:
+        parsed: Any = json.loads(base64.urlsafe_b64decode(cursor.encode()))
+        iso, raw_id = parsed
+        return datetime.fromisoformat(iso), UUID(raw_id)
+    except (ValueError, TypeError, binascii.Error) as exc:
+        raise ValueError("invalid cursor") from exc
+
+
+# --- store -------------------------------------------------------------------------------
+
+_NEAREST_SQL = text(
+    """SELECT id, 1 - (embedding <=> CAST(:v AS vector)) AS cos FROM memories
+WHERE user_id = :uid AND superseded_by IS NULL AND embedding IS NOT NULL
+ORDER BY embedding <=> CAST(:v AS vector) LIMIT 1"""
+)
+
+
+async def _reinforce(
+    db: AsyncSession, user_id: UUID, memory_id: UUID, salience: float, now: datetime
+) -> None:
+    await db.execute(
+        update(Memory)
+        .where(Memory.user_id == user_id, Memory.id == memory_id)
+        .values(
+            salience=func.least(1.0, func.greatest(Memory.salience, salience) + REINFORCE_BUMP),
+            updated_at=now,
+            last_recalled_at=now,
+        )
+    )
+
+
+async def _active_by_hash(db: AsyncSession, user_id: UUID, content_hash: str) -> UUID | None:
+    result = await db.execute(
+        select(Memory.id).where(
+            Memory.user_id == user_id,
+            Memory.content_hash == content_hash,
+            Memory.superseded_by.is_(None),
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def _may_supersede(db: AsyncSession, user_id: UUID, item: NewMemory) -> bool:
+    """The target must be this user's active memory, and untrusted text never replaces a
+    trusted fact (prompt-injection guard)."""
+    if item.supersedes is None:
+        return False
+    result = await db.execute(
+        select(Memory.trust).where(
+            Memory.user_id == user_id,
+            Memory.id == item.supersedes,
+            Memory.superseded_by.is_(None),
+        )
+    )
+    old_trust = result.scalar_one_or_none()
+    return old_trust is not None and (item.trust == "trusted" or old_trust == "untrusted")
+
+
+def _row(
+    user_id: UUID,
+    item: NewMemory,
+    content: str,
+    content_hash: str,
+    vector: list[float] | None,
+    embed_model: str | None,
+    now: datetime,
+) -> dict[str, Any]:
+    return {
+        "user_id": user_id,
+        "kind": item.kind,
+        "content": content,
+        "content_hash": content_hash,
+        "source_channel": item.source_channel,
+        "source_message_id": item.source_message_id,
+        "trust": item.trust,
+        "embedding": vector,
+        "embed_model": embed_model if vector is not None else None,
+        "salience": item.salience,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+async def _store_one(
+    db: AsyncSession,
+    user_id: UUID,
+    item: NewMemory,
+    vector: list[float] | None,
+    embed_model: str | None,
+    now: datetime,
+) -> StoreOutcome:
+    content, content_hash = normalise(item.content)
+    row = _row(user_id, item, content, content_hash, vector, embed_model, now)
+
+    if await _may_supersede(db, user_id, item):
+        existing = await _active_by_hash(db, user_id, content_hash)
+        if existing is not None:  # same text already active: the unique index forbids a twin
+            await _reinforce(db, user_id, existing, item.salience, now)
+            return StoreOutcome(existing, "reinforced")
+        new_id = (
+            await db.execute(pg_insert(Memory).values(**row).returning(Memory.id))
+        ).scalar_one()
+        await db.execute(
+            update(Memory)
+            .where(Memory.user_id == user_id, Memory.id == item.supersedes)
+            .values(superseded_by=new_id, updated_at=now)
+        )
+        return StoreOutcome(new_id, "superseded")
+
+    if vector is not None:
+        nearest = (
+            await db.execute(_NEAREST_SQL, {"uid": user_id, "v": to_literal(vector)})
+        ).first()
+        if nearest is not None and float(nearest.cos) >= DEDUPE_COS:
+            await _reinforce(db, user_id, nearest.id, item.salience, now)
+            return StoreOutcome(nearest.id, "reinforced")
+
+    stmt = (
+        pg_insert(Memory)
+        .values(**row)
+        .on_conflict_do_update(
+            index_elements=["user_id", "content_hash"],
+            index_where=text("superseded_by IS NULL"),
+            set_={"updated_at": now},
+        )
+        .returning(Memory.id, literal_column("(xmax = 0)", Boolean).label("inserted"))
+    )
+    got = (await db.execute(stmt)).one()
+    return StoreOutcome(got.id, "inserted" if got.inserted else "reinforced")
+
+
+async def store(
+    db: AsyncSession,
+    *,
+    user_id: UUID,
+    items: list[NewMemory],
+    vectors: list[list[float] | None],
+    now: datetime,
+    embed_model: str | None = None,
+) -> list[StoreOutcome]:
+    """Insert, reinforce or supersede each item in order (later items see earlier ones)."""
+    if len(items) != len(vectors):
+        raise ValueError("items and vectors must be the same length")
+    return [
+        await _store_one(db, user_id, item, vector, embed_model, now)
+        for item, vector in zip(items, vectors, strict=True)
+    ]
+
+
+# --- read / update / delete --------------------------------------------------------------
+
+
+def view(m: Memory, now: datetime) -> MemoryView:
+    return MemoryView(
+        id=m.id,
+        kind=m.kind,
+        content=m.content,
+        trust=m.trust,
+        source_channel=m.source_channel,
+        pinned=m.pinned,
+        salience=m.salience,
+        recall_count=m.recall_count,
+        created_at=m.created_at,
+        last_recalled_at=m.last_recalled_at,
+        strength=strength(
+            m.salience, m.recall_count, m.created_at, m.last_recalled_at, m.pinned, now
+        ),
+        embedded=m.embedding is not None,
+    )
+
+
+async def get(db: AsyncSession, user_id: UUID, memory_id: UUID) -> Memory | None:
+    result = await db.execute(
+        select(Memory).where(
+            Memory.user_id == user_id, Memory.id == memory_id, Memory.superseded_by.is_(None)
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def list_memories(
+    db: AsyncSession,
+    user_id: UUID,
+    *,
+    limit: int,
+    cursor: str | None = None,
+    kind: str | None = None,
+) -> tuple[list[Memory], str | None]:
+    """Newest first with keyset pagination on ``(created_at, id)``. Returns the next cursor."""
+    stmt = select(Memory).where(Memory.user_id == user_id, Memory.superseded_by.is_(None))
+    if kind is not None:
+        stmt = stmt.where(Memory.kind == kind)
+    if cursor is not None:
+        created_at, last_id = decode_cursor(cursor)
+        stmt = stmt.where(
+            (Memory.created_at < created_at)
+            | ((Memory.created_at == created_at) & (Memory.id < last_id))
+        )
+    stmt = stmt.order_by(Memory.created_at.desc(), Memory.id.desc()).limit(limit + 1)
+    rows = list((await db.execute(stmt)).scalars().all())
+    if len(rows) <= limit:
+        return rows, None
+    page = rows[:limit]
+    return page, encode_cursor(page[-1].created_at, page[-1].id)
+
+
+async def update_memory(
+    db: AsyncSession,
+    user_id: UUID,
+    memory_id: UUID,
+    *,
+    now: datetime,
+    content: str | None = None,
+    kind: str | None = None,
+    pinned: bool | None = None,
+    embedding: list[float] | None = None,
+    embed_model: str | None = None,
+) -> Memory | None:
+    """Edit an active memory. New content always replaces the embedding (with ``embedding`` if
+    the caller already has one, else NULL so ``missing_embeddings`` picks it up)."""
+    m = await get(db, user_id, memory_id)
+    if m is None:
+        return None
+    values: dict[str, Any] = {"updated_at": now}
+    if content is not None:
+        clean, digest = normalise(content)
+        if clean != m.content:
+            if digest != m.content_hash and await _active_by_hash(db, user_id, digest) is not None:
+                raise DuplicateMemory
+            values.update(
+                content=clean,
+                content_hash=digest,
+                embedding=embedding,
+                embed_model=embed_model if embedding is not None else None,
+            )
+    if kind is not None:
+        values["kind"] = kind
+    if pinned is not None:
+        values["pinned"] = pinned
+    await db.execute(
+        update(Memory).where(Memory.user_id == user_id, Memory.id == memory_id).values(**values)
+    )
+    await db.refresh(m)
+    return m
+
+
+_DELETE_SQL = text(
+    """WITH RECURSIVE doomed AS (
+  SELECT id FROM memories WHERE user_id = :uid AND id = ANY(:ids)
+  UNION
+  SELECT m.id FROM memories m JOIN doomed d ON m.superseded_by = d.id WHERE m.user_id = :uid)
+DELETE FROM memories WHERE user_id = :uid AND id IN (SELECT id FROM doomed) RETURNING id"""
+)
+
+
+async def delete_memories(db: AsyncSession, user_id: UUID, ids: list[UUID]) -> int:
+    """Hard delete. Memories this one superseded go too: the FK would otherwise null their
+    ``superseded_by`` and bring a forgotten, older version back to life. Returns how many of
+    ``ids`` were deleted."""
+    if not ids:
+        return 0
+    deleted = {r.id for r in (await db.execute(_DELETE_SQL, {"uid": user_id, "ids": ids})).all()}
+    return len(deleted & set(ids))
+
+
+async def missing_embeddings(db: AsyncSession, user_id: UUID, limit: int) -> list[tuple[UUID, str]]:
+    result = await db.execute(
+        select(Memory.id, Memory.content)
+        .where(
+            Memory.user_id == user_id,
+            Memory.superseded_by.is_(None),
+            Memory.embedding.is_(None),
+        )
+        .order_by(Memory.created_at)
+        .limit(limit)
+    )
+    return [(r.id, r.content) for r in result.all()]
+
+
+async def set_embedding(
+    db: AsyncSession, user_id: UUID, memory_id: UUID, vector: list[float], model: str
+) -> None:
+    await db.execute(
+        update(Memory)
+        .where(Memory.user_id == user_id, Memory.id == memory_id)
+        .values(embedding=vector, embed_model=model)
+    )
