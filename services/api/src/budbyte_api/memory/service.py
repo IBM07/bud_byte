@@ -3,7 +3,7 @@
 Each method opens its own session and commits on success. Embedding trouble never reaches
 callers: recall falls back to keyword-only search, writes store a NULL embedding that
 ``missing_embeddings`` back-fills later. Database errors do propagate (the graph node
-catches them). ``episodes``, ``profiles`` and ``save_from_message`` arrive in later tickets.
+catches them). ``profiles`` and ``save_from_message`` arrive in later tickets.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from budbyte_api.llm.types import EmbeddingUnavailable, EmbedResult, LLMGateway, QuotaExhausted
 from budbyte_api.memory import store as memory_store
 from budbyte_api.memory.config import MIN_COS
+from budbyte_api.memory.episodes import EpisodeTracker, HistoryLoader, PgEpisodeStore
 from budbyte_api.memory.search import search
 from budbyte_api.memory.types import (
     Channel,
@@ -45,6 +46,9 @@ class MemoryService:
         redis: Redis,
         keys: RedisKeys,
         clock: Callable[[], datetime],
+        *,
+        history_loader: HistoryLoader | None = None,
+        episode_gap_minutes: int = 120,
     ) -> None:
         self._sessions = sessions
         self._gateway = gateway
@@ -52,6 +56,13 @@ class MemoryService:
         self._redis = redis
         self._keys = keys
         self._clock = clock
+        self.episodes = EpisodeTracker(
+            PgEpisodeStore(sessions),
+            gateway,
+            clock,
+            gap_minutes=episode_gap_minutes,
+            history_loader=history_loader,
+        )
 
     async def embed_texts(self, user_id: UUID, texts: list[str], lane: Lane) -> EmbedResult | None:
         """Embed ``texts``, or None when embeddings are unavailable for any reason."""

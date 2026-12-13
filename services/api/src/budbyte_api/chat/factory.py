@@ -6,6 +6,7 @@ import secrets
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
@@ -16,6 +17,7 @@ from budbyte_api.chat.service import ChatService
 from budbyte_api.db import session_factory
 from budbyte_api.graphs import build_graph
 from budbyte_api.graphs.checkpointer import open_checkpointer
+from budbyte_api.graphs.state import Turn
 from budbyte_api.llm.factory import build_gateway
 from budbyte_api.llm.types import LLMGateway
 from budbyte_api.memory.service import MemoryService
@@ -68,9 +70,22 @@ async def build_chat_service(
         for fn in reversed(closers):
             await fn()
 
+    async def load_history(user_id: UUID, limit: int) -> list[Turn]:
+        # Late-bound: ``chat`` exists by the time this runs, and the memory layer never imports
+        # ChatService. The memory layer uses UUIDs, the chat layer string ids.
+        return await chat.history(str(user_id), limit)
+
     memory = None
     if engine is not None and db_url:
         memory = MemoryService(
-            session_factory(engine), gw, _embedder_ready(settings), redis, keys, _now
+            session_factory(engine),
+            gw,
+            _embedder_ready(settings),
+            redis,
+            keys,
+            _now,
+            history_loader=load_history,
+            episode_gap_minutes=settings.episode_gap_minutes,
         )
-    return ChatService(graph, redis, keys, memory=memory), close
+    chat = ChatService(graph, redis, keys, memory=memory)
+    return chat, close

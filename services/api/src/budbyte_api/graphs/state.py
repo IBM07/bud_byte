@@ -29,6 +29,16 @@ class Turn(TypedDict):
     channel: str
 
 
+class EpisodeCard(TypedDict):
+    """A "Where was I?" card. ``summary`` is None when the LLM was unavailable."""
+
+    id: str
+    title: str
+    summary: str | None
+    open_threads: list[str]
+    ended_at: str  # ISO 8601
+
+
 class Route(BaseModel):
     intent: Intent
     confidence: float = Field(ge=0.0, le=1.0)

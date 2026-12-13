@@ -713,3 +713,43 @@ async def test_graceful_release_does_not_count_as_a_redelivery(
     await c.release_all()
     raw = await fake_redis.lrange(keys.queue("nudge"), 0, -1)  # type: ignore[misc]
     assert "_redeliveries" not in json.loads(raw[0])
+
+
+class _Episodes:
+    def __init__(self) -> None:
+        self.calls: list[tuple[object, object]] = []
+
+    async def summarize(self, user_id: object, episode_id: object) -> None:
+        self.calls.append((user_id, episode_id))
+
+
+async def test_episode_summarize_job_goes_to_the_tracker(keys: RedisKeys) -> None:
+    import uuid
+    from types import SimpleNamespace
+
+    eps = _Episodes()
+    chat = SimpleNamespace(memory=SimpleNamespace(episodes=eps))
+    uid, eid = uuid.uuid4(), uuid.uuid4()
+    async with TelegramClient("123:abc") as tg:
+        await handle_job(
+            {"type": "episode.summarize", "user_id": str(uid), "episode_id": str(eid)},
+            ctx=_ctx(tg, None, keys),
+            chat=chat,  # type: ignore[arg-type]
+        )
+    assert eps.calls == [(uid, eid)]
+
+
+@pytest.mark.parametrize("memory", [None, "no-chat"])
+async def test_episode_summarize_job_is_skipped_without_memory(
+    keys: RedisKeys, memory: str | None
+) -> None:
+    import uuid
+    from types import SimpleNamespace
+
+    chat = None if memory else SimpleNamespace(memory=None)
+    async with TelegramClient("123:abc") as tg:
+        await handle_job(
+            {"type": "episode.summarize", "user_id": str(uuid.uuid4()), "episode_id": "x"},
+            ctx=_ctx(tg, None, keys),
+            chat=chat,  # type: ignore[arg-type]
+        )

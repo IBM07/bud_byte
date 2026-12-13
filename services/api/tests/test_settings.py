@@ -184,3 +184,13 @@ def test_fake_embedder_is_forbidden_in_production() -> None:
 def test_unknown_embed_provider_is_rejected() -> None:
     with pytest.raises(ValidationError):
         Settings(environment="test", embed_provider="gemini")  # pyright: ignore[reportArgumentType]
+
+
+@pytest.mark.parametrize("minutes", [14, 1441])
+def test_episode_gap_is_bounded(minutes: int) -> None:
+    with pytest.raises(ValidationError):
+        Settings(environment="test", episode_gap_minutes=minutes)
+
+
+def test_episode_gap_defaults_to_two_hours() -> None:
+    assert Settings(environment="test").episode_gap_minutes == 120

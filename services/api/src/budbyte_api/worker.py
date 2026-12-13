@@ -52,8 +52,20 @@ async def handle_job(job: Job, *, ctx: CommandContext, chat: ChatService | None 
         await reply_to_message(ctx, chat, job)
     elif kind == "tg.callback":
         await handle_callback(ctx, job)
+    elif kind == "episode.summarize":
+        await _summarize_episode(chat, job)
     else:
         log.warning("worker.unknown_job", type=kind)
+
+
+async def _summarize_episode(chat: ChatService | None, job: Job) -> None:
+    memory = chat.memory if chat is not None else None
+    if memory is None:
+        log.warning("worker.memory_unavailable", type="episode.summarize")
+        return
+    await memory.episodes.summarize(
+        uuid.UUID(str(job["user_id"])), uuid.UUID(str(job["episode_id"]))
+    )
 
 
 async def process_one(

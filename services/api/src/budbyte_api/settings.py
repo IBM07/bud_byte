@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     cloudflare_api_token: SecretStr | None = None
     # Embeddings for memory (ADR 0007). "fake" is an offline hash embedder for dev/tests only.
     embed_provider: Literal["cloudflare", "fake"] = "cloudflare"
+    # Idle minutes after which the next message starts a new episode (the "Where was I?" unit).
+    episode_gap_minutes: int = Field(default=120, ge=15, le=1440)
     llm_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
     # Per-user daily credits on the shared (non-BYOK) budget. 1 credit ~ one LLM call.
     user_daily_credits: int = Field(default=150, ge=0)
