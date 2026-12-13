@@ -3,7 +3,8 @@
 Each method opens its own session and commits on success. Embedding trouble never reaches
 callers: recall falls back to keyword-only search, writes store a NULL embedding that
 ``missing_embeddings`` back-fills later. Database errors do propagate (the graph node
-catches them). ``save_from_message`` arrives in later tickets.
+catches them). ``extract_and_store`` / ``save_from_message`` are the shared extract-and-store
+path (ingest job and the explicit "remember this").
 """
 
 from __future__ import annotations
@@ -118,6 +119,8 @@ class MemoryService:
 
         ``QuotaExhausted`` / ``AllProvidersFailed`` from extraction propagate: the caller
         decides (the ingest job skips, an explicit save tells the user)."""
+        # Deliberately keyword-only when embedding is down (spec 4.6 step 3 says existing=[]):
+        # keyword hits still let a correction supersede.
         embedded = await self.embed_texts(user_id, [text], lane)
         existing = await self._search(
             user_id, text, embedded, k=EXISTING_SHOWN, min_cos=MIN_COS, touch=False

@@ -79,7 +79,8 @@ async def handle_ingest(job: Job, memory: IngestMemory, redis: Redis, keys: Redi
     await memory.backfill(user_id, BACKFILL_LIMIT)
     if job.get("skip_extract") or not worth_extracting(text):
         return
-    trust: Trust = "untrusted" if job.get("trust") == "untrusted" else "trusted"
+    # Fail closed: only the exact value "trusted" is trusted; a missing or odd value is not.
+    trust: Trust = "trusted" if job.get("trust") == "trusted" else "untrusted"
     try:
         saved = await memory.extract_and_store(
             user_id,

@@ -386,3 +386,45 @@ async def test_the_lock_is_still_held_while_the_post_turn_work_runs(
     mem.episodes.touch = spy  # type: ignore[method-assign]
     await _drain(svc.turn(USER, "web", "hello there friend"))
     assert seen == [1]
+
+
+async def test_a_hung_post_turn_is_cut_off_and_the_turn_finishes(
+    fake_redis: fakeredis.FakeAsyncRedis,
+    keys: RedisKeys,
+    done_with: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from structlog.testing import capture_logs
+
+    monkeypatch.setattr(service_mod, "POST_TURN_TIMEOUT_S", 0.01)
+    svc, mem = _mem_svc(fake_redis, keys)
+    never = asyncio.Event()
+
+    async def hang(user_id: UUID, **kw: Any) -> UUID | None:
+        await never.wait()
+
+    mem.episodes.touch = hang  # type: ignore[method-assign]
+    with capture_logs() as logs:
+        events = await _drain(svc.turn(USER, "web", "hello there friend"))
+    assert isinstance(events[-1], TurnDone)
+    assert await fake_redis.exists(keys.turn_lock(USER)) == 0
+    failed = [e for e in logs if e["event"] == "memory.post_turn_failed"]
+    assert [e["error"] for e in failed] == ["TimeoutError"]
+
+
+async def test_a_stream_failing_after_a_delta_enqueues_nothing(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fake(_graph: object, **_k: object) -> AsyncIterator[TurnEvent]:
+        yield TurnDelta("par")
+        raise RuntimeError("stream died")
+
+    monkeypatch.setattr(service_mod, "run_turn", fake)
+    svc, mem = _mem_svc(fake_redis, keys)
+    stream = svc.turn(USER, "web", "hello there friend")
+    assert await anext(stream) == TurnDelta("par")
+    with pytest.raises(RuntimeError, match="stream died"):
+        await anext(stream)
+    assert await _queued(fake_redis, keys) == []
+    assert mem.episodes.touches == []
+    assert await fake_redis.exists(keys.turn_lock(USER)) == 0

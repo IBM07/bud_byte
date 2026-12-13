@@ -788,26 +788,37 @@ async def test_profile_save_propose_apply_round_trip(env: Env) -> None:
     assert n == 4  # save, applied proposal, dismissed stale proposal, save
 
 
+async def _fetch_ids(env: Env, content: str) -> UUID:
+    async with env.sessions() as db:
+        return (
+            await db.execute(
+                select(Memory.id).where(Memory.user_id == env.user, Memory.content == content)
+            )
+        ).scalar_one()
+
+
 async def test_extract_and_store_saves_supersedes_and_reinforces(env: Env) -> None:
-    old = await _put(env, "Lives in York")
+    # The old memory must be surfaced by search (shared word 'lives' hits the keyword leg), or
+    # the extractor is never shown its id and a supersedes is rightly dropped.
+    old = await _put(env, "Lives in Delhi")
     gw = _Gateway()
     gw.extractions = [
         Extraction(
             memories=[
                 ExtractedMemory(
-                    kind="place", content="Lives in Leeds", salience=0.9, supersedes=str(old)
+                    kind="place", content="Lives in Mumbai", salience=0.9, supersedes=str(old)
                 )
             ]
         )
     ] * 2
     svc = _svc(env, gw)
     first = await svc.extract_and_store(
-        env.user, "I moved to Leeds", channel="telegram", message_id="m1",
+        env.user, "Lives in Mumbai now", channel="telegram", message_id="m1",
         trust="trusted", lane=Lane.INGEST,
     )  # fmt: skip
     assert [s.outcome.action for s in first] == ["superseded"]
     again = await svc.save_from_message(  # the same job delivered twice only reinforces
-        env.user, "I moved to Leeds", channel="telegram", message_id="m1",
+        env.user, "Lives in Mumbai now", channel="telegram", message_id="m1",
         trust="trusted", lane=Lane.INGEST,
     )  # fmt: skip
     assert [o.action for o in again] == ["reinforced"]
@@ -820,8 +831,9 @@ async def test_extract_and_store_saves_supersedes_and_reinforces(env: Env) -> No
             )
         ).all()
     assert len(rows) == 2
-    assert {r.source_message_id for r in rows if r.content == "Lives in Leeds"} == {"m1"}
-    assert [r.superseded_by for r in rows if r.content == "Lives in York"] != [None]
+    assert {r.source_message_id for r in rows if r.content == "Lives in Mumbai"} == {"m1"}
+    mumbai = await _fetch_ids(env, "Lives in Mumbai")
+    assert [r.superseded_by for r in rows if r.content == "Lives in Delhi"] == [mumbai]
 
 
 async def test_backfill_embeds_only_this_users_missing_vectors(env: Env) -> None:

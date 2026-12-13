@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, datetime, timedelta
-from typing import cast
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 import httpx
@@ -145,3 +145,71 @@ def test_empty_content_is_invalid() -> None:
     with pytest.raises(InvalidMemory):
         require_content(" \n\t ")
     assert issubclass(InvalidMemory, ValueError)
+
+
+class _Tx:
+    async def __aenter__(self) -> _Tx:
+        return self
+
+    async def __aexit__(self, *_a: object) -> None:
+        return None
+
+    def begin(self) -> _Tx:
+        return self
+
+
+@pytest.mark.parametrize("shown", [True, False])
+async def test_supersedes_survives_only_when_search_showed_the_old_memory(
+    monkeypatch: pytest.MonkeyPatch, shown: bool
+) -> None:
+    from budbyte_api.llm.types import LLMRequest, LLMResult, Usage
+    from budbyte_api.memory import service as svc_mod
+    from budbyte_api.memory.extract import ExtractedMemory, Extraction
+    from budbyte_api.memory.types import NewMemory, Recalled, StoreOutcome
+    from budbyte_api.redis_keys import RedisKeys
+
+    old_id = uuid4()
+    hit = Recalled(
+        old_id, "place", "Lives in Delhi", "trusted", "web", False, NOW, None, 1.0, 1, 0.9
+    )
+    stored: list[NewMemory] = []
+
+    async def fake_search(*_a: object, **_k: object) -> list[Recalled]:
+        return [hit] if shown else []
+
+    async def fake_store(
+        _db: object, *, items: list[NewMemory], **_k: object
+    ) -> list[StoreOutcome]:
+        stored.extend(items)
+        return [StoreOutcome(uuid4(), "inserted") for _ in items]
+
+    class Gw:
+        async def complete(self, req: LLMRequest) -> LLMResult:
+            item = Extraction(
+                memories=[
+                    ExtractedMemory(
+                        kind="place",
+                        content="Lives in Mumbai",
+                        salience=0.9,
+                        supersedes=str(old_id),
+                    )
+                ]
+            )
+            return LLMResult(item.model_dump_json(), item, "f", "m", "full", Usage(), 1)
+
+    monkeypatch.setattr(svc_mod, "search", fake_search)
+    monkeypatch.setattr(svc_mod.memory_store, "store", fake_store)
+    svc = MemoryService(
+        cast(Any, lambda: _Tx()),
+        cast(LLMGateway, Gw()),
+        False,  # embeddings off: keyword-only search
+        cast(Any, None),
+        RedisKeys("t:"),
+        lambda: NOW,
+    )
+    await svc.extract_and_store(
+        uuid4(), "Lives in Mumbai now", channel="web", message_id="m", trust="trusted",
+        lane=Lane.INGEST,
+    )  # fmt: skip
+    [item] = stored
+    assert item.supersedes == (old_id if shown else None)

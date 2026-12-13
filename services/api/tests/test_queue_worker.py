@@ -838,10 +838,15 @@ async def test_memory_ingest_job_is_skipped_without_memory(
     import uuid
     from types import SimpleNamespace
 
+    from structlog.testing import capture_logs
+
     chat = None if memory else SimpleNamespace(memory=None)
     async with TelegramClient("123:abc") as tg:
-        await handle_job(
-            {"type": "memory.ingest", "user_id": str(uuid.uuid4()), "text": "x"},
-            ctx=_ctx(tg, None, keys),
-            chat=chat,  # type: ignore[arg-type]
-        )
+        with capture_logs() as logs:
+            await handle_job(
+                {"type": "memory.ingest", "user_id": str(uuid.uuid4()), "text": "x"},
+                ctx=_ctx(tg, None, keys),
+                chat=chat,  # type: ignore[arg-type]
+            )
+    assert [e["event"] for e in logs] == ["worker.memory_unavailable"]
+    assert logs[0]["type"] == "memory.ingest"

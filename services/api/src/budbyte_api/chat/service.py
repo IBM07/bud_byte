@@ -26,6 +26,8 @@ log = structlog.get_logger()
 LOCK_TTL_MS = 60_000
 WAIT_FIRST_SECONDS = 0.05
 WAIT_MAX_SECONDS = 0.5
+# Telegram replies only after the post-turn work, so a slow database must not hold the reply.
+POST_TURN_TIMEOUT_S = 3.0
 
 Sleep = Callable[[float], Awaitable[None]]
 
@@ -111,35 +113,43 @@ class ChatService:
         if self.memory is None:
             return
         try:
-            at = datetime.fromisoformat(done.user_at) if done.user_at else datetime.now(UTC)
-            uid = UUID(user_id)
-            closed = await self.memory.episodes.touch(
-                uid, at=at, channel=channel, message_id=message_id
-            )
-            if closed is not None:
-                await enqueue(
-                    self._redis,
-                    self._keys,
-                    Lane.INGEST,
-                    {"type": "episode.summarize", "user_id": user_id, "episode_id": str(closed)},
-                )
+            async with asyncio.timeout(POST_TURN_TIMEOUT_S):
+                await self._enqueue_after_turn(user_id, channel, text, message_id, trust, done)
+        except Exception as exc:
+            log.warning("memory.post_turn_failed", error=type(exc).__name__)
+
+    async def _enqueue_after_turn(
+        self, user_id: str, channel: str, text: str, message_id: str, trust: Trust, done: TurnDone
+    ) -> None:
+        if self.memory is None:
+            return
+        at = datetime.fromisoformat(done.user_at) if done.user_at else datetime.now(UTC)
+        uid = UUID(user_id)
+        closed = await self.memory.episodes.touch(
+            uid, at=at, channel=channel, message_id=message_id
+        )
+        if closed is not None:
             await enqueue(
                 self._redis,
                 self._keys,
                 Lane.INGEST,
-                {
-                    "type": "memory.ingest",
-                    "user_id": user_id,
-                    "message_id": message_id,
-                    "text": text,
-                    "channel": channel,
-                    "trust": trust,
-                    "at": at.isoformat(),
-                    "skip_extract": done.memory_saved,
-                },
+                {"type": "episode.summarize", "user_id": user_id, "episode_id": str(closed)},
             )
-        except Exception as exc:
-            log.warning("memory.post_turn_failed", error=type(exc).__name__)
+        await enqueue(
+            self._redis,
+            self._keys,
+            Lane.INGEST,
+            {
+                "type": "memory.ingest",
+                "user_id": user_id,
+                "message_id": message_id,
+                "text": text,
+                "channel": channel,
+                "trust": trust,
+                "at": at.isoformat(),
+                "skip_extract": done.memory_saved,
+            },
+        )
 
     async def history(self, user_id: str, limit: int = 50) -> list[Turn]:
         return await history(self._graph, user_id, limit)

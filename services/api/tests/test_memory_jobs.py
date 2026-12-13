@@ -165,3 +165,17 @@ async def test_other_errors_propagate_for_the_worker_retry(
 ) -> None:
     with pytest.raises(RuntimeError):
         await handle_ingest(_job(), FakeMemory(error=RuntimeError("db")), fake_redis, keys)
+
+
+@pytest.mark.parametrize("trust", [None, "", "TRUSTED", "yes", "untrusted"])
+async def test_trust_fails_closed(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys, trust: str | None
+) -> None:
+    mem = FakeMemory()
+    job = _job()
+    if trust is None:
+        del job["trust"]
+    else:
+        job["trust"] = trust
+    await handle_ingest(job, mem, fake_redis, keys)
+    assert mem.calls[0]["trust"] == "untrusted"
