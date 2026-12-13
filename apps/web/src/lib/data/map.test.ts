@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { mapChatMessage, mapEpisode, mapMemory, mapProfile } from "./map.ts";
+import { mapChatMessage, mapEpisode, mapMemory, mapProfile, mapUser } from "./map.ts";
 
 test("mapMemory renames the snake_case fields", () => {
   const m = mapMemory({
@@ -104,4 +104,17 @@ test("mapChatMessage reads actions and defaults to none", () => {
   assert.equal(mapChatMessage({ ...base, actions: [{ type: "forget", memory_id: "m9", label: "Sam likes tea" }] }).actions?.[0].memoryId, "m9");
   assert.equal(mapChatMessage(base).actions, undefined);
   assert.equal(mapChatMessage({ ...base, actions: [] }).actions, undefined);
+});
+
+const me = { id: "u1", display_name: "Sam", timezone: "Asia/Tokyo", is_admin: false, identities: [] };
+
+test("mapUser takes the name and time zone from /me", () => {
+  const u = mapUser(me);
+  assert.equal(u.name, "Sam");
+  assert.equal(u.timezone, "Asia/Tokyo");
+  assert.equal(u.id, "u1");
+});
+
+test("mapUser gives an empty name when the account has none", () => {
+  assert.equal(mapUser({ ...me, display_name: "  " }).name, "");
 });

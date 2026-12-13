@@ -42,6 +42,10 @@ export interface MockControls {
     proposal?: { id?: string; reason: string; after: string } | null;
     /** The profile changes "somewhere else": its version goes up by one, so the next save conflicts. */
     bumpProfileVersion?: boolean;
+    /** The name GET /me returns; "" for an account without one. */
+    displayName?: string;
+    /** Memory ids left out of the list but still found by search (a memory past the list limit). */
+    hiddenFromList?: string[];
     /** Replace the seeded memories (API shape). */
     memories?: unknown[];
     /** Every memory and profile change answers 500. */

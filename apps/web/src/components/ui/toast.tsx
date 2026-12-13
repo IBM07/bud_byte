@@ -2,7 +2,7 @@
 
 import { X } from "lucide-react";
 import { Toast as RadixToast } from "radix-ui";
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 
 import { cn } from "@/lib/cn";
 
@@ -12,6 +12,8 @@ type ToastInput = {
   tone?: "neutral" | "danger";
   /** e.g. { label: "Undo", onClick } — the main reason toasts exist in BudByte. */
   action?: { label: string; onClick: () => void };
+  /** Runs once when the toast goes away for any reason: timeout, dismiss, replaced, or its action. */
+  onClose?: () => void;
 };
 type ToastItem = ToastInput & { id: number; open: boolean };
 
@@ -28,12 +30,29 @@ let nextId = 1;
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
 
-  const toast = useCallback((t: ToastInput) => {
-    // One toast at a time keeps it calm: a new one replaces the old.
-    setItems((prev) => [...prev.map((p) => ({ ...p, open: false })), { ...t, id: nextId++, open: true }]);
+  // Toasts still showing, by id, with the callback to run when they go.
+  const closers = useRef(new Map<number, () => void>());
+  const finish = useCallback((id: number) => {
+    const done = closers.current.get(id);
+    closers.current.delete(id);
+    done?.();
   }, []);
 
-  const close = (id: number) => setItems((prev) => prev.map((p) => (p.id === id ? { ...p, open: false } : p)));
+  const toast = useCallback(
+    (t: ToastInput) => {
+      // One toast at a time keeps it calm: a new one replaces the old.
+      for (const id of [...closers.current.keys()]) finish(id);
+      const id = nextId++;
+      if (t.onClose) closers.current.set(id, t.onClose);
+      setItems((prev) => [...prev.map((p) => ({ ...p, open: false })), { ...t, id, open: true }]);
+    },
+    [finish],
+  );
+
+  const close = (id: number) => {
+    finish(id);
+    setItems((prev) => prev.map((p) => (p.id === id ? { ...p, open: false } : p)));
+  };
   const remove = (id: number) => setItems((prev) => prev.filter((p) => p.id !== id));
 
   const value = useMemo(() => toast, [toast]);

@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useDeferredValue, useEffect, useId, useState } from "react";
+import { useDeferredValue, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { FilterPills } from "@/components/ui/filter-pills";
@@ -58,10 +58,10 @@ const SOURCE: Record<Channel, { label: string; Icon: typeof Send }> = {
   desktop: { label: "the desktop app", Icon: Monitor },
 };
 
-/** Pinned first, then strongest. */
 const SEARCH_MIN = 3;
 const SEARCH_DEBOUNCE_MS = 300;
 
+/** Pinned first, then strongest. */
 const byImportance = (a: Memory, b: Memory) => Number(b.pinned) - Number(a.pinned) || b.strength - a.strength;
 
 export function MemoryList({ initial, now }: { initial: Memory[]; now: number }) {
@@ -71,22 +71,24 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
   const deferredQuery = useDeferredValue(query.trim());
   const toast = useToast();
   const searchId = useId();
-  const [closestIds, setClosestIds] = useState<string[]>([]);
-  const [searching, setSearching] = useState(false);
+  // The meaning-search answer for one term. It only counts while that is still the term typed, so a
+  // dropped request can never leave the screen waiting: `searching` is derived, not stored.
+  const [found, setFound] = useState<{ term: string; items: Memory[] } | null>(null);
+  // Forgotten memories whose DELETE is held back so Undo can bring them back untouched.
+  const pending = useRef(new Map<string, { memory: Memory; index: number; wasHit: boolean }>());
 
   // Meaning search: from 3 characters, 300 ms after the last keystroke; a newer query aborts the older one.
   const term = query.trim();
   const searchable = term.length >= SEARCH_MIN;
+  const searching = searchable && found?.term !== term;
   useEffect(() => {
     if (!searchable) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
-      setSearching(true);
       const res = await actions.searchMemories(term, controller.signal);
       if (controller.signal.aborted) return;
-      setSearching(false);
       // A failed search just means no extra group: the instant filter still works.
-      setClosestIds(res.ok ? res.memories.map((m) => m.id) : []);
+      setFound({ term, items: res.ok ? res.memories : [] });
     }, SEARCH_DEBOUNCE_MS);
     return () => {
       clearTimeout(timer);
@@ -97,38 +99,45 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
   const test = FILTERS.find((f) => f.value === filter)!.test;
   const q = deferredQuery.toLowerCase();
   const visible = memories.filter((m) => test(m) && (!q || m.content.toLowerCase().includes(q))).sort(byImportance);
-  // Closest matches read the live list, so a pin, edit or forget shows here too. Only results the
-  // instant filter hasn't already shown.
+  // Closest matches: what the server found that the instant filter hasn't already shown. Rows come
+  // from the response, so a memory past the loaded list still appears.
   const shown = new Set(visible.map((m) => m.id));
-  const byId = new Map(memories.map((m) => [m.id, m]));
-  const closest = searchable
-    ? closestIds.flatMap((id) => {
-        const m = byId.get(id);
-        return m && !shown.has(id) && test(m) ? [m] : [];
-      })
-    : [];
+  const closest = searchable && found?.term === term ? found.items.filter((m) => !shown.has(m.id) && test(m)) : [];
 
-  const fail = (before: Memory[], error: string) => {
-    setMemories(before);
-    toast({ title: "Couldn't save that change", description: error, tone: "danger" });
+  const failToast = (error: string) => toast({ title: "Couldn't save that change", description: error, tone: "danger" });
+
+  // Every change touches both lists, and only the affected row, so a rollback never undoes anything else.
+  const patch = (id: string, change: Partial<Memory>) => {
+    const apply = (list: Memory[]) => list.map((m) => (m.id === id ? { ...m, ...change } : m));
+    setMemories(apply);
+    setFound((f) => (f ? { ...f, items: apply(f.items) } : f));
+  };
+  const drop = (id: string) => {
+    setMemories((list) => list.filter((m) => m.id !== id));
+    setFound((f) => (f ? { ...f, items: f.items.filter((m) => m.id !== id) } : f));
+  };
+  const restore = (m: Memory, index: number, wasHit: boolean) => {
+    setMemories((list) => (list.some((x) => x.id === m.id) ? list : list.toSpliced(Math.min(index, list.length), 0, m)));
+    if (wasHit) setFound((f) => (f && !f.items.some((x) => x.id === m.id) ? { ...f, items: [...f.items, m] } : f));
   };
 
-  const patch = (id: string, change: Partial<Memory>) =>
-    setMemories((list) => list.map((m) => (m.id === id ? { ...m, ...change } : m)));
-
   const togglePin = async (m: Memory) => {
-    const before = memories;
     patch(m.id, { pinned: !m.pinned, strength: m.pinned ? m.strength : Math.max(m.strength, 0.9) });
     const res = await actions.pinMemory(m.id, !m.pinned);
-    if (!res.ok) return fail(before, res.error);
+    if (!res.ok) {
+      patch(m.id, { pinned: m.pinned, strength: m.strength });
+      return failToast(res.error);
+    }
     toast({ title: m.pinned ? "Unpinned. It can fade again." : "Pinned. This one won't fade." });
   };
 
   const save = async (m: Memory, content: string) => {
-    const before = memories;
     patch(m.id, { content });
     const res = await actions.editMemory(m.id, content);
-    if (!res.ok) return fail(before, res.error);
+    if (!res.ok) {
+      patch(m.id, { content: m.content });
+      return failToast(res.error);
+    }
     toast({
       title: "Memory updated",
       description: "BudByte learns from your corrections.",
@@ -137,32 +146,57 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
         onClick: async () => {
           patch(m.id, { content: m.content });
           const undone = await actions.editMemory(m.id, m.content);
-          if (!undone.ok) fail(memories, undone.error);
+          if (!undone.ok) {
+            patch(m.id, { content });
+            failToast(undone.error);
+          }
         },
       },
     });
   };
 
-  const forget = async (m: Memory) => {
-    const before = memories;
+  /** Send a held-back delete. If the server refuses, the card comes back with the reason. */
+  const flush = async (id: string, keepalive = false) => {
+    const held = pending.current.get(id);
+    if (!held) return;
+    pending.current.delete(id);
+    const res = await actions.forgetMemory(id, { keepalive });
+    if (res.ok) return;
+    restore(held.memory, held.index, held.wasHit);
+    failToast(res.error);
+  };
+
+  // Leaving the page (closing the tab, going to another screen) must not lose a forget.
+  const flushAll = useEffectEvent(() => {
+    for (const id of [...pending.current.keys()]) void flush(id, true);
+  });
+  useEffect(() => {
+    const onHide = () => document.visibilityState === "hidden" && flushAll();
+    window.addEventListener("pagehide", flushAll);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      window.removeEventListener("pagehide", flushAll);
+      document.removeEventListener("visibilitychange", onHide);
+      flushAll();
+    };
+  }, []);
+
+  /** Hides the card now; the real delete waits until the Undo toast closes. Undo sends nothing. */
+  const forget = (m: Memory) => {
     const index = memories.findIndex((x) => x.id === m.id);
-    setMemories((list) => list.filter((x) => x.id !== m.id));
-    const res = await actions.forgetMemory(m.id);
-    if (!res.ok) return fail(before, res.error);
+    const wasHit = found?.items.some((x) => x.id === m.id) ?? false;
+    drop(m.id);
+    pending.current.set(m.id, { memory: m, index, wasHit });
     toast({
       title: "Forgotten",
       description: m.content,
       action: {
         label: "Undo",
-        // Forgetting is a real delete, so Undo saves it again (it gets a new id).
-        onClick: async () => {
-          const again = await actions.addMemory(m.content, m.kind);
-          if (!again.ok) return fail(before.filter((x) => x.id !== m.id), again.error);
-          if (m.pinned) void actions.pinMemory(again.memory.id, true);
-          const restored = { ...again.memory, pinned: m.pinned };
-          setMemories((list) => [...list.slice(0, index), restored, ...list.slice(index)]);
+        onClick: () => {
+          if (pending.current.delete(m.id)) restore(m, index, wasHit);
         },
       },
+      onClose: () => void flush(m.id),
     });
   };
 

@@ -65,9 +65,10 @@ export const actions = {
   pinMemory: (id: string, pinned: boolean) => patchMemory(id, { pinned }),
   editMemory: (id: string, content: string) => patchMemory(id, { content }),
   /** Hard delete. A 404 means it is already gone, which is what the user wanted. */
-  async forgetMemory(id: string): Promise<Result> {
+  async forgetMemory(id: string, opts: { keepalive?: boolean } = {}): Promise<Result> {
     try {
-      const res = await fetch(`/api/memories/${encodeURIComponent(id)}`, { method: "DELETE" });
+      // keepalive lets the request finish while the page is closing (a delete held back for Undo).
+      const res = await fetch(`/api/memories/${encodeURIComponent(id)}`, { method: "DELETE", keepalive: opts.keepalive });
       if (res.ok || res.status === 404) return { ok: true };
       return { ok: false, error: memoryError("memory", res.status, await errorCode(res)) };
     } catch {

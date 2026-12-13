@@ -105,22 +105,90 @@ test.describe("Memory", () => {
     await expect(page.getByRole("article", { name: /3rd floor/ })).toBeVisible();
   });
 
-  test("forgetting deletes it for good", async ({ page }) => {
+  /** DELETE requests the page sends, by memory id. */
+  const watchDeletes = (page: Page) => {
+    const sent: string[] = [];
+    page.on("request", (req) => {
+      if (req.method() === "DELETE" && req.url().includes("/api/memories/")) sent.push(req.url().split("/").pop() ?? "");
+    });
+    return sent;
+  };
+
+  test("forgetting deletes it for good once the toast closes", async ({ page }) => {
     await page.goto("/memory");
+    const sent = watchDeletes(page);
     await page.getByRole("article", { name: /good printer/ }).getByRole("button", { name: "Forget memory" }).click();
     await expect(toasts(page).getByText("Forgotten", { exact: true })).toBeVisible();
+    await expect(page.getByRole("article", { name: /good printer/ })).toHaveCount(0);
+    expect(sent).toEqual([]); // still undoable: nothing sent yet
+    const deleted = page.waitForResponse((r) => r.request().method() === "DELETE");
+    await toasts(page).getByRole("button", { name: "Dismiss" }).click();
+    await deleted;
     await page.reload();
     await expect(page.getByRole("main").getByRole("article")).toHaveCount(8);
     await expect(page.getByRole("article", { name: /good printer/ })).toHaveCount(0);
   });
 
-  test("Undo after forgetting saves the memory again", async ({ page }) => {
+  test("Undo after forgetting sends nothing and keeps the memory as it was", async ({ page }) => {
+    await page.goto("/memory");
+    const sent = watchDeletes(page);
+    const desks = page.getByRole("article", { name: /standing desks/ });
+    await desks.getByRole("button", { name: "Forget memory" }).click();
+    await toasts(page).getByRole("button", { name: "Undo" }).click();
+    await expect(desks).toBeVisible();
+    await expect(desks.getByText(/Unverified/)).toBeVisible(); // still untrusted, not promoted
+    await expect(desks.getByText("Learned 25 days ago from Telegram")).toBeVisible(); // same date and source
+    await page.reload();
+    await expect(page.getByRole("main").getByRole("article")).toHaveCount(9);
+    await expect(desks.getByText(/Unverified/)).toBeVisible();
+    expect(sent).toEqual([]);
+  });
+
+  test("leaving the page sends the pending delete", async ({ page }) => {
     await page.goto("/memory");
     await page.getByRole("article", { name: /good printer/ }).getByRole("button", { name: "Forget memory" }).click();
-    await toasts(page).getByRole("button", { name: "Undo" }).click();
+    const deleted = page.waitForRequest((r) => r.method() === "DELETE" && r.url().endsWith("/api/memories/mem-5"));
+    await page.getByRole("navigation", { name: "Main" }).first().getByRole("link", { name: /^Chat/ }).click();
+    await deleted;
+  });
+
+  test("a delete that fails brings the card back with the reason", async ({ page, mock }) => {
+    await page.goto("/memory");
+    await page.getByRole("article", { name: /good printer/ }).getByRole("button", { name: "Forget memory" }).click();
+    await mock.set({ failMemoryWrites: true });
+    await toasts(page).getByRole("button", { name: "Dismiss" }).click();
     await expect(page.getByRole("article", { name: /good printer/ })).toBeVisible();
-    await page.reload();
-    await expect(page.getByRole("article", { name: /good printer/ })).toBeVisible();
+    await expect(toasts(page).getByText("Couldn't save that change", { exact: true })).toBeVisible();
+  });
+
+  test("a stuck search does not hide the empty state", async ({ page }) => {
+    await page.goto("/memory");
+    const main = page.getByRole("main");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    await page.route("**/api/memories/search**", async (route) => {
+      await gate;
+      await route.continue().catch(() => {});
+    });
+    const box = main.getByLabel("Search memories");
+    await box.fill("zzz");
+    await page.waitForRequest((r) => r.url().includes("/api/memories/search"));
+    await box.fill("zz"); // too short to search: the request above is dropped
+    release();
+    await expect(main.getByText('Nothing matches "zz"')).toBeVisible();
+    await expect(main.getByText("Searching by meaning")).toHaveCount(0);
+  });
+
+  test("a memory past the list limit is still found, and can be pinned", async ({ page, mock }) => {
+    await mock.set({ hiddenFromList: ["mem-4"] });
+    await page.goto("/memory");
+    const main = page.getByRole("main");
+    await expect(main.getByRole("article", { name: /Rent goes out/ })).toHaveCount(0);
+    await main.getByLabel("Search memories").fill("landlord payment");
+    const rent = main.getByRole("article", { name: /Rent goes out/ });
+    await expect(rent).toBeVisible();
+    await rent.getByRole("button", { name: "Pin memory" }).click();
+    await expect(rent.getByRole("button", { name: "Unpin memory" })).toHaveAttribute("aria-pressed", "true");
   });
 
   test("a failed change rolls back and says so", async ({ page, mock }) => {

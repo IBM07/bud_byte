@@ -19,6 +19,7 @@ import {
   mapEpisode,
   mapMemory,
   mapProfile,
+  mapUser,
 } from "./map";
 import { seed } from "./seed";
 import type {
@@ -52,7 +53,7 @@ async function load(latency: number) {
 }
 
 export async function getHome(): Promise<HomeData> {
-  await requireMe();
+  const me = await requireMe();
   const [s, episode, recent] = await Promise.all([
     load(LATENCY_MS.normal),
     // null = no episode yet (a 401 was ruled out by requireMe a moment ago).
@@ -68,7 +69,7 @@ export async function getHome(): Promise<HomeData> {
     c.status === "done" ? !!c.completedAt && new Date(c.completedAt) >= startOfToday : true;
   return {
     now: s.now,
-    user: s.user,
+    user: mapUser(me),
     episode: episode ? mapEpisode(episode) : null,
     today: s.commitments.filter(
       (c) => c.dueAt && new Date(c.dueAt) < startOfTomorrow && c.status !== "snoozed" && isToday(c),

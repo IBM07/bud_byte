@@ -8,7 +8,8 @@ export function memoryError(subject: Subject, status: number, code: string | nul
   if (status === 409) {
     if (code === "stale_proposal") return "Your profile changed since BudByte suggested it. Reload to see the latest.";
     if (code === "duplicate") return "You already have a memory that says that.";
-    return "Your profile changed somewhere else. Reload to see the latest.";
+    if (code === "version_conflict") return "Your profile changed somewhere else. Reload to see the latest.";
+    return GENERIC;
   }
   if (status === 404) {
     if (subject === "proposal") return "That suggestion was already handled. Reload to see the latest.";

@@ -30,3 +30,9 @@ test("validation errors on a too-long memory", () => {
   assert.match(memoryError("memory", 422, null), /300 characters/);
   assert.match(memoryError("profile", 422, null), /4000 characters/);
 });
+
+test("only version_conflict and stale_proposal bodies get the profile-conflict copy", () => {
+  assert.match(memoryError("memory", 409, null), /try again/i);
+  assert.doesNotMatch(memoryError("memory", 409, null), /profile/);
+  assert.doesNotMatch(memoryError("profile", 409, "something_else"), /Reload/);
+});

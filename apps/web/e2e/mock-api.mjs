@@ -19,6 +19,7 @@
 //   state episode: the "where was I" card (or null), as GET /episodes/latest returns it
 //   state proposal: the pending profile proposal {id, reason, after} (or null)
 //   state bumpProfileVersion: true  the profile changes "somewhere else" (version + 1), so the next save conflicts
+//   state displayName: the name GET /me returns (default Sam); state hiddenFromList: memory ids left out of GET /memories
 //   state failMemoryWrites: true  every memory/profile mutation answers 500
 //   state memories / profile: replace the seeded ones (snake_case, as the API returns them)
 //   chat text "remember <x>" saves a memory and answers with a "forget" action under the reply
@@ -375,7 +376,7 @@ const server = http.createServer(async (req, res) => {
   const state = sessionFor(req);
   if (!state || state.revoked) return send(res, 401, { detail: "Not authenticated" });
 
-  if (path === "/me" && method === "GET") return send(res, 200, { ...ME, timezone: state.timezone });
+  if (path === "/me" && method === "GET") return send(res, 200, { ...ME, display_name: state.displayName ?? ME.display_name, timezone: state.timezone });
   if (path === "/me" && method === "PATCH") {
     const { timezone } = await readJson(req);
     // Like the real API: only real IANA names are accepted.
@@ -441,7 +442,7 @@ const server = http.createServer(async (req, res) => {
   if (path === "/memories" && method === "GET") {
     const limit = Number(url.searchParams.get("limit") ?? 200);
     const kind = url.searchParams.get("kind");
-    const items = state.memories.filter((m) => !kind || m.kind === kind).sort(byRecent).slice(0, limit);
+    const items = state.memories.filter((m) => !kind || m.kind === kind).filter((m) => !(state.hiddenFromList ?? []).includes(m.id)).sort(byRecent).slice(0, limit);
     return send(res, 200, { items, next_cursor: null });
   }
   if (path === "/memories/search" && method === "GET") {

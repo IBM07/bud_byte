@@ -4,7 +4,7 @@
  */
 import type { components } from "@budbyte/api-client";
 
-import type { Channel, ChatAction, ChatMessage, Episode, Memory, Profile } from "./types";
+import type { Channel, ChatAction, ChatMessage, Episode, Me, Memory, Profile, User } from "./types";
 
 type Schemas = components["schemas"];
 export type ApiMemory = Schemas["MemoryOut"];
@@ -87,5 +87,16 @@ export function mapChatMessage(m: ApiChatMessage): ChatMessage {
     ...rest,
     channel: asChannel(channel),
     ...(actions && actions.length > 0 ? { actions: actions.map(mapAction) } : {}),
+  };
+}
+
+/** The signed-in account as the Today screen's `user`. Telegram and email stay preview-only fields. */
+export function mapUser(me: Me): User {
+  return {
+    id: me.id,
+    name: me.display_name.trim(),
+    timezone: me.timezone,
+    telegramLinked: me.identities.some((i) => i.kind === "telegram"),
+    email: null,
   };
 }

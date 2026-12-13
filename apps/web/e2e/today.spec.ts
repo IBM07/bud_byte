@@ -3,7 +3,7 @@ import { expect, test } from "./fixtures";
 test.describe("Today", () => {
   test("shows the greeting, where-you-left-off card and today's to-dos", async ({ page }) => {
     await page.goto("/today");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(/, Ibrahim\.$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(/, Sam\.$/);
     await expect(page.getByRole("heading", { name: "Landing page copy" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Continue in chat" })).toHaveAttribute("href", "/chat");
     await expect(page.getByRole("link", { name: /waiting for your OK/ })).toBeVisible();
@@ -15,6 +15,12 @@ test.describe("Today", () => {
     await expect(page.getByText(/rewriting the hero headline/)).toBeVisible();
     await expect(page.getByText("Send the shorter headline to Priya")).toBeVisible();
     await expect(page.getByText("Apps you had open:")).toHaveCount(0);
+  });
+
+  test("an account without a name is greeted without one", async ({ page, mock }) => {
+    await mock.set({ displayName: "" });
+    await page.goto("/today");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^(Good (morning|afternoon|evening)|Still up)\.$/);
   });
 
   test("Continue in chat opens the chat", async ({ page }) => {
