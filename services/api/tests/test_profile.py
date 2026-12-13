@@ -1,0 +1,293 @@
+"""ProfileService with an in-memory store and a scripted gateway (spec 4.11)."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from datetime import UTC, datetime
+from typing import cast
+from uuid import UUID, uuid4
+
+import pytest
+
+from budbyte_api.graphs.prompts import load_prompt, prompt_version
+from budbyte_api.llm.types import (
+    AllProvidersFailed,
+    LLMGateway,
+    LLMRequest,
+    LLMResult,
+    QuotaExhausted,
+    Usage,
+)
+from budbyte_api.memory.profile import (
+    ProfileDraft,
+    ProfileRevisionRow,
+    ProfileService,
+    ProfileTx,
+    ProposalNotFound,
+    StaleProposal,
+    VersionConflict,
+)
+from budbyte_api.queue import Lane
+
+NOW = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
+USER = uuid4()
+
+
+class FakeTx:
+    def __init__(self, s: FakeStore) -> None:
+        self.s = s
+
+    async def get_profile(self, user_id: UUID) -> tuple[str, int, datetime] | None:
+        return self.s.profiles.get(user_id)
+
+    async def write_profile(
+        self, user_id: UUID, markdown: str, expected_version: int, now: datetime
+    ) -> int | None:
+        cur = self.s.profiles.get(user_id)
+        if (cur[1] if cur else 0) != expected_version:
+            return None
+        self.s.profiles[user_id] = (markdown, expected_version + 1, now)
+        return expected_version + 1
+
+    async def add_revision(
+        self,
+        user_id: UUID,
+        *,
+        author: str,
+        status: str,
+        reason: str,
+        before: str,
+        after: str,
+        now: datetime,
+    ) -> UUID:
+        row = ProfileRevisionRow(
+            uuid4(),
+            author,
+            status,
+            reason,
+            before,
+            after,
+            now,
+            now if status != "proposed" else None,
+        )
+        self.s.revs.append((user_id, row))
+        return row.id
+
+    async def get_revision(self, user_id: UUID, revision_id: UUID) -> ProfileRevisionRow | None:
+        return next((r for u, r in self.s.revs if u == user_id and r.id == revision_id), None)
+
+    async def set_status(
+        self, user_id: UUID, revision_id: UUID, status: str, now: datetime
+    ) -> None:
+        for i, (u, r) in enumerate(self.s.revs):
+            if u == user_id and r.id == revision_id:
+                self.s.revs[i] = (u, replace(r, status=status, decided_at=now))
+
+    async def pending(self, user_id: UUID) -> ProfileRevisionRow | None:
+        return next((r for u, r in self.s.revs if u == user_id and r.status == "proposed"), None)
+
+    async def recent(self, user_id: UUID, limit: int) -> list[ProfileRevisionRow]:
+        mine = [r for u, r in self.s.revs if u == user_id]
+        return list(reversed(mine))[:limit]
+
+    async def memories(self, user_id: UUID, limit: int, min_salience: float) -> list[str]:
+        return self.s.memory_texts
+
+
+class FakeStore:
+    def __init__(self) -> None:
+        self.profiles: dict[UUID, tuple[str, int, datetime]] = {}
+        self.revs: list[tuple[UUID, ProfileRevisionRow]] = []
+        self.memory_texts: list[str] = ["Sister Priya lives in Leeds"]
+
+    @asynccontextmanager
+    async def tx(self) -> AsyncGenerator[ProfileTx]:
+        yield FakeTx(self)
+
+
+class ScriptedGateway:
+    def __init__(self) -> None:
+        self.script: list[ProfileDraft | Exception] = []
+        self.requests: list[LLMRequest] = []
+
+    async def complete(self, req: LLMRequest) -> LLMResult:
+        self.requests.append(req)
+        item = self.script.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return LLMResult(item.model_dump_json(), item, "fake", "fake", "full", Usage(), 1)
+
+
+class Env:
+    def __init__(self) -> None:
+        self.store = FakeStore()
+        self.gw = ScriptedGateway()
+        self.svc = ProfileService(self.store, cast(LLMGateway, self.gw), lambda: NOW)
+
+    def proposals(self) -> list[ProfileRevisionRow]:
+        return [r for _, r in self.store.revs if r.status == "proposed"]
+
+
+@pytest.fixture
+def env() -> Env:
+    return Env()
+
+
+def draft(md: str = "## About\n- x", changed: bool = True) -> ProfileDraft:
+    return ProfileDraft(changed=changed, markdown=md, reason="added x")
+
+
+async def test_get_with_no_profile_is_empty(env: Env) -> None:
+    v = await env.svc.get(USER)
+    assert (v.markdown, v.version, v.updated_at, v.proposal, v.revisions) == ("", 0, None, None, [])
+
+
+async def test_first_save_at_version_zero_creates_version_one(env: Env) -> None:
+    v = await env.svc.save(USER, "hello", 0)
+    assert (v.markdown, v.version) == ("hello", 1)
+    [rev] = v.revisions
+    assert (rev.author, rev.status, rev.before, rev.after) == ("you", "applied", "", "hello")
+
+
+async def test_save_conflicts_on_wrong_version(env: Env) -> None:
+    await env.svc.save(USER, "a", 0)
+    with pytest.raises(VersionConflict):
+        await env.svc.save(USER, "b", 0)
+    with pytest.raises(VersionConflict):
+        await env.svc.save(uuid4(), "b", 3)  # no row, expected != 0
+    assert (await env.svc.get(USER)).markdown == "a"
+
+
+async def test_save_rejects_over_4000_chars_before_touching_the_store(env: Env) -> None:
+    with pytest.raises(ValueError, match="longer"):
+        await env.svc.save(USER, "x" * 4001, 0)
+    assert env.store.revs == []
+
+
+async def test_propose_without_memories_makes_no_llm_call(env: Env) -> None:
+    env.store.memory_texts = []
+    await env.svc.propose(USER)
+    assert env.gw.requests == []
+    assert env.proposals() == []
+
+
+async def test_propose_creates_a_proposal_with_the_right_request(env: Env) -> None:
+    await env.svc.save(USER, "mine", 0)
+    env.gw.script = [draft("mine\n\n\n- more")]
+    await env.svc.propose(USER)
+    [req] = env.gw.requests
+    assert (req.task, req.lane, req.temperature) == ("extract", Lane.INGEST, 0.0)
+    assert req.response_model is ProfileDraft
+    assert req.prompt_version == prompt_version("profile_propose")
+    assert "<<<" in str(req.messages[1]["content"])
+    assert "Priya" in str(req.messages[1]["content"])
+    [p] = env.proposals()
+    assert (p.author, p.before, p.after, p.reason) == (
+        "budbyte",
+        "mine",
+        "mine\n\n- more",
+        "added x",
+    )
+
+
+async def test_propose_changed_false_creates_nothing(env: Env) -> None:
+    env.gw.script = [draft("whatever", changed=False)]
+    await env.svc.propose(USER)
+    assert env.proposals() == []
+
+
+async def test_propose_identical_after_normalising_creates_nothing(env: Env) -> None:
+    await env.svc.save(USER, "a\n\nb", 0)
+    env.gw.script = [draft("  a\n\n\n\nb \n")]
+    await env.svc.propose(USER)
+    assert env.proposals() == []
+
+
+async def test_new_proposal_dismisses_the_old_one(env: Env) -> None:
+    env.gw.script = [draft("one"), draft("two")]
+    await env.svc.propose(USER)
+    await env.svc.propose(USER)
+    [p] = env.proposals()
+    assert p.after == "two"
+    statuses = [r.status for _, r in env.store.revs]
+    assert statuses == ["dismissed", "proposed"]
+
+
+@pytest.mark.parametrize(
+    "exc", [QuotaExhausted("small"), AllProvidersFailed([])], ids=["quota", "all_failed"]
+)
+async def test_propose_swallows_llm_unavailability(env: Env, exc: Exception) -> None:
+    env.gw.script = [exc]
+    await env.svc.propose(USER)
+    assert env.proposals() == []
+
+
+async def test_propose_swallows_unparseable_output(env: Env) -> None:
+    class BadGateway:
+        async def complete(self, req: LLMRequest) -> LLMResult:
+            return LLMResult("not json", None, "f", "f", "full", Usage(), 1)
+
+    svc = ProfileService(env.store, cast(LLMGateway, BadGateway()), lambda: NOW)
+    await svc.propose(USER)
+    assert env.proposals() == []
+
+
+async def test_apply_writes_the_profile_and_marks_applied(env: Env) -> None:
+    env.gw.script = [draft("new")]
+    await env.svc.propose(USER)
+    [p] = env.proposals()
+    v = await env.svc.apply(USER, p.id)
+    assert (v.markdown, v.version, v.proposal) == ("new", 1, None)
+    assert v.revisions[0].status == "applied"
+    assert v.revisions[0].decided_at == NOW
+
+
+async def test_apply_when_stale_dismisses_and_raises(env: Env) -> None:
+    env.gw.script = [draft("new")]
+    await env.svc.propose(USER)
+    [p] = env.proposals()
+    await env.svc.save(USER, "user edit", 0)  # profile moved on; proposal.before was ""
+    with pytest.raises(StaleProposal):
+        await env.svc.apply(USER, p.id)
+    assert env.proposals() == []  # the dismissal persisted
+    assert (await env.svc.get(USER)).markdown == "user edit"
+
+
+async def test_save_leaves_a_pending_proposal_alone(env: Env) -> None:
+    env.gw.script = [draft("new")]
+    await env.svc.propose(USER)
+    await env.svc.save(USER, "edit", 0)
+    assert len(env.proposals()) == 1
+
+
+async def test_cross_user_and_non_pending_revisions_are_not_found(env: Env) -> None:
+    env.gw.script = [draft("new")]
+    await env.svc.propose(USER)
+    [p] = env.proposals()
+    with pytest.raises(ProposalNotFound):
+        await env.svc.apply(uuid4(), p.id)
+    with pytest.raises(ProposalNotFound):
+        await env.svc.dismiss(uuid4(), p.id)
+    with pytest.raises(ProposalNotFound):
+        await env.svc.apply(USER, uuid4())
+    await env.svc.dismiss(USER, p.id)
+    with pytest.raises(ProposalNotFound):
+        await env.svc.apply(USER, p.id)  # already decided
+    with pytest.raises(ProposalNotFound):
+        await env.svc.dismiss(USER, p.id)
+
+
+async def test_get_returns_last_ten_revisions_newest_first(env: Env) -> None:
+    for i in range(12):
+        await env.svc.save(USER, f"v{i}", i)
+    v = await env.svc.get(USER)
+    assert len(v.revisions) == 10
+    assert v.revisions[0].after == "v11"
+
+
+def test_prompt_is_complete_and_short() -> None:
+    p = load_prompt("profile_propose")
+    for h in ("## About", "## People", "## Preferences", "## Routines", "2000", "Example"):
+        assert h in p

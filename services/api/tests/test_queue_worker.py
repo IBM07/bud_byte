@@ -753,3 +753,43 @@ async def test_episode_summarize_job_is_skipped_without_memory(
             ctx=_ctx(tg, None, keys),
             chat=chat,  # type: ignore[arg-type]
         )
+
+
+class _Profiles:
+    def __init__(self) -> None:
+        self.calls: list[object] = []
+
+    async def propose(self, user_id: object) -> None:
+        self.calls.append(user_id)
+
+
+async def test_profile_propose_job_goes_to_the_service(keys: RedisKeys) -> None:
+    import uuid
+    from types import SimpleNamespace
+
+    profiles = _Profiles()
+    chat = SimpleNamespace(memory=SimpleNamespace(profiles=profiles))
+    uid = uuid.uuid4()
+    async with TelegramClient("123:abc") as tg:
+        await handle_job(
+            {"type": "profile.propose", "user_id": str(uid)},
+            ctx=_ctx(tg, None, keys),
+            chat=chat,  # type: ignore[arg-type]
+        )
+    assert profiles.calls == [uid]
+
+
+@pytest.mark.parametrize("memory", [None, "no-chat"])
+async def test_profile_propose_job_is_skipped_without_memory(
+    keys: RedisKeys, memory: str | None
+) -> None:
+    import uuid
+    from types import SimpleNamespace
+
+    chat = None if memory else SimpleNamespace(memory=None)
+    async with TelegramClient("123:abc") as tg:
+        await handle_job(
+            {"type": "profile.propose", "user_id": str(uuid.uuid4())},
+            ctx=_ctx(tg, None, keys),
+            chat=chat,  # type: ignore[arg-type]
+        )
