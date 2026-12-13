@@ -74,6 +74,44 @@ _Avoid_: Custom key
 The short period a Step is skipped after it returns 429.
 _Avoid_: Backoff, ban
 
+### Memory
+
+**Memory**:
+One durable fact BudByte saved about a User (a person, preference, place, routine or fact). Deleted only when the User forgets it.
+_Avoid_: Note, entry, record
+
+**Strength**:
+How fresh a Memory is, from 0.05 to 1, computed on read from salience, recall count and age. It ranks; it never deletes. Pinned Memories are always 1.
+_Avoid_: Score, decay value
+
+**Salience**:
+How much a Memory matters, 0 to 1, set when it is saved. It lengthens the half-life of Strength.
+_Avoid_: Importance, weight
+
+**Recall**:
+Looking up the Memories relevant to a message (vector plus keyword search). Each Recall resets a Memory's age.
+_Avoid_: Retrieval, lookup
+
+**Supersede**:
+Replace a Memory with a newer one that corrects it (the old row stays, marked, and is no longer found).
+_Avoid_: Overwrite, update
+
+**Trust**:
+Whether a Memory came from the User's own words (`trusted`) or from forwarded or other outside text (`untrusted`). Untrusted text never replaces a trusted Memory or feeds a Profile proposal.
+_Avoid_: Verified
+
+**Episode**:
+One stretch of conversation, closed lazily when a message arrives after a quiet gap. It has a title, summary and open threads, and answers "Where was I?".
+_Avoid_: Session (that means a login), thread
+
+**Profile**:
+The User's editable markdown note about themselves.
+_Avoid_: Bio, settings
+
+**Profile proposal**:
+A pending change to the Profile drafted by BudByte from trusted Memories. The User applies or dismisses it.
+_Avoid_: Suggestion, auto-update
+
 ### Quality
 
 **Golden set**:

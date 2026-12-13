@@ -65,6 +65,12 @@ Pick one free option for SPF and DKIM:
 
 Then create a Brevo free account (no card) and verify the domain. See `docs/spikes/phase-1-spikes.md` §2.
 
+## Releasing a change that needs new env vars or a migration 👤
+Autodeploy runs migrations on boot as soon as the merge's CI is green, so set the env vars first.
+1. **Before merging**, set the new variables on Render (Environment tab) from `.env.prod`. For Phase 3 memory: `BUDBYTE_CLOUDFLARE_ACCOUNT_ID` and `BUDBYTE_CLOUDFLARE_API_TOKEN` (setup: `docs/services/cloudflare.md`). `BUDBYTE_EMBED_PROVIDER=cloudflare` comes from `infra/render.yaml`; check it is not `fake` (production refuses `fake`).
+2. Merge. Watch the Render deploy logs for `migrations.done` (Phase 3 runs migration 0003: the memory, episode and profile tables), then check `/readyz` is ok and the RSS in Render's metrics stays well under 512 MB.
+3. Smoke test on the prod bot (for memory: tell it a fact, then ask for it in a new message).
+
 ## Rollback
 - **Render:** in the service's Events/Deploys list, pick the previous successful deploy and choose **Rollback**.
 - **Vercel:** use "Promote" on the previous deployment.

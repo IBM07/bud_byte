@@ -14,7 +14,7 @@ One file per external service or setup step. Each says what we set up, the non-s
 | Mistral | [mistral.md](mistral.md) | LLM fallback | waiting for owner |
 | OpenRouter | [openrouter.md](openrouter.md) | LLM fallback (`:free` models) | waiting for owner |
 | NVIDIA NIM | [nvidia-nim.md](nvidia-nim.md) | Agent fallback | waiting for owner |
-| Cloudflare Workers AI | [cloudflare-workers-ai.md](cloudflare-workers-ai.md) | Last-resort fallback | waiting for owner |
+| Cloudflare Workers AI | [cloudflare.md](cloudflare.md) | Memory embeddings (Phase 3) and last-resort LLM fallback | waiting for owner (needed before the Phase 3 merge) |
 | Langfuse | [langfuse.md](langfuse.md) | LLM traces | waiting for owner (optional) |
 | Telegram bots | [telegram.md](telegram.md) | Chat, nudges, approvals, login | **live** (prod bot webhook on Render) |
 | Sentry | [observability.md](observability.md) | Errors | not started (optional) |

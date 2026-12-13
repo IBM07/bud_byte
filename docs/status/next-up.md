@@ -2,9 +2,18 @@
 
 In order.
 
-1. **Phase 3 (memory):** brainstorm and spec, when the owner says so.
-2. **Phase 2 leftovers**, any time: optional provider and Langfuse keys (ticket 14, U1-U5); re-check mobile and dark mode.
-3. **Phase 5 ticket 14** quality pass (if the owner wants it before Phase 8).
-4. **Landing polish**, optional: re-run Lighthouse on the live page, measure on a real phone and a discrete GPU, sharper 3D on phones, the leftovers in [known-issues.md](known-issues.md).
+1. **Phase 3 (memory): finish and merge.** Remaining: the owner checklist below, battle test on the dev bot, code and security reviews, release, retro.
+2. **Phase 4 (commitments and nudges)** after Phase 3 merges.
+3. **Phase 2 leftovers**, any time: optional provider and Langfuse keys (ticket 14, U1-U5); re-check mobile and dark mode.
+4. **Phase 5 ticket 14** quality pass (if the owner wants it before Phase 8).
+5. **Landing polish**, optional: re-run Lighthouse on the live page, measure on a real phone and a discrete GPU, sharper 3D on phones, the leftovers in [known-issues.md](known-issues.md).
 
-Then Phase 4 (commitments and nudges).
+## Owner pre-merge checklist (Phase 3)
+Do these in order. Claude does the rest.
+1. Cloudflare: create a free account, copy the Account ID, create a token with only **Workers AI Read**. Setup: [../services/cloudflare.md](../services/cloudflare.md). Put both in `.env` and `.env.prod` (`BUDBYTE_CLOUDFLARE_ACCOUNT_ID`, `BUDBYTE_CLOUDFLARE_API_TOKEN`). Tell Claude if anything asks for a card.
+2. Tell Claude to run `just eval-embed` (writes `recall_vectors.jsonl`; check p@5 >= 0.80) and `just eval-record` (new cassettes), then commit the results. Until then the Evals CI job is red.
+3. BotFather `/setcommands` for **both** bots (prod and dev) with the list in [../services/telegram.md](../services/telegram.md).
+4. GitGuardian: mark incident 43144550 as a false positive (synthetic password in test data, old commit `b621eed`).
+5. Render: set `BUDBYTE_CLOUDFLARE_ACCOUNT_ID` and `BUDBYTE_CLOUDFLARE_API_TOKEN` **before** the merge, because autodeploy runs migration 0003 on production. Check `BUDBYTE_EMBED_PROVIDER` is `cloudflare`. Steps: [../runbooks/deploy.md](../runbooks/deploy.md).
+6. Push, watch CI and CodeRabbit (tick "Trigger review"), then squash-merge.
+7. After the deploy: logs show `migrations.done`, `/readyz` ok, RSS well under 512 MB, and a recall smoke test on the prod bot.

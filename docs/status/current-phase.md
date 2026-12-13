@@ -1,13 +1,13 @@
 # Current phase
 
-**Now: between phases.** Phase 2 (auth, LLM gateway, chat) is **live since 2026-12-12**. Phase 3 (memory) starts when the owner says so. Order of work: [next-up.md](next-up.md).
+**Now: Phase 3 (memory), built on branch `feat/phase-3-memory`, not yet merged.** Tickets 01-10 are implemented; ticket 11 (docs, battle test, reviews, release, retro) is in progress. What still needs the owner before the merge: [next-up.md](next-up.md). How it works: [../memory/README.md](../memory/README.md). Phase 2 is live since 2026-12-12.
 
 ## Phase map
 | # | Phase | Status |
 |---|---|---|
 | 1 | Foundations | **Done 2026-11-29**: [phase-1-audit.md](phase-1-audit.md) |
 | 2 | Auth, LLM gateway, chat | **Done 2026-12-12**: [deploy log](deploy-log-2026-12-12.md) |
-| 3 | Memory | Not started (next) |
+| 3 | Memory | **Built on `feat/phase-3-memory`** (draft PR #19); owner steps, battle test and release pending |
 | 4 | Commitments and nudges | Not started (after 3) |
 | 5 | Design system and app UI | **Merged** (PR #4, 2026-11-28) on mock data. Open: ticket 14 quality pass |
 | 6 | Desktop daemon | Not started |
