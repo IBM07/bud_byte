@@ -16,7 +16,7 @@ from typing import Annotated, Protocol
 from uuid import UUID
 
 import structlog
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -40,6 +40,7 @@ MIN_OPEN_TURNS = 3  # a shorter open episode is too thin to be "where you were"
 HISTORY_LIMIT = 200
 TURN_CHARS = 500  # per turn sent to the model
 MAX_TRANSCRIPT_CHARS = 12_000
+OPEN_INDEX = "uq_episodes_one_open"
 TOUCH_ATTEMPTS = 3  # concurrent first touches race on the one-open unique index
 
 
@@ -275,6 +276,12 @@ def _card(row: EpisodeRow, summary: EpisodeSummary | None) -> EpisodeCard:
     }
 
 
+def _is_open_race(exc: IntegrityError) -> bool:
+    """True only for the one-open-episode unique index, never for other integrity errors."""
+    name = getattr(exc.orig, "constraint_name", None)
+    return name == OPEN_INDEX or OPEN_INDEX in str(exc.orig)
+
+
 class EpisodeTracker:
     def __init__(
         self,
@@ -298,7 +305,9 @@ class EpisodeTracker:
         for attempt in range(TOUCH_ATTEMPTS):
             try:
                 return await self._touch_once(user_id, at, channel, message_id)
-            except IntegrityError:
+            except IntegrityError as exc:
+                if not _is_open_race(exc):
+                    raise
                 # Two first touches raced; the loser re-reads and extends the winner's row.
                 log.info("episode.touch_race", attempt=attempt + 1)
         raise RuntimeError("episode touch kept losing the open-episode race")
@@ -353,10 +362,12 @@ class EpisodeTracker:
         if self._history is None:
             log.warning("episode.no_history_loader")
             return None
+        # Buddy replies are stamped after ended_at (the user turn); the next episode cannot
+        # start before ended_at + gap, so that bound excludes its turns.
         turns = [
             t
             for t in await self._history(user_id, HISTORY_LIMIT)
-            if row.started_at <= datetime.fromisoformat(t["at"]) <= row.ended_at
+            if row.started_at <= datetime.fromisoformat(t["at"]) < row.ended_at + self._gap
         ]
         if not turns:
             log.info("episode.no_turns", episode_id=str(row.id))
@@ -369,7 +380,7 @@ class EpisodeTracker:
                 if isinstance(result.parsed, EpisodeSummary)
                 else EpisodeSummary.model_validate_json(result.text)
             )
-        except (QuotaExhausted, AllProvidersFailed) as exc:
+        except (QuotaExhausted, AllProvidersFailed, ValidationError) as exc:
             log.info("episode.summarize_unavailable", error=type(exc).__name__)
             return None
         await self._store.save_summary(

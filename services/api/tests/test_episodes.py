@@ -10,6 +10,7 @@ from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from budbyte_api.graphs.prompts import prompt_version
 from budbyte_api.graphs.state import Turn
@@ -338,7 +339,8 @@ async def test_summarize_uses_only_turns_inside_the_episode(env: Env) -> None:
     env.turns = [
         _turn(1, start - timedelta(minutes=30), text="before"),
         _turn(2, start + timedelta(minutes=1), text="inside"),
-        _turn(3, end + timedelta(minutes=30), text="after"),
+        _turn(3, end + timedelta(minutes=GAP), text="after"),
+        _turn(4, end + timedelta(seconds=5), "buddy", "trailing"),
     ]
     env.gateway.script = [EpisodeSummary(title="T", summary="S", open_threads=["call Sam"])]
     await env.tracker.summarize(USER, eid)
@@ -348,6 +350,7 @@ async def test_summarize_uses_only_turns_inside_the_episode(env: Env) -> None:
     assert env.loaded == [(USER, 200)]
     content = env.gateway.requests[0].messages[-1]["content"]
     assert "inside" in content
+    assert "trailing" in content  # buddy reply stamped just after ended_at
     assert "before" not in content
     assert "after" not in content
 
@@ -398,3 +401,51 @@ def test_summary_limits() -> None:
         EpisodeSummary(title="t", summary="s", open_threads=["a"] * 6)
     with pytest.raises(ValidationError):
         EpisodeSummary(title="t", summary="s", open_threads=["a" * 121])
+
+
+async def test_unrelated_integrity_error_propagates_without_retry(env: Env) -> None:
+    calls = 0
+
+    @asynccontextmanager
+    async def boom() -> AsyncGenerator[EpisodeTx]:
+        nonlocal calls
+        calls += 1
+        raise IntegrityError("stmt", {}, Exception('violates foreign key constraint "fk_x"'))
+        yield FakeTx(env.store)  # pragma: no cover
+
+    env.store.tx = boom  # type: ignore[method-assign]
+    with pytest.raises(IntegrityError):
+        await env.touch(0)
+    assert calls == 1
+
+
+async def test_open_episode_race_is_retried(env: Env) -> None:
+    real = env.store.tx
+    calls = 0
+
+    @asynccontextmanager
+    async def flaky() -> AsyncGenerator[EpisodeTx]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise IntegrityError("stmt", {}, Exception('unique constraint "uq_episodes_one_open"'))
+        async with real() as tx:
+            yield tx
+
+    env.store.tx = flaky  # type: ignore[method-assign]
+    assert await env.touch(0) is None
+    assert calls == 2
+
+
+async def test_bad_model_output_gives_the_fallback_card(env: Env) -> None:
+    end = T0 - timedelta(hours=5)
+    _closed(env, end=end)
+    env.turns = [_turn(1, end - timedelta(minutes=1))]
+
+    async def bad(req: LLMRequest) -> LLMResult:
+        return LLMResult("not json", None, "fake", "fake", "full", Usage(), 1)
+
+    env.gateway.complete = bad  # type: ignore[method-assign]
+    card = await env.tracker.where_was_i(USER, T0)
+    assert card is not None
+    assert card["summary"] is None
