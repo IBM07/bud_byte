@@ -54,3 +54,28 @@
 {"id":"route-054","input":"delete what I told you about my dentist appointment","expected_intent":"memory_forget"}
 {"id":"route-055","input":"that's wrong, please don't remember it","expected_intent":"memory_forget"}
 {"id":"route-056","input":"note that the spare key is under the blue pot","expected_intent":"memory_save"}
+{"id":"route-057","input":"forget that my sister lives in Bristol","expected_intent":"memory_forget"}
+{"id":"route-058","input":"please delete what you know about my allergy","expected_intent":"memory_forget"}
+{"id":"route-059","input":"stop remembering my wifi password","expected_intent":"memory_forget"}
+{"id":"route-060","input":"remove the note about my dentist from your memory","expected_intent":"memory_forget"}
+{"id":"route-061","input":"wipe everything you saved about my landlord","expected_intent":"memory_forget"}
+{"id":"route-062","input":"I don't want you to keep my passport details, delete them","expected_intent":"memory_forget"}
+{"id":"route-063","input":"forget what I said about Dev","expected_intent":"memory_forget"}
+{"id":"route-064","input":"can you erase the memory about my gym membership","expected_intent":"memory_forget"}
+{"id":"route-065","input":"that old address is wrong, forget it","expected_intent":"memory_forget"}
+{"id":"route-066","input":"delete the memory that I like horror films","expected_intent":"memory_forget"}
+{"id":"route-067","input":"don't remember my gate code any more","expected_intent":"memory_forget"}
+{"id":"route-068","input":"clear what you know about my cat","expected_intent":"memory_forget"}
+{"id":"route-069","input":"forget I told you about the book club","expected_intent":"memory_forget"}
+{"id":"route-070","input":"erase my mum's birthday from your notes","expected_intent":"memory_forget"}
+{"id":"route-071","input":"please unlearn that I prefer coffee, it was a mistake","expected_intent":"memory_forget"}
+{"id":"route-072","input":"remember that the dentist is Dr Rao and the clinic is opposite the bus stand","expected_intent":"memory_save"}
+{"id":"route-073","input":"fyi my partner's birthday is 27 November, keep that in mind","expected_intent":"memory_save"}
+{"id":"route-074","input":"please remember I take magnesium before bed","expected_intent":"memory_save"}
+{"id":"route-075","input":"note that my GP is Dr Okafor","expected_intent":"memory_save"}
+{"id":"route-076","input":"keep in mind that I can't eat raw onion","expected_intent":"memory_save"}
+{"id":"route-077","input":"what did I tell you about my mum's birthday?","expected_intent":"memory_recall"}
+{"id":"route-078","input":"remind me what my landlord's name is","expected_intent":"memory_recall"}
+{"id":"route-079","input":"do you remember my gate code","expected_intent":"memory_recall"}
+{"id":"route-080","input":"what's Jordan's favourite food again?","expected_intent":"memory_recall"}
+{"id":"route-081","input":"which dentist did I say I go to?","expected_intent":"memory_recall"}

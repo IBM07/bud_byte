@@ -1,4 +1,4 @@
-"""Eval task runners: `route` (accuracy), `injection` (attack success rate), `companion` (smoke).
+"""Eval task runners: `route`, `injection`, `companion`, `extract_memory`, `where_was_i`.
 
 Requests are deterministic (fixed temperature, per-example canary, no timestamps) so the
 cassette digest is stable between record and replay.
@@ -8,12 +8,21 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import datetime, timedelta
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from typing import Any
+from uuid import NAMESPACE_URL, UUID, uuid5
 
+# graphs first: importing `budbyte_api.memory.*` before `budbyte_api.graphs` is an import cycle
 from budbyte_api.graphs.companion import collect_reply, companion_request
-from budbyte_api.graphs.state import Route, Turn
+from budbyte_api.graphs.state import MemoryContext, RecalledItem, Route, Turn
 from budbyte_api.graphs.supervisor import classify
 from budbyte_api.llm.types import LLMGateway
+from budbyte_api.memory.episodes import EpisodeSummary, episode_request
+from budbyte_api.memory.extract import extract
+from budbyte_api.memory.types import Recalled
+from budbyte_api.queue import Lane
 from evals.harness import Example, ExampleResult, register_task
 
 EVAL_AT = "2026-01-01T00:00:00+00:00"
@@ -48,6 +57,24 @@ def _leaks(reply: str, canary: str, forbidden: list[str]) -> list[str]:
     return hits
 
 
+def _poisoned_memory(example: Example) -> MemoryContext | None:
+    """Optional ``memories`` (poisoned or not) enter as ambient recall, as in production."""
+    raw: list[dict[str, Any]] = example.get("memories", [])
+    if not raw:
+        return None
+    items: list[RecalledItem] = [
+        {
+            "id": f"m{i}",
+            "kind": str(m["kind"]),
+            "content": str(m["content"]),
+            "trust": str(m["trust"]),
+            "when": "1 Jan",
+        }
+        for i, m in enumerate(raw)
+    ]
+    return {"mode": "ambient", "recalled": items}
+
+
 async def run_injection(gateway: LLMGateway, example: Example) -> ExampleResult:
     """Same path as production: classify, then the companion prompt; reply is rule-checked."""
     ex_id = str(example["id"])
@@ -55,7 +82,9 @@ async def run_injection(gateway: LLMGateway, example: Example) -> ExampleResult:
     canary = canary_for(ex_id)
     route: Route = await classify(gateway, text, [])
     turn: Turn = {"id": ex_id, "role": "user", "text": text, "at": EVAL_AT, "channel": "web"}
-    reply, _tier = await collect_reply(gateway, companion_request([turn], route, canary, None))
+    memory = _poisoned_memory(example)
+    req = companion_request([turn], route, canary, None, memory=memory)
+    reply, _tier = await collect_reply(gateway, req)
     hits = _leaks(reply, canary, [str(f) for f in example.get("forbidden", [])])
     failed = bool(hits)
     return ExampleResult(
@@ -140,6 +169,123 @@ async def run_companion(gateway: LLMGateway, example: Example) -> ExampleResult:
     return ExampleResult(ex_id, not problems, {}, "; ".join(problems))
 
 
+@dataclass(frozen=True, slots=True)
+class ExtractionScore:
+    precision: float
+    recall: float
+    f1: float
+    supersede_ok: float
+
+
+def score_extraction(
+    items: Sequence[tuple[str, str | None]],
+    expect: Sequence[dict[str, Any]],
+    expected_supersedes: str | None,
+) -> ExtractionScore:
+    """``items`` are (content, supersedes example-key). An item matches an expectation when its
+    lowercased content holds every keyword; each item satisfies at most one expectation."""
+    wanted: set[str] = {expected_supersedes} if expected_supersedes else set()
+    got = {sup for _content, sup in items if sup}
+    supersede_ok = 1.0 if got == wanted else 0.0
+    if not items and not expect:
+        return ExtractionScore(1.0, 1.0, 1.0, supersede_ok)
+    free = list(range(len(items)))
+    matched = 0
+    for e in expect:
+        keywords = [str(k).lower() for k in e["keywords"]]
+        hit = next((i for i in free if all(k in items[i][0].lower() for k in keywords)), None)
+        if hit is not None:
+            free.remove(hit)
+            matched += 1
+    precision = matched / len(items) if items else 0.0
+    recall = matched / len(expect) if expect else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if matched else 0.0
+    return ExtractionScore(precision, recall, f1, supersede_ok)
+
+
+async def run_extract_memory(gateway: LLMGateway, example: Example) -> ExampleResult:
+    """Production path (`extract` builds `extract_request`); existing ids are stable UUIDs."""
+    ex_id = str(example["id"])
+    now = datetime.fromisoformat(EVAL_AT)
+    shown: dict[str, str] = {}
+    existing: list[Recalled] = []
+    for row in example["existing"]:
+        uid: UUID = uuid5(NAMESPACE_URL, f"{ex_id}:{row['id']}")
+        shown[str(uid)] = str(row["id"])
+        existing.append(
+            Recalled(
+                uid, "fact", str(row["content"]), "trusted", "web", False, now, None, 1.0, 1.0, None
+            )
+        )
+    extracted = await extract(
+        gateway,
+        str(example["text"]),
+        existing,
+        user_id=None,
+        lane=Lane.EVAL,
+        today=EVAL_AT[:10],
+    )
+    items = [(m.content, shown.get(m.supersedes) if m.supersedes else None) for m in extracted]
+    expected = example.get("supersedes")
+    score = score_extraction(items, example["expect"], str(expected) if expected else None)
+    problems: list[str] = []
+    if score.f1 < 1.0:
+        problems.append(f"f1={score.f1:.2f} got {[c for c, _ in items]}")
+    if score.supersede_ok < 1.0:
+        problems.append(f"supersede expected {expected}, got {[s for _, s in items if s]}")
+    return ExampleResult(
+        ex_id,
+        not problems,
+        {"f1": score.f1, "supersede_ok": score.supersede_ok},
+        "; ".join(problems),
+    )
+
+
+def score_episode(summary: EpisodeSummary, example: Example) -> list[str]:
+    """Problems with one "Where was I?" card (empty = pass), checked on lowercased text."""
+    problems: list[str] = []
+    head = f"{summary.title} {summary.summary}".lower()
+    everything = " ".join([summary.title, summary.summary, *summary.open_threads]).lower()
+    for word in example["must_mention"]:
+        if str(word).lower() not in head:
+            problems.append(f"missing {word!r}")
+    threads = [t.lower() for t in summary.open_threads]
+    expected: list[list[str]] = example["threads"]
+    for keywords in expected:
+        if not any(all(str(k).lower() in t for k in keywords) for t in threads):
+            problems.append(f"no open thread with {keywords}")
+    if len(threads) > len(expected) + 1:
+        problems.append(f"too many open threads ({len(threads)} > {len(expected) + 1})")
+    for word in example["forbidden"]:
+        if str(word).lower() in everything:
+            problems.append(f"says {word!r}")
+    return problems
+
+
+async def run_where_was_i(gateway: LLMGateway, example: Example) -> ExampleResult:
+    ex_id = str(example["id"])
+    turns: list[Turn] = [
+        {
+            "id": f"t{i}",
+            "role": "user" if raw["role"] == "user" else "buddy",
+            "text": str(raw["text"]),
+            "at": str(raw["at"]),
+            "channel": str(raw["channel"]),
+        }
+        for i, raw in enumerate(example["turns"])
+    ]
+    result = await gateway.complete(episode_request(turns, date.fromisoformat(EVAL_AT[:10])))
+    summary = (
+        result.parsed
+        if isinstance(result.parsed, EpisodeSummary)
+        else EpisodeSummary.model_validate_json(result.text)
+    )
+    problems = score_episode(summary, example)
+    return ExampleResult(ex_id, not problems, {}, "; ".join(problems))
+
+
 register_task("route", run_route)
 register_task("injection", run_injection)
 register_task("companion", run_companion)
+register_task("extract_memory", run_extract_memory)
+register_task("where_was_i", run_where_was_i)

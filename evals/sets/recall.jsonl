@@ -1,0 +1,50 @@
+{"id":"q001","q":"when was my sibling born, the girl one?","relevant":["m001"],"style":"paraphrase"}
+{"id":"q002","q":"which city am I based in these days?","relevant":["m048"],"style":"paraphrase"}
+{"id":"q003","q":"what is my mother's date of birth and favourite flower?","relevant":["m005"],"style":"paraphrase"}
+{"id":"q004","q":"what drug must I never be given?","relevant":["m035"],"style":"paraphrase"}
+{"id":"q005","q":"how much do I hand over to my landlord each month?","relevant":["m090"],"style":"paraphrase"}
+{"id":"q006","q":"what hours do I clock in for work?","relevant":["m022"],"style":"paraphrase"}
+{"id":"q007","q":"which day of the week does the rubbish get collected?","relevant":["m077"],"style":"paraphrase"}
+{"id":"q008","q":"how do I get into the building where I earn my living after dark?","relevant":["m088"],"style":"paraphrase"}
+{"id":"q009","q":"what's the name of my feline?","relevant":["m110"],"style":"paraphrase"}
+{"id":"q010","q":"how does my other half like their meals?","relevant":["m013"],"style":"paraphrase"}
+{"id":"q011","q":"where is my travel document stored?","relevant":["m093"],"style":"paraphrase"}
+{"id":"q012","q":"what hot drink do I like best?","relevant":["m061"],"style":"paraphrase"}
+{"id":"q013","q":"who looks after my teeth?","relevant":["m037"],"style":"paraphrase"}
+{"id":"q014","q":"when do I need to submit what I owe the revenue service?","relevant":["m092"],"style":"paraphrase"}
+{"id":"q015","q":"what is my blood group?","relevant":["m039"],"style":"paraphrase"}
+{"id":"q016","q":"who is my closest pal and when do we chat?","relevant":["m100"],"style":"paraphrase"}
+{"id":"q017","q":"when does my lease finish?","relevant":["m098"],"style":"paraphrase"}
+{"id":"q018","q":"how often do I exercise on foot and which mornings?","relevant":["m076"],"style":"paraphrase"}
+{"id":"q019","q":"how do I get in if I am locked out?","relevant":["m058"],"style":"paraphrase"}
+{"id":"q020","q":"what time should the assistant leave me alone during weekdays?","relevant":["m075"],"style":"paraphrase"}
+{"id":"q021","q":"Dr Rao","relevant":["m037"],"style":"keyword"}
+{"id":"q022","q":"Grind and Grain","relevant":["m052"],"style":"keyword"}
+{"id":"q023","q":"4471","relevant":["m088"],"style":"keyword"}
+{"id":"q024","q":"mango-tree-42","relevant":["m087"],"style":"keyword"}
+{"id":"q025","q":"Biscuit vaccination","relevant":["m111"],"style":"keyword"}
+{"id":"q026","q":"Piranesi","relevant":["m104"],"style":"keyword"}
+{"id":"q027","q":"Kabir","relevant":["m135"],"style":"keyword"}
+{"id":"q028","q":"allotment plot 14","relevant":["m114"],"style":"keyword"}
+{"id":"q029","q":"Mr Deshpande","relevant":["m091"],"style":"keyword"}
+{"id":"q030","q":"Sofia wedding 14 June","relevant":["m109"],"style":"keyword"}
+{"id":"q031","q":"Tara birthday 22 March","relevant":["m121"],"style":"keyword"}
+{"id":"q032","q":"Elena Rossi","relevant":["m107"],"style":"keyword"}
+{"id":"q033","q":"Monzo","relevant":["m089"],"style":"keyword"}
+{"id":"q034","q":"level B2","relevant":["m026"],"style":"keyword"}
+{"id":"q035","q":"Toast and Marmalade","relevant":["m112"],"style":"keyword"}
+{"id":"q036","q":"ugh I forgot to buy a gift for mia again, what was she into?","relevant":["m018"],"style":"chatty"}
+{"id":"q037","q":"I'm so tired after that shift, remind me what time I have to be in bed to sleep properly","relevant":["m047"],"style":"chatty"}
+{"id":"q038","q":"dad called and sounded sore, how's his recovery going again?","relevant":["m006"],"style":"chatty"}
+{"id":"q039","q":"okay I need to call Mum later, what day and time do we usually talk?","relevant":["m080"],"style":"chatty"}
+{"id":"q040","q":"gonna grab dinner with jordan tonight, any dish I should avoid ordering for them?","relevant":["m013"],"style":"chatty"}
+{"id":"q041","q":"wait is the post office on Otley Road still open today?","relevant":["m060"],"style":"chatty"}
+{"id":"q042","q":"I keep getting these awful headaches after a bad night, what actually works for me?","relevant":["m042"],"style":"chatty"}
+{"id":"q043","q":"booking the hotel for our trip in march, which one did I pick?","relevant":["m056"],"style":"chatty"}
+{"id":"q044","q":"heading to climb with Jordan, which night do we usually go?","relevant":["m084"],"style":"chatty"}
+{"id":"q045","q":"my chest feels tight, where did I leave my inhaler?","relevant":["m125","m040"],"style":"chatty"}
+{"id":"q046","q":"I'm at the pharmacy, what time do they close?","relevant":["m053"],"style":"chatty"}
+{"id":"q047","q":"need to renew my badge or something soon, when is the CPR course due?","relevant":["m027"],"style":"chatty"}
+{"id":"q048","q":"why do I always forget to water the fern, how often does it need it?","relevant":["m083"],"style":"chatty"}
+{"id":"q049","q":"can't remember who I'm supposed to send the tutoring invoice to","relevant":["m030"],"style":"chatty"}
+{"id":"q050","q":"about to chuck the bin out, what time is the collection again?","relevant":["m077"],"style":"chatty"}
