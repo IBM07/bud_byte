@@ -161,6 +161,64 @@ test.describe("Memory", () => {
     await expect(toasts(page).getByText("Couldn't save that change", { exact: true })).toBeVisible();
   });
 
+  test("a delete flushed early takes its Undo toast with it", async ({ page }) => {
+    await page.goto("/memory");
+    await page.getByRole("article", { name: /good printer/ }).getByRole("button", { name: "Forget memory" }).click();
+    await expect(toasts(page).getByRole("button", { name: "Undo" })).toBeVisible();
+    const deleted = page.waitForRequest((r) => r.method() === "DELETE" && r.url().endsWith("/api/memories/mem-5"));
+    // A phone sends the tab to the background: the delete goes out, so Undo can no longer work.
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await deleted;
+    await expect(toasts(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
+  });
+
+  test("Undo on a search hit past the list limit puts it back as a hit only", async ({ page, mock }) => {
+    await mock.set({ hiddenFromList: ["mem-4"] });
+    await page.goto("/memory");
+    const main = page.getByRole("main");
+    const box = main.getByLabel("Search memories");
+    await box.fill("landlord payment");
+    const rent = main.getByRole("article", { name: /Rent goes out/ });
+    await rent.getByRole("button", { name: "Forget memory" }).click();
+    await expect(rent).toHaveCount(0);
+    await toasts(page).getByRole("button", { name: "Undo" }).click();
+    await expect(rent).toBeVisible();
+    await main.getByRole("button", { name: "Clear search" }).click();
+    await expect(main.getByRole("article")).toHaveCount(8); // it was never in the loaded list
+  });
+
+  test("a failed delete of a search hit past the list limit restores it as a hit only", async ({ page, mock }) => {
+    await mock.set({ hiddenFromList: ["mem-4"] });
+    await page.goto("/memory");
+    const main = page.getByRole("main");
+    await main.getByLabel("Search memories").fill("landlord payment");
+    const rent = main.getByRole("article", { name: /Rent goes out/ });
+    await rent.getByRole("button", { name: "Forget memory" }).click();
+    await mock.set({ failMemoryWrites: true });
+    await toasts(page).getByRole("button", { name: "Dismiss" }).click();
+    await expect(rent).toBeVisible();
+    await main.getByRole("button", { name: "Clear search" }).click();
+    await expect(main.getByRole("article")).toHaveCount(8);
+  });
+
+  test("a later search answer cannot bring back a memory that is being forgotten", async ({ page }) => {
+    await page.goto("/memory");
+    const main = page.getByRole("main");
+    const box = main.getByLabel("Search memories");
+    await box.fill("landlord payment");
+    const rent = main.getByRole("article", { name: /Rent goes out/ });
+    await rent.getByRole("button", { name: "Forget memory" }).click();
+    await expect(rent).toHaveCount(0);
+    const answered = page.waitForResponse((r) => r.url().includes("/api/memories/search") && r.url().includes("paying"));
+    await box.fill("landlord paying"); // the server still has it, so it answers with it
+    await answered;
+    await expect(main.getByText("Searching by meaning")).toHaveCount(0);
+    await expect(rent).toHaveCount(0);
+  });
+
   test("a stuck search does not hide the empty state", async ({ page }) => {
     await page.goto("/memory");
     const main = page.getByRole("main");

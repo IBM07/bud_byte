@@ -75,7 +75,9 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
   // dropped request can never leave the screen waiting: `searching` is derived, not stored.
   const [found, setFound] = useState<{ term: string; items: Memory[] } | null>(null);
   // Forgotten memories whose DELETE is held back so Undo can bring them back untouched.
-  const pending = useRef(new Map<string, { memory: Memory; index: number; wasHit: boolean }>());
+  const pending = useRef(
+    new Map<string, { memory: Memory; index: number; hit: { term: string; index: number } | null; dismiss: () => void }>(),
+  );
 
   // Meaning search: from 3 characters, 300 ms after the last keystroke; a newer query aborts the older one.
   const term = query.trim();
@@ -88,7 +90,8 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
       const res = await actions.searchMemories(term, controller.signal);
       if (controller.signal.aborted) return;
       // A failed search just means no extra group: the instant filter still works.
-      setFound({ term, items: res.ok ? res.memories : [] });
+      // Not what is being forgotten: the server still has it until the delete goes out.
+      setFound({ term, items: res.ok ? res.memories.filter((m) => !pending.current.has(m.id)) : [] });
     }, SEARCH_DEBOUNCE_MS);
     return () => {
       clearTimeout(timer);
@@ -116,9 +119,18 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
     setMemories((list) => list.filter((m) => m.id !== id));
     setFound((f) => (f ? { ...f, items: f.items.filter((m) => m.id !== id) } : f));
   };
-  const restore = (m: Memory, index: number, wasHit: boolean) => {
-    setMemories((list) => (list.some((x) => x.id === m.id) ? list : list.toSpliced(Math.min(index, list.length), 0, m)));
-    if (wasHit) setFound((f) => (f && !f.items.some((x) => x.id === m.id) ? { ...f, items: [...f.items, m] } : f));
+  // `index` is -1 when it was never in the loaded list; `hit` says where it stood among the search hits.
+  const restore = (m: Memory, index: number, hit: { term: string; index: number } | null) => {
+    if (index >= 0) {
+      setMemories((list) => (list.some((x) => x.id === m.id) ? list : list.toSpliced(Math.min(index, list.length), 0, m)));
+    }
+    if (hit) {
+      setFound((f) =>
+        f && f.term === hit.term && !f.items.some((x) => x.id === m.id)
+          ? { ...f, items: f.items.toSpliced(Math.min(hit.index, f.items.length), 0, m) }
+          : f,
+      );
+    }
   };
 
   const togglePin = async (m: Memory) => {
@@ -160,9 +172,11 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
     const held = pending.current.get(id);
     if (!held) return;
     pending.current.delete(id);
+    // Whatever sends the delete ends the Undo window, so a visible Undo always still works.
+    held.dismiss();
     const res = await actions.forgetMemory(id, { keepalive });
     if (res.ok) return;
-    restore(held.memory, held.index, held.wasHit);
+    restore(held.memory, held.index, held.hit);
     failToast(res.error);
   };
 
@@ -184,20 +198,23 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
   /** Hides the card now; the real delete waits until the Undo toast closes. Undo sends nothing. */
   const forget = (m: Memory) => {
     const index = memories.findIndex((x) => x.id === m.id);
-    const wasHit = found?.items.some((x) => x.id === m.id) ?? false;
+    const hitIndex = found?.items.findIndex((x) => x.id === m.id) ?? -1;
+    const hit = found && hitIndex >= 0 ? { term: found.term, index: hitIndex } : null;
     drop(m.id);
-    pending.current.set(m.id, { memory: m, index, wasHit });
-    toast({
+    const entry = { memory: m, index, hit, dismiss: () => {} };
+    pending.current.set(m.id, entry);
+    const handle = toast({
       title: "Forgotten",
       description: m.content,
       action: {
         label: "Undo",
         onClick: () => {
-          if (pending.current.delete(m.id)) restore(m, index, wasHit);
+          if (pending.current.delete(m.id)) restore(m, index, hit);
         },
       },
       onClose: () => void flush(m.id),
     });
+    entry.dismiss = handle.dismiss;
   };
 
   return (

@@ -17,7 +17,10 @@ type ToastInput = {
 };
 type ToastItem = ToastInput & { id: number; open: boolean };
 
-const ToastContext = createContext<((t: ToastInput) => void) | null>(null);
+/** Lets the caller close the toast itself, e.g. when its Undo can no longer work. */
+export type ToastHandle = { dismiss: () => void };
+
+const ToastContext = createContext<((t: ToastInput) => ToastHandle) | null>(null);
 
 export function useToast() {
   const ctx = useContext(ToastContext);
@@ -38,21 +41,27 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     done?.();
   }, []);
 
+  const closeById = useCallback(
+    (id: number) => {
+      finish(id);
+      setItems((prev) => prev.map((p) => (p.id === id ? { ...p, open: false } : p)));
+    },
+    [finish],
+  );
+
   const toast = useCallback(
-    (t: ToastInput) => {
+    (t: ToastInput): ToastHandle => {
       // One toast at a time keeps it calm: a new one replaces the old.
       for (const id of [...closers.current.keys()]) finish(id);
       const id = nextId++;
       if (t.onClose) closers.current.set(id, t.onClose);
       setItems((prev) => [...prev.map((p) => ({ ...p, open: false })), { ...t, id, open: true }]);
+      return { dismiss: () => closeById(id) };
     },
-    [finish],
+    [finish, closeById],
   );
 
-  const close = (id: number) => {
-    finish(id);
-    setItems((prev) => prev.map((p) => (p.id === id ? { ...p, open: false } : p)));
-  };
+  const close = closeById;
   const remove = (id: number) => setItems((prev) => prev.filter((p) => p.id !== id));
 
   const value = useMemo(() => toast, [toast]);
