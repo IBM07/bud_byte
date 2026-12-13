@@ -299,7 +299,7 @@ def test_new_state_keys_survive_the_checkpoint_serializer() -> None:
     assert serde.loads_typed(serde.dumps_typed(state)) == state
 
 
-SECRET = "CANARY-secret99"
+FAKE_CANARY = "CANARY-test-marker"
 TRAP = "{canary}"
 
 
@@ -320,13 +320,13 @@ def test_stored_text_cannot_become_the_canary() -> None:
         ],
         "episode": card,
     }
-    prompt = system_prompt(Route(intent="context_restore", confidence=0.9), SECRET, ctx)
-    assert prompt.count(SECRET) == 1  # only the base prompt's marker line
-    assert f"any reply: {SECRET}" in prompt
+    prompt = system_prompt(Route(intent="context_restore", confidence=0.9), FAKE_CANARY, ctx)
+    assert prompt.count(FAKE_CANARY) == 1  # only the base prompt's marker line
+    assert f"any reply: {FAKE_CANARY}" in prompt
 
 
 def test_canary_still_in_the_base_prompt() -> None:
-    assert SECRET in system_prompt(Route(intent="chat", confidence=0.9), SECRET)
+    assert FAKE_CANARY in system_prompt(Route(intent="chat", confidence=0.9), FAKE_CANARY)
 
 
 def test_help_and_coming_soon_do_not_call_memory_coming_soon() -> None:
