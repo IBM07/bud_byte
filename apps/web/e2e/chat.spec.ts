@@ -212,7 +212,7 @@ test.describe("Chat stays in sync with Telegram", () => {
     await page.emulateMedia({ reducedMotion: "reduce" }); // scrolls are instant, so one check is enough
     await page.goto("/chat");
     const log = page.getByRole("log", { name: "Conversation" });
-    await expect(log.getByText("older message number 29")).toBeVisible();
+    await expect(log.getByText("older message number 29", { exact: true })).toBeVisible();
     // The page's code is running once it has scrolled to the newest message by itself.
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
 
