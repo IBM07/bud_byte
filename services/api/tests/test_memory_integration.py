@@ -23,8 +23,9 @@ from budbyte_api.llm.types import EmbeddingUnavailable, EmbedResult, LLMGateway,
 from budbyte_api.memory import store as ms
 from budbyte_api.memory.search import search
 from budbyte_api.memory.service import MemoryService
+from budbyte_api.memory.store import InvalidMemory
 from budbyte_api.memory.strength import STRENGTH_SQL, strength
-from budbyte_api.memory.types import DuplicateMemory, NewMemory
+from budbyte_api.memory.types import Channel, DuplicateMemory, NewMemory
 from budbyte_api.migrate import run_migrations
 from budbyte_api.models import Memory
 from budbyte_api.queue import Lane
@@ -263,8 +264,8 @@ async def test_pinned_outranks_a_stale_memory_at_similar_rrf(env: Env) -> None:
     pinned = await _put(env, "gym locker code is memorised", pinned=True)
     async with env.sessions() as db, db.begin():
         await db.execute(
-            text("UPDATE memories SET created_at = :old WHERE id = :id"),
-            {"old": NOW - timedelta(days=3650), "id": stale},
+            text("UPDATE memories SET created_at = :old WHERE id = ANY(:ids)"),
+            {"old": NOW - timedelta(days=3650), "ids": [stale, pinned]},
         )
     hits = await _find(env, "gym")
     assert [h.id for h in hits][:2] == [pinned, stale]
@@ -460,7 +461,7 @@ async def test_service_add_recall_edit_list_forget(env: Env) -> None:
     assert edited.pinned
     assert await svc.edit(env.user, uuid.uuid4(), pinned=True) is None
 
-    rows, cursor = await svc.list(env.user)
+    rows, cursor = await svc.list_memories(env.user)
     assert [r.id for r in rows] == [added.id]
     assert cursor is None
 
@@ -480,3 +481,128 @@ async def test_service_falls_back_to_keyword_search_when_embeddings_fail(
     edited = await svc.edit(env.user, added.id, content="Bring the red folder")
     assert edited is not None
     assert not edited.embedded
+
+
+async def _row(env: Env, memory_id: UUID) -> Memory:
+    async with env.sessions() as db:
+        return (await db.execute(select(Memory).where(Memory.id == memory_id))).scalar_one()
+
+
+async def test_on_conflict_reinforces_like_the_vector_path_and_adopts_an_embedding(
+    env: Env,
+) -> None:
+    first = await _put(env, "I take my coffee black", embed=False)
+    later = NOW + timedelta(days=1)
+    vec = await _vec("I take my coffee black")
+    async with env.sessions() as db, db.begin():
+        [out] = await ms.store(
+            db,
+            user_id=env.user,
+            items=[_item("i take my coffee black", salience=0.5)],
+            vectors=[vec],
+            now=later,
+            embed_model="fake-hash-v1",
+        )
+    assert (out.id, out.action) == (first, "reinforced")
+    row = await _row(env, first)
+    assert row.salience == pytest.approx(0.6)
+    assert row.last_recalled_at == later
+    assert row.updated_at == later
+    assert row.embedding is not None
+    assert row.embed_model == "fake-hash-v1"
+
+
+async def test_reinforce_keeps_an_existing_embedding(env: Env) -> None:
+    first = await _put(env, "I take my coffee black")
+    async with env.sessions() as db, db.begin():
+        await ms.store(
+            db,
+            user_id=env.user,
+            items=[_item("I take my coffee black")],
+            vectors=[await _vec("something else entirely")],
+            now=NOW,
+            embed_model="other-model",
+        )
+    row = await _row(env, first)
+    assert row.embed_model == "fake-hash-v1"
+    assert row.embedding == pytest.approx(await _vec("I take my coffee black"), abs=1e-5)
+
+
+async def test_trusted_reinforce_upgrades_untrusted_by_hash_and_by_vector(env: Env) -> None:
+    by_hash = await _put(env, "Meeting moved to Friday", trust="untrusted")
+    by_vec = await _put(env, "Tea is better than coffee", trust="untrusted")
+    async with env.sessions() as db, db.begin():
+        await ms.store(
+            db,
+            user_id=env.user,
+            items=[_item("meeting moved to friday"), _item("Tea beats coffee")],
+            vectors=[None, await _vec("Tea is better than coffee")],
+            now=NOW,
+        )
+    assert (await _row(env, by_hash)).trust == "trusted"
+    assert (await _row(env, by_vec)).trust == "trusted"
+
+
+async def test_untrusted_reinforce_never_downgrades(env: Env) -> None:
+    mid = await _put(env, "I live in Delhi")
+    async with env.sessions() as db, db.begin():
+        await ms.store(
+            db,
+            user_id=env.user,
+            items=[_item("I live in Delhi", trust="untrusted")],
+            vectors=[None],
+            now=NOW,
+        )
+    assert (await _row(env, mid)).trust == "trusted"
+
+
+async def test_manual_adds_do_not_merge_distinct_facts_by_vector(env: Env) -> None:
+    svc = _svc(env)
+    a = await svc.add_manual(env.user, "Locker PIN is 1234", "fact")
+    # Same vector on purpose: a vector-deduping store would merge these.
+    async with env.sessions() as db, db.begin():
+        [out] = await ms.store(
+            db,
+            user_id=env.user,
+            items=[_item("Locker PIN is 5678")],
+            vectors=[await _vec("Locker PIN is 1234")],
+            now=NOW,
+            vector_dedupe=False,
+        )
+    assert out.action == "inserted"
+    assert out.id != a.id
+
+
+async def test_add_manual_and_edit_reject_empty_content(env: Env) -> None:
+    svc = _svc(env)
+    with pytest.raises(InvalidMemory):
+        await svc.add_manual(env.user, "  \n ", "fact")
+    added = await svc.add_manual(env.user, "Something real", "fact")
+    with pytest.raises(InvalidMemory):
+        await svc.edit(env.user, added.id, content="   ")
+
+
+@pytest.mark.parametrize("channel", ["telegram", "web", "desktop"])
+async def test_add_manual_passes_the_channel_through(env: Env, channel: Channel) -> None:
+    added = await _svc(env).add_manual(env.user, f"Saved from {channel}", "fact", channel=channel)
+    assert added.source_channel == channel
+
+
+class _CountingGateway(_Gateway):
+    calls = 0
+
+    async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
+        self.calls += 1
+        return await super().embed(texts, user_id=user_id, lane=lane)
+
+
+async def test_edit_skips_embedding_for_missing_rows_and_unchanged_text(env: Env) -> None:
+    gw = _CountingGateway()
+    svc = _svc(env, gw)
+    added = await svc.add_manual(env.user, "Original text", "fact")
+    assert gw.calls == 1
+    assert await svc.edit(env.user, uuid.uuid4(), content="New text") is None
+    assert await svc.edit(env.user, added.id, content="  original   TEXT? ") is not None
+    assert gw.calls == 2  # the "?" makes it a real change
+    assert await svc.edit(env.user, added.id, content="original   TEXT?", pinned=True) is not None
+    assert gw.calls == 2  # same normalised text: no re-embed

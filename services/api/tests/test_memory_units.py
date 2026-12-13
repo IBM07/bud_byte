@@ -13,7 +13,13 @@ from fastapi import FastAPI
 
 from budbyte_api.llm.types import EmbeddingUnavailable, LLMGateway, QuotaExhausted
 from budbyte_api.memory.service import MemoryService
-from budbyte_api.memory.store import decode_cursor, encode_cursor, normalise
+from budbyte_api.memory.store import (
+    InvalidMemory,
+    decode_cursor,
+    encode_cursor,
+    normalise,
+    require_content,
+)
 from budbyte_api.memory.strength import FLOOR, half_life_days, strength
 from budbyte_api.queue import Lane
 
@@ -129,3 +135,13 @@ async def test_without_a_database_the_app_has_no_memory_service(
     app = cast(FastAPI, cast(httpx.ASGITransport, client._transport).app)  # pyright: ignore[reportPrivateUsage]
     assert app.state.memory is None
     assert app.state.chat.memory is None
+
+
+def test_thirty_year_old_zero_salience_memory_hits_the_floor_without_raising() -> None:
+    assert _s(salience=0.0, age_days=30 * 365) == FLOOR
+
+
+def test_empty_content_is_invalid() -> None:
+    with pytest.raises(InvalidMemory):
+        require_content(" \n\t ")
+    assert issubclass(InvalidMemory, ValueError)

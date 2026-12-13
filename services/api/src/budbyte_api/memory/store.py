@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Boolean, func, literal_column, select, text, update
+from sqlalchemy import Boolean, case, func, literal, literal_column, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +29,17 @@ def normalise(content: str) -> tuple[str, str]:
     """Collapse whitespace, cap at 500 chars, and hash the case-folded result."""
     clean = " ".join(content.split())[:MAX_CONTENT]
     return clean, hashlib.sha256(clean.lower().encode()).hexdigest()
+
+
+class InvalidMemory(ValueError):  # noqa: N818 - reads better as a domain noun
+    """The text is empty once whitespace is collapsed."""
+
+
+def require_content(content: str) -> tuple[str, str]:
+    clean, digest = normalise(content)
+    if not clean:
+        raise InvalidMemory("memory content is empty")
+    return clean, digest
 
 
 # --- cursors -----------------------------------------------------------------------------
@@ -57,17 +68,44 @@ ORDER BY embedding <=> CAST(:v AS vector) LIMIT 1"""
 )
 
 
+def _reinforce_values(
+    item: NewMemory, vector: list[float] | None, embed_model: str | None, now: datetime
+) -> dict[str, Any]:
+    """SET clause shared by every reinforce path (UPDATE and ON CONFLICT DO UPDATE).
+
+    A trusted item upgrades an untrusted row and nothing ever downgrades one. A row that
+    still lacks an embedding adopts the supplied one.
+    """
+    values: dict[str, Any] = {
+        "salience": func.least(1.0, func.greatest(Memory.salience, item.salience) + REINFORCE_BUMP),
+        "updated_at": now,
+        "last_recalled_at": now,
+    }
+    if item.trust == "trusted":
+        values["trust"] = "trusted"
+    if vector is not None:
+        values["embed_model"] = case(
+            (Memory.embedding.is_(None), embed_model), else_=Memory.embed_model
+        )
+        values["embedding"] = func.coalesce(
+            Memory.embedding, literal(vector, type_=Memory.embedding.type)
+        )
+    return values
+
+
 async def _reinforce(
-    db: AsyncSession, user_id: UUID, memory_id: UUID, salience: float, now: datetime
+    db: AsyncSession,
+    user_id: UUID,
+    memory_id: UUID,
+    item: NewMemory,
+    vector: list[float] | None,
+    embed_model: str | None,
+    now: datetime,
 ) -> None:
     await db.execute(
         update(Memory)
         .where(Memory.user_id == user_id, Memory.id == memory_id)
-        .values(
-            salience=func.least(1.0, func.greatest(Memory.salience, salience) + REINFORCE_BUMP),
-            updated_at=now,
-            last_recalled_at=now,
-        )
+        .values(**_reinforce_values(item, vector, embed_model, now))
     )
 
 
@@ -130,14 +168,15 @@ async def _store_one(
     vector: list[float] | None,
     embed_model: str | None,
     now: datetime,
+    vector_dedupe: bool,
 ) -> StoreOutcome:
-    content, content_hash = normalise(item.content)
+    content, content_hash = require_content(item.content)
     row = _row(user_id, item, content, content_hash, vector, embed_model, now)
 
     if await _may_supersede(db, user_id, item):
         existing = await _active_by_hash(db, user_id, content_hash)
         if existing is not None:  # same text already active: the unique index forbids a twin
-            await _reinforce(db, user_id, existing, item.salience, now)
+            await _reinforce(db, user_id, existing, item, vector, embed_model, now)
             return StoreOutcome(existing, "reinforced")
         new_id = (
             await db.execute(pg_insert(Memory).values(**row).returning(Memory.id))
@@ -149,12 +188,12 @@ async def _store_one(
         )
         return StoreOutcome(new_id, "superseded")
 
-    if vector is not None:
+    if vector is not None and vector_dedupe:
         nearest = (
             await db.execute(_NEAREST_SQL, {"uid": user_id, "v": to_literal(vector)})
         ).first()
         if nearest is not None and float(nearest.cos) >= DEDUPE_COS:
-            await _reinforce(db, user_id, nearest.id, item.salience, now)
+            await _reinforce(db, user_id, nearest.id, item, vector, embed_model, now)
             return StoreOutcome(nearest.id, "reinforced")
 
     stmt = (
@@ -163,7 +202,7 @@ async def _store_one(
         .on_conflict_do_update(
             index_elements=["user_id", "content_hash"],
             index_where=text("superseded_by IS NULL"),
-            set_={"updated_at": now},
+            set_=_reinforce_values(item, vector, embed_model, now),
         )
         .returning(Memory.id, literal_column("(xmax = 0)", Boolean).label("inserted"))
     )
@@ -179,12 +218,16 @@ async def store(
     vectors: list[list[float] | None],
     now: datetime,
     embed_model: str | None = None,
+    vector_dedupe: bool = True,
 ) -> list[StoreOutcome]:
-    """Insert, reinforce or supersede each item in order (later items see earlier ones)."""
+    """Insert, reinforce or supersede each item in order (later items see earlier ones).
+
+    ``vector_dedupe=False`` merges only on identical text: for text the user typed in, where
+    close-but-distinct facts ("PIN is 1234" / "PIN is 5678") must stay separate."""
     if len(items) != len(vectors):
         raise ValueError("items and vectors must be the same length")
     return [
-        await _store_one(db, user_id, item, vector, embed_model, now)
+        await _store_one(db, user_id, item, vector, embed_model, now, vector_dedupe)
         for item, vector in zip(items, vectors, strict=True)
     ]
 
@@ -265,7 +308,7 @@ async def update_memory(
         return None
     values: dict[str, Any] = {"updated_at": now}
     if content is not None:
-        clean, digest = normalise(content)
+        clean, digest = require_content(content)
         if clean != m.content:
             if digest != m.content_hash and await _active_by_hash(db, user_id, digest) is not None:
                 raise DuplicateMemory

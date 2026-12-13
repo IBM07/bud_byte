@@ -21,6 +21,7 @@ from budbyte_api.memory import store as memory_store
 from budbyte_api.memory.config import MIN_COS
 from budbyte_api.memory.search import search
 from budbyte_api.memory.types import (
+    Channel,
     DuplicateMemory,
     Kind,
     MemoryView,
@@ -88,18 +89,17 @@ class MemoryService:
         return hits
 
     async def add_manual(
-        self, user_id: UUID, content: str, kind: Kind, *, channel: str = "web"
+        self, user_id: UUID, content: str, kind: Kind, *, channel: Channel = "web"
     ) -> MemoryView:
-        """Save something the user typed in. Reinforces rather than duplicates."""
-        embedded = await self.embed_texts(
-            user_id, [memory_store.normalise(content)[0]], Lane.INTERACTIVE
-        )
+        """Save something the user typed in. Merges only with identical text (no vector dedupe)."""
+        clean, _ = memory_store.require_content(content)
+        embedded = await self.embed_texts(user_id, [clean], Lane.INTERACTIVE)
         item = NewMemory(
             kind=kind,
             content=content,
             salience=MANUAL_SALIENCE,
             trust="trusted",
-            source_channel="telegram" if channel == "telegram" else "web",
+            source_channel=channel,
         )
         now = self._clock()
         async with self._sessions() as db, db.begin():
@@ -110,6 +110,7 @@ class MemoryService:
                 vectors=[embedded.vectors[0] if embedded else None],
                 now=now,
                 embed_model=embedded.model if embedded else None,
+                vector_dedupe=False,
             )
             row = await memory_store.get(db, user_id, outcome.id)
             assert row is not None  # just written in this transaction
@@ -128,9 +129,13 @@ class MemoryService:
         new text matches another active memory."""
         embedded = None
         if content is not None:
-            embedded = await self.embed_texts(
-                user_id, [memory_store.normalise(content)[0]], Lane.INTERACTIVE
-            )
+            clean, _ = memory_store.require_content(content)
+            async with self._sessions() as db, db.begin():
+                current = await memory_store.get(db, user_id, memory_id)
+            if current is None:
+                return None
+            if clean != current.content:  # unchanged text keeps its embedding
+                embedded = await self.embed_texts(user_id, [clean], Lane.INTERACTIVE)
         now = self._clock()
         async with self._sessions() as db, db.begin():
             row = await memory_store.update_memory(
@@ -152,7 +157,7 @@ class MemoryService:
         log.info("memory.forgotten", count=count)
         return count
 
-    async def list(
+    async def list_memories(
         self, user_id: UUID, *, limit: int = 50, cursor: str | None = None, kind: str | None = None
     ) -> tuple[list[MemoryView], str | None]:
         now = self._clock()

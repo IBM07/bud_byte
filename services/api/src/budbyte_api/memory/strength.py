@@ -11,14 +11,16 @@ from datetime import datetime
 
 FLOOR = 0.05
 BASE_HALF_LIFE_DAYS = 14.0
+EXP_FLOOR = -50.0  # keeps exp() from underflowing (Postgres raises on it); far below the floor
 
 # Alias ``m`` is the memories table; ``:now`` is a bound timestamptz.
 STRENGTH_SQL = """CASE WHEN m.pinned THEN 1.0::float8 ELSE greatest(0.05::float8, exp(
+  greatest(-50.0::float8,
     -0.6931471805599453::float8
     * greatest(0.0::float8, extract(epoch from (CAST(:now AS timestamptz)
         - coalesce(m.last_recalled_at, m.created_at)))::float8 / 86400.0)
     / (14.0::float8 * (1 + m.recall_count) * (0.5::float8 + m.salience::float8))
-  )) END"""
+  ))) END"""
 
 
 def half_life_days(salience: float, recall_count: int) -> float:
@@ -36,4 +38,5 @@ def strength(
     if pinned:
         return 1.0
     age_days = max(0.0, (now - (last_recalled_at or created_at)).total_seconds() / 86400.0)
-    return max(FLOOR, math.exp(-math.log(2) * age_days / half_life_days(salience, recall_count)))
+    exponent = -math.log(2) * age_days / half_life_days(salience, recall_count)
+    return max(FLOOR, math.exp(max(EXP_FLOOR, exponent)))
