@@ -1365,15 +1365,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response 422 Create Memory Memories Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Validation Error"
           }
         },
         "summary": "Create Memory",
@@ -1512,33 +1508,15 @@
             },
             "description": "Successful Response"
           },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response 409 Patch Memory Memories  Memory Id  Patch",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
           "422": {
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response 422 Patch Memory Memories  Memory Id  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             },
-            "description": "Unprocessable Entity"
+            "description": "Validation Error"
           }
         },
         "summary": "Patch Memory",

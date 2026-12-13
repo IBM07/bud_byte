@@ -20,6 +20,7 @@ from budbyte_api.settings import Settings
 from budbyte_api.telegram.cards import NO_EPISODE, where_card
 from budbyte_api.telegram.client import TelegramError
 from budbyte_api.telegram.commands import CommandContext
+from budbyte_api.telegram.memory_buttons import forget_buttons, proposal_buttons
 from budbyte_api.worker import handle_job
 from tests.memory_api_env import FakeMemory
 
@@ -115,6 +116,7 @@ class Tg:
         default_factory=lambda: []
     )
     edited: list[tuple[int, int, str]] = field(default_factory=lambda: [])
+    edited_buttons: list[list[list[tuple[str, str]]] | None] = field(default_factory=lambda: [])
     answered: list[str] = field(default_factory=lambda: [])
     edit_fails: bool = False
 
@@ -123,10 +125,18 @@ class Tg:
     ) -> None:
         self.sent.append((chat_id, text, buttons))
 
-    async def edit_message_text(self, chat_id: int, message_id: int, text: str) -> None:
+    async def edit_message_text(
+        self,
+        chat_id: int,
+        message_id: int,
+        text: str,
+        *,
+        buttons: list[list[tuple[str, str]]] | None = None,
+    ) -> None:
         if self.edit_fails:
             raise TelegramError("too old")
         self.edited.append((chat_id, message_id, text))
+        self.edited_buttons.append(buttons)
 
     async def answer_callback_query(self, callback_id: str) -> None:
         self.answered.append(callback_id)
@@ -171,8 +181,16 @@ class Env:
         await handle_job(job, ctx=self.ctx, chat=self.chat)  # type: ignore[arg-type]
         assert self.created == []  # commands never create a user
 
-    async def press(self, data: str, *, from_id: int = TG_ID, message_id: int = 7) -> None:
-        job = {
+    async def press(
+        self,
+        data: str,
+        *,
+        from_id: int = TG_ID,
+        message_id: int = 7,
+        text: str | None = None,
+        buttons: list[list[tuple[str, str]]] | None = None,
+    ) -> None:
+        job: dict[str, Any] = {
             "type": "tg.callback",
             "chat_id": from_id,
             "from_id": from_id,
@@ -180,6 +198,9 @@ class Env:
             "callback_id": "cb1",
             "data": data,
         }
+        if text is not None:
+            job["message_text"] = text
+            job["message_buttons"] = [[list(b) for b in row] for row in buttons or []]
         await handle_job(job, ctx=self.ctx, chat=self.chat)  # type: ignore[arg-type]
         assert self.created == []  # a button press never creates a user
 
@@ -338,9 +359,12 @@ async def test_buttons_survive_a_failed_send_and_retry(
 
 
 def test_callback_data_fits_in_64_bytes() -> None:
-    mid = uuid4()
-    for data in (f"mem:f:{mid}", "mem:k", f"prof:a:{mid}", f"prof:d:{mid}"):
-        assert len(data.encode()) <= 64, data
+    label = "x" * 60
+    actions = [(label, str(uuid4())) for _ in range(3)]
+    rows = [*forget_buttons(actions), *proposal_buttons(uuid4())]
+    datas = [data for row in rows for _, data in row]
+    assert len(datas) == 3 + 1 + 2
+    assert all(len(d.encode()) <= 64 for d in datas), datas
 
 
 # --- callbacks ---------------------------------------------------------------------------
@@ -437,3 +461,73 @@ async def test_login_callbacks_still_route_to_login(env: Env) -> None:
     await env.press("login:abc:1")  # unknown code: the existing flow closes with EXPIRED
     assert env.tg.edited
     assert "expired" in env.tg.edited[0][2]
+
+
+# --- forget UX: keep the buddy's reply, change only the buttons ---------------------------
+
+REPLY = "Got it, I'll remember both."
+
+
+def _reply_rows(a: UUID, b: UUID) -> list[list[tuple[str, str]]]:
+    return forget_buttons([("old address", str(a)), ("old phone", str(b))])
+
+
+async def test_forget_appends_a_line_and_drops_only_the_pressed_button(env: Env) -> None:
+    a = env.memory.seed(env.me.id, "old address")
+    b = env.memory.seed(env.me.id, "old phone")
+    rows = _reply_rows(a.id, b.id)
+    await env.press(f"mem:f:{a.id}", text=REPLY, buttons=rows)
+    assert env.tg.edited == [(TG_ID, 7, f"{REPLY}\n\nForgotten: old address ✅")]
+    assert env.tg.edited_buttons == [[rows[1], rows[2]]]
+    assert a.id not in env.memory.rows[env.me.id]
+    assert b.id in env.memory.rows[env.me.id]
+
+
+async def test_forgetting_the_last_item_drops_keep_everything_too(env: Env) -> None:
+    a = env.memory.seed(env.me.id, "old address")
+    rows = forget_buttons([("old address", str(a.id))])
+    await env.press(f"mem:f:{a.id}", text=REPLY, buttons=rows)
+    assert env.tg.edited_buttons == [None]
+
+
+async def test_forget_already_gone_keeps_the_reply_text(env: Env) -> None:
+    theirs = env.memory.seed(env.stranger.id, "secret")
+    rows = forget_buttons([("secret", str(theirs.id))])
+    await env.press(f"mem:f:{theirs.id}", text=REPLY, buttons=rows)
+    assert env.tg.edited == [(TG_ID, 7, f"{REPLY}\n\nThat was already gone.")]
+    assert theirs.id in env.memory.rows[env.stranger.id]
+
+
+async def test_keep_removes_every_button_and_appends(env: Env) -> None:
+    a, b = uuid4(), uuid4()
+    await env.press("mem:k", text=REPLY, buttons=_reply_rows(a, b))
+    assert env.tg.edited == [(TG_ID, 7, f"{REPLY}\n\nOkay, I'll keep it.")]
+    assert env.tg.edited_buttons == [None]
+
+
+async def test_status_line_goes_in_a_new_message_when_the_reply_is_near_the_limit(
+    env: Env,
+) -> None:
+    a = env.memory.seed(env.me.id, "old address")
+    b = env.memory.seed(env.me.id, "old phone")
+    rows = _reply_rows(a.id, b.id)
+    long_reply = "w" * 4090
+    await env.press(f"mem:f:{a.id}", text=long_reply, buttons=rows)
+    assert env.tg.edited == [(TG_ID, 7, long_reply)]  # text untouched, buttons updated
+    assert env.tg.edited_buttons == [[rows[1], rows[2]]]
+    assert env.tg.sent == [(TG_ID, "Forgotten: old address ✅", None)]
+
+
+async def test_apply_version_conflict_button(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    from budbyte_api.memory.profile import VersionConflict
+
+    rid = env.memory.profiles.propose(env.me.id)
+
+    async def conflict(_user: UUID, _rev: UUID) -> None:
+        raise VersionConflict
+
+    monkeypatch.setattr(env.memory.profiles, "apply", conflict)
+    await env.press(f"prof:a:{rid}")
+    assert env.tg.edited == [
+        (TG_ID, 7, "Your profile changed at the same time. Try again from /profile.")
+    ]

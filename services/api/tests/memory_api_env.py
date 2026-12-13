@@ -98,6 +98,8 @@ class FakeMemory:
     profiles: FakeProfiles = field(default_factory=FakeProfiles)
     episodes: FakeEpisodes = field(default_factory=FakeEpisodes)
     recalls: list[dict[str, Any]] = field(default_factory=lambda: [])
+    list_calls: list[str | None] = field(default_factory=lambda: [])
+    list_error: Exception | None = None
 
     def seed(self, user_id: UUID, content: str, *, created_offset: int = 0) -> MemoryView:
         view = MemoryView(
@@ -110,6 +112,9 @@ class FakeMemory:
     async def list_memories(
         self, user_id: UUID, *, limit: int = 50, cursor: str | None = None, kind: str | None = None
     ) -> tuple[list[MemoryView], str | None]:
+        self.list_calls.append(cursor)
+        if self.list_error is not None:
+            raise self.list_error
         items = sorted(
             self.rows.get(user_id, {}).values(), key=lambda m: (m.created_at, m.id), reverse=True
         )

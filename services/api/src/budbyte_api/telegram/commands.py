@@ -211,13 +211,22 @@ async def _memory_press(ctx: CommandContext, job: Job, chat_id: int) -> None:
     if ctx.memory is None or ctx.session_scope is None:
         await ctx.tg.send_message(chat_id, DB_DOWN)
         return
-    text = await memory_buttons.answer_press(ctx.session_scope, ctx.memory, job)
-    if text is None:
+    press = await memory_buttons.answer_press(ctx.session_scope, ctx.memory, job)
+    if press is None:
         return
+    edit = memory_buttons.compose_edit(job, press)
     try:
-        await ctx.tg.edit_message_text(chat_id, int(job["message_id"]), text)
+        if edit.buttons:
+            await ctx.tg.edit_message_text(
+                chat_id, int(job["message_id"]), edit.text, buttons=edit.buttons
+            )
+        else:
+            await ctx.tg.edit_message_text(chat_id, int(job["message_id"]), edit.text)
     except TelegramError:  # too old to edit: say it in a new message
-        await ctx.tg.send_message(chat_id, text)
+        await ctx.tg.send_message(chat_id, press.line)
+        return
+    if edit.followup:
+        await ctx.tg.send_message(chat_id, edit.followup)
 
 
 async def _sign_in(ctx: CommandContext, job: Job, chat_id: int, code: str) -> str:

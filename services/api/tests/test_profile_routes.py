@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -125,3 +125,17 @@ async def test_profile_mutations_share_the_memory_rate_limit(h: Harness) -> None
     rid = h.memory.profiles.propose(h.user.id)
     r = await h.client.post(f"/profile/proposals/{rid}/dismiss", headers=h.hdr())
     assert r.status_code == 429
+
+
+async def test_apply_version_conflict_is_409(h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    from budbyte_api.memory.profile import VersionConflict
+
+    rid = h.memory.profiles.propose(h.user.id)
+
+    async def conflict(_user: UUID, _rev: UUID) -> None:
+        raise VersionConflict
+
+    monkeypatch.setattr(h.memory.profiles, "apply", conflict)
+    r = await h.client.post(f"/profile/proposals/{rid}/apply", headers=h.hdr())
+    assert r.status_code == 409
+    assert r.json() == {"error": "version_conflict"}

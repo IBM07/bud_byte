@@ -191,3 +191,35 @@ async def test_mutations_are_rate_limited_per_user(h: Harness) -> None:
 async def test_503_when_memory_is_not_configured(h: Harness) -> None:
     h.app.state.memory = None
     assert (await h.client.get("/memories")).status_code == 503
+
+
+async def test_bad_cursor_is_rejected_before_the_service_is_called(h: Harness) -> None:
+    assert (await h.client.get("/memories?cursor=garbage")).status_code == 422
+    assert h.memory.list_calls == []
+
+
+async def test_a_value_error_inside_the_service_is_not_reported_as_a_cursor_problem(
+    h: Harness,
+) -> None:
+    h.memory.list_error = ValueError("db exploded")
+    h.memory.seed(h.user.id, "x")
+    with pytest.raises(ValueError, match="db exploded"):
+        await h.client.get("/memories")
+
+
+async def test_write_limit_window_is_one_minute_and_resets(h: Harness) -> None:
+    body = {"content": "x", "kind": "fact"}
+    for _ in range(60):
+        assert (await h.client.post("/memories", json=body, headers=h.hdr())).status_code == 201
+    key = h.app.state.keys.auth_rate("memwrite", str(h.user.id))
+    ttl = await h.app.state.redis.ttl(key)
+    assert 0 < ttl <= 60
+    assert (await h.client.post("/memories", json=body, headers=h.hdr())).status_code == 429
+    await h.app.state.redis.delete(key)  # what the window expiring does, without waiting
+    assert (await h.client.post("/memories", json=body, headers=h.hdr())).status_code == 201
+
+
+async def test_auth_rate_windows_keep_their_default(h: Harness) -> None:
+    from budbyte_api.auth.rate import RATE_WINDOW_SECONDS
+
+    assert RATE_WINDOW_SECONDS == 600

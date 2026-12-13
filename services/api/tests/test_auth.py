@@ -771,3 +771,37 @@ async def test_webhook_queues_button_presses_from_private_chats_only(env: Env) -
     [job] = [json.loads(item) for item in raw]
     assert (job["type"], job["data"], job["from_id"]) == ("tg.callback", "login:abc:12", 42)
     assert (job["callback_id"], job["message_id"], job["chat_id"]) == ("q1", 7, 42)
+
+
+async def test_webhook_carries_the_pressed_message_text_and_buttons(env: Env) -> None:
+    import json
+
+    markup = {
+        "inline_keyboard": [
+            [{"text": "Forget: a", "callback_data": "mem:f:1"}],
+            [{"text": "Open", "url": "https://example.test"}],
+            [{"text": "Keep everything", "callback_data": "mem:k"}],
+        ]
+    }
+    update = {
+        "update_id": 701,
+        "callback_query": {
+            "id": "q1",
+            "from": {"id": 42, "is_bot": False, "first_name": "Ann"},
+            "message": {
+                "message_id": 7,
+                "chat": {"id": 42, "type": "private"},
+                "text": "Got it.",
+                "reply_markup": markup,
+            },
+            "data": "mem:f:1",
+        },
+    }
+    headers = {"X-Telegram-Bot-Api-Secret-Token": HEADER_SECRET}
+    r = await env.client.post(f"/tg/webhook/{PATH_SECRET}", json=update, headers=headers)
+    assert r.status_code == 200
+    [lane] = await stored_keys(env.redis, "*queue:interactive")
+    raw: list[str] = await env.redis.lrange(lane, 0, -1)  # type: ignore[misc]
+    [job] = [json.loads(item) for item in raw]
+    assert job["message_text"] == "Got it."
+    assert job["message_buttons"] == [[["Forget: a", "mem:f:1"]], [["Keep everything", "mem:k"]]]

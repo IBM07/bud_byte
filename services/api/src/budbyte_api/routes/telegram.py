@@ -42,6 +42,7 @@ class TgMessage(BaseModel):
     text: str | None = None
     from_: TgUser | None = Field(default=None, alias="from")
     forward_origin: dict[str, Any] | None = None  # set when the user forwarded someone's message
+    reply_markup: dict[str, Any] | None = None  # the inline keyboard, on the bot's own messages
 
 
 class TgCallback(BaseModel):
@@ -63,6 +64,19 @@ class TgUpdate(BaseModel):
 
 class Ack(BaseModel):
     ok: bool
+
+
+def _keyboard_rows(markup: dict[str, Any] | None) -> list[list[list[str]]]:
+    """[[label, callback_data], ...] rows of the callback buttons on a message."""
+    raw_rows: list[list[dict[str, Any]]] = (markup or {}).get("inline_keyboard", [])
+    rows: list[list[list[str]]] = []
+    for raw in raw_rows:
+        kept = [
+            [str(b.get("text", "")), str(b["callback_data"])] for b in raw if b.get("callback_data")
+        ]
+        if kept:
+            rows.append(kept)
+    return rows
 
 
 def _eq(a: str | None, b: str | None) -> bool:
@@ -154,6 +168,9 @@ async def ingest_update(redis: Any, keys: RedisKeys, raw: object) -> None:
     }
     if press:
         job |= {"callback_id": press.id, "data": press.data or ""}
+        if msg.text is not None:  # lets a button edit extend the reply instead of replacing it
+            job["message_text"] = msg.text
+            job["message_buttons"] = _keyboard_rows(msg.reply_markup)
     else:
         job["text"] = msg.text or ""
         job["forwarded"] = msg.forward_origin is not None  # forwarded text is not the user's own

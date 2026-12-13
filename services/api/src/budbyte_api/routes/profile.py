@@ -120,6 +120,8 @@ async def apply_proposal(
         raise HTTPException(status_code=404, detail="proposal not found") from None
     except StaleProposal:
         return JSONResponse(status_code=409, content={"error": "stale_proposal"})
+    except VersionConflict:
+        return JSONResponse(status_code=409, content={"error": "version_conflict"})
     return _out(applied)
 
 

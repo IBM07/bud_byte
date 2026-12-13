@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from budbyte_api.auth.deps import current_user
 from budbyte_api.auth.rate import check_rate
 from budbyte_api.memory.service import MemoryService
-from budbyte_api.memory.store import InvalidMemory
+from budbyte_api.memory.store import InvalidMemory, decode_cursor
 from budbyte_api.memory.types import DuplicateMemory, Kind, MemoryView, Recalled
 from budbyte_api.models import User
 
@@ -21,6 +21,7 @@ router = APIRouter(tags=["memory"])
 
 MEMORY_WRITE_LIMIT = 60  # per user per rate window, shared by every memory/profile mutation
 MEMORY_WRITE_SCOPE = "memwrite"
+MEMORY_WRITE_WINDOW = 60  # seconds: a true 60 per minute
 MAX_CONTENT = 300
 
 CurrentUser = Annotated[User, Depends(current_user)]
@@ -83,7 +84,9 @@ Memory = Annotated[MemoryService, Depends(memory_service)]
 
 async def limit_writes(request: Request, user: User) -> None:
     """One shared bucket per user, so editing, adding and profile saves count together."""
-    await check_rate(request, MEMORY_WRITE_SCOPE, str(user.id), MEMORY_WRITE_LIMIT)
+    await check_rate(
+        request, MEMORY_WRITE_SCOPE, str(user.id), MEMORY_WRITE_LIMIT, window=MEMORY_WRITE_WINDOW
+    )
 
 
 def _out(m: MemoryView) -> MemoryOut:
@@ -123,12 +126,12 @@ async def list_memories(
     cursor: str | None = None,
     kind: Kind | None = None,
 ) -> MemoryPage:
-    try:
-        items, next_cursor = await memory.list_memories(
-            user.id, limit=limit, cursor=cursor, kind=kind
-        )
-    except ValueError:
-        raise HTTPException(status_code=422, detail="invalid cursor") from None
+    if cursor is not None:
+        try:
+            decode_cursor(cursor)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="invalid cursor") from None
+    items, next_cursor = await memory.list_memories(user.id, limit=limit, cursor=cursor, kind=kind)
     return MemoryPage(items=[_out(m) for m in items], next_cursor=next_cursor)
 
 
@@ -148,7 +151,6 @@ async def search_memories(
     "/memories",
     status_code=201,
     response_model=MemoryOut,
-    responses={422: {"model": dict[str, str]}},
 )
 async def create_memory(
     body: MemoryIn, request: Request, user: CurrentUser, memory: Memory
@@ -164,7 +166,6 @@ async def create_memory(
 @router.patch(
     "/memories/{memory_id}",
     response_model=MemoryOut,
-    responses={409: {"model": dict[str, str]}, 422: {"model": dict[str, str]}},
 )
 async def patch_memory(
     memory_id: UUID, body: MemoryPatch, request: Request, user: CurrentUser, memory: Memory
