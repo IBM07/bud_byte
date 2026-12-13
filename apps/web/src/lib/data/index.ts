@@ -1,6 +1,6 @@
 /**
- * The ONLY place screens get data from. Chat and settings read the BudByte API (session
- * cookie forwarded); the other screens still serve preview data with fake latency until
+ * The ONLY place screens get data from. Chat, settings, memory, profile and the Today episode
+ * read the BudByte API (session cookie forwarded); the other screens still serve preview data with fake latency until
  * their phases land (see PREVIEW_ROUTES in lib/preview.ts). Screens must not import ./seed.
  */
 import "server-only";
@@ -10,6 +10,16 @@ import { connection } from "next/server";
 import { cache } from "react";
 
 import { apiGet } from "../api-server";
+import {
+  type ApiChatMessage,
+  type ApiEpisode,
+  type ApiMemory,
+  type ApiProfile,
+  mapChatMessage,
+  mapEpisode,
+  mapMemory,
+  mapProfile,
+} from "./map";
 import { seed } from "./seed";
 import type {
   ActivityData,
@@ -17,7 +27,6 @@ import type {
   Approval,
   ApprovalsData,
   ChatData,
-  ChatMessage,
   Commitment,
   HomeData,
   LlmTier,
@@ -43,7 +52,14 @@ async function load(latency: number) {
 }
 
 export async function getHome(): Promise<HomeData> {
-  const s = await load(LATENCY_MS.normal);
+  await requireMe();
+  const [s, episode, recent] = await Promise.all([
+    load(LATENCY_MS.normal),
+    // null = no episode yet (a 401 was ruled out by requireMe a moment ago).
+    apiGet<ApiEpisode | null>("/episodes/latest"),
+    apiGet<{ items: ApiMemory[] }>("/memories?limit=3"),
+  ]);
+  if (!recent) redirect("/sign-in?expired=1");
   const startOfToday = new Date(s.now);
   startOfToday.setHours(0, 0, 0, 0);
   const startOfTomorrow = new Date(startOfToday.getTime() + 86_400_000);
@@ -53,12 +69,12 @@ export async function getHome(): Promise<HomeData> {
   return {
     now: s.now,
     user: s.user,
-    episode: s.episode,
+    episode: episode ? mapEpisode(episode) : null,
     today: s.commitments.filter(
       (c) => c.dueAt && new Date(c.dueAt) < startOfTomorrow && c.status !== "snoozed" && isToday(c),
     ),
     pendingApprovals: s.approvals.length,
-    recentlyRemembered: [...s.memories].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 3),
+    recentlyRemembered: recent.items.map(mapMemory),
   };
 }
 
@@ -67,13 +83,21 @@ export async function getPendingApprovalCount(): Promise<number> {
 }
 
 export async function listMemories(): Promise<Memory[]> {
-  return (await load(LATENCY_MS.normal)).memories;
+  await requireMe();
+  const page = await apiGet<{ items: ApiMemory[] }>("/memories?limit=500");
+  if (!page) redirect("/sign-in?expired=1");
+  return page.items.map(mapMemory);
 }
 
 /** Memory screen: every memory plus the profile document and BudByte's pending edit. */
 export async function getMemoryData(): Promise<MemoryData> {
-  const s = await load(LATENCY_MS.normal);
-  return { now: s.now, timezone: s.user.timezone, memories: s.memories, profile: s.profile };
+  const me = await requireMe();
+  const [page, profile] = await Promise.all([
+    apiGet<{ items: ApiMemory[] }>("/memories?limit=500"),
+    apiGet<ApiProfile>("/profile"),
+  ]);
+  if (!page || !profile) redirect("/sign-in?expired=1");
+  return { now: Date.now(), timezone: me.timezone, memories: page.items.map(mapMemory), profile: mapProfile(profile) };
 }
 
 export async function listCommitments(): Promise<Commitment[]> {
@@ -122,9 +146,9 @@ export async function requireMe(): Promise<Me> {
 
 export async function getChat(): Promise<ChatData> {
   const me = await requireMe();
-  const chat = await apiGet<{ messages: ChatMessage[]; tier: LlmTier }>("/chat/messages?limit=50");
+  const chat = await apiGet<{ messages: ApiChatMessage[]; tier: LlmTier }>("/chat/messages?limit=50");
   if (!chat) redirect("/sign-in?expired=1");
-  return { now: Date.now(), timezone: me.timezone, messages: chat.messages, tier: chat.tier };
+  return { now: Date.now(), timezone: me.timezone, messages: chat.messages.map(mapChatMessage), tier: chat.tier };
 }
 
 export async function getSettings(): Promise<SettingsData> {

@@ -48,6 +48,61 @@ test.describe("Chat", () => {
     await expect(page.getByRole("button", { name: /To-do: Buy oat milk and tea/ })).toBeVisible();
   });
 
+  test("a reply that saved something offers Forget and Keep", async ({ page }) => {
+    await page.goto("/chat");
+    const input = page.getByLabel("Message BudByte");
+    await input.fill("remember that Sam hates cilantro");
+    await input.press("Enter");
+    await expect(page.getByRole("button", { name: "Forget: Sam hates cilantro" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Keep" })).toBeVisible();
+  });
+
+  test("Forget deletes the memory and shows Forgotten", async ({ page }) => {
+    await page.goto("/chat");
+    const input = page.getByLabel("Message BudByte");
+    await input.fill("remember that Sam hates cilantro");
+    await input.press("Enter");
+    await page.getByRole("button", { name: "Forget: Sam hates cilantro" }).click();
+    await expect(page.getByText("Forgotten: Sam hates cilantro")).toBeVisible();
+    await page.goto("/memory");
+    await expect(page.getByRole("main").getByRole("article")).toHaveCount(9);
+    await expect(page.getByRole("article", { name: /cilantro/ })).toHaveCount(0);
+  });
+
+  test("Keep leaves the memory alone", async ({ page }) => {
+    await page.goto("/chat");
+    const input = page.getByLabel("Message BudByte");
+    await input.fill("remember that Sam hates cilantro");
+    await input.press("Enter");
+    await page.getByRole("button", { name: "Keep" }).click();
+    await expect(page.getByText("Kept: Sam hates cilantro")).toBeVisible();
+    await page.goto("/memory");
+    await expect(page.getByRole("article", { name: /cilantro/ })).toBeVisible();
+  });
+
+  test("a failed Forget rolls back and says why", async ({ page, mock }) => {
+    await page.goto("/chat");
+    const input = page.getByLabel("Message BudByte");
+    await input.fill("remember that Sam hates cilantro");
+    await input.press("Enter");
+    const forget = page.getByRole("button", { name: "Forget: Sam hates cilantro" });
+    await expect(forget).toBeVisible();
+    await mock.set({ failMemoryWrites: true });
+    await forget.click();
+    await expect(toasts(page).getByText("Couldn't forget that")).toBeVisible();
+    await expect(forget).toBeVisible();
+  });
+
+  test("actions from the history are shown after a reload", async ({ page, mock }) => {
+    await mock.set({
+      append: [
+        { id: "m3", role: "buddy", text: "Saved: Priya wants Thursday drafts.", at: new Date().toISOString(), channel: "telegram", actions: [{ type: "forget", memory_id: "mem-9", label: "Priya wants Thursday drafts" }] },
+      ],
+    });
+    await page.goto("/chat");
+    await expect(page.getByRole("button", { name: "Forget: Priya wants Thursday drafts" })).toBeVisible();
+  });
+
   test("a suggestion fills the composer", async ({ page }) => {
     await page.goto("/chat");
     await page.getByRole("button", { name: "Where was I?" }).click();

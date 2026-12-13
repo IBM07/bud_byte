@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useDeferredValue, useId, useState } from "react";
+import { useDeferredValue, useEffect, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { FilterPills } from "@/components/ui/filter-pills";
@@ -59,6 +59,9 @@ const SOURCE: Record<Channel, { label: string; Icon: typeof Send }> = {
 };
 
 /** Pinned first, then strongest. */
+const SEARCH_MIN = 3;
+const SEARCH_DEBOUNCE_MS = 300;
+
 const byImportance = (a: Memory, b: Memory) => Number(b.pinned) - Number(a.pinned) || b.strength - a.strength;
 
 export function MemoryList({ initial, now }: { initial: Memory[]; now: number }) {
@@ -68,14 +71,46 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
   const deferredQuery = useDeferredValue(query.trim());
   const toast = useToast();
   const searchId = useId();
+  const [closestIds, setClosestIds] = useState<string[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  // Meaning search: from 3 characters, 300 ms after the last keystroke; a newer query aborts the older one.
+  const term = query.trim();
+  const searchable = term.length >= SEARCH_MIN;
+  useEffect(() => {
+    if (!searchable) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setSearching(true);
+      const res = await actions.searchMemories(term, controller.signal);
+      if (controller.signal.aborted) return;
+      setSearching(false);
+      // A failed search just means no extra group: the instant filter still works.
+      setClosestIds(res.ok ? res.memories.map((m) => m.id) : []);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [term, searchable]);
 
   const test = FILTERS.find((f) => f.value === filter)!.test;
   const q = deferredQuery.toLowerCase();
   const visible = memories.filter((m) => test(m) && (!q || m.content.toLowerCase().includes(q))).sort(byImportance);
+  // Closest matches read the live list, so a pin, edit or forget shows here too. Only results the
+  // instant filter hasn't already shown.
+  const shown = new Set(visible.map((m) => m.id));
+  const byId = new Map(memories.map((m) => [m.id, m]));
+  const closest = searchable
+    ? closestIds.flatMap((id) => {
+        const m = byId.get(id);
+        return m && !shown.has(id) && test(m) ? [m] : [];
+      })
+    : [];
 
-  const fail = (before: Memory[]) => {
+  const fail = (before: Memory[], error: string) => {
     setMemories(before);
-    toast({ title: "Couldn't save that change", description: "Check your connection and try again.", tone: "danger" });
+    toast({ title: "Couldn't save that change", description: error, tone: "danger" });
   };
 
   const patch = (id: string, change: Partial<Memory>) =>
@@ -85,7 +120,7 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
     const before = memories;
     patch(m.id, { pinned: !m.pinned, strength: m.pinned ? m.strength : Math.max(m.strength, 0.9) });
     const res = await actions.pinMemory(m.id, !m.pinned);
-    if (!res.ok) return fail(before);
+    if (!res.ok) return fail(before, res.error);
     toast({ title: m.pinned ? "Unpinned. It can fade again." : "Pinned. This one won't fade." });
   };
 
@@ -93,11 +128,18 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
     const before = memories;
     patch(m.id, { content });
     const res = await actions.editMemory(m.id, content);
-    if (!res.ok) return fail(before);
+    if (!res.ok) return fail(before, res.error);
     toast({
       title: "Memory updated",
       description: "BudByte learns from your corrections.",
-      action: { label: "Undo", onClick: () => patch(m.id, { content: m.content }) },
+      action: {
+        label: "Undo",
+        onClick: async () => {
+          patch(m.id, { content: m.content });
+          const undone = await actions.editMemory(m.id, m.content);
+          if (!undone.ok) fail(memories, undone.error);
+        },
+      },
     });
   };
 
@@ -106,14 +148,20 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
     const index = memories.findIndex((x) => x.id === m.id);
     setMemories((list) => list.filter((x) => x.id !== m.id));
     const res = await actions.forgetMemory(m.id);
-    if (!res.ok) return fail(before);
+    if (!res.ok) return fail(before, res.error);
     toast({
       title: "Forgotten",
       description: m.content,
       action: {
         label: "Undo",
-        onClick: () =>
-          setMemories((list) => (list.some((x) => x.id === m.id) ? list : [...list.slice(0, index), m, ...list.slice(index)])),
+        // Forgetting is a real delete, so Undo saves it again (it gets a new id).
+        onClick: async () => {
+          const again = await actions.addMemory(m.content, m.kind);
+          if (!again.ok) return fail(before.filter((x) => x.id !== m.id), again.error);
+          if (m.pinned) void actions.pinMemory(again.memory.id, true);
+          const restored = { ...again.memory, pinned: m.pinned };
+          setMemories((list) => [...list.slice(0, index), restored, ...list.slice(index)]);
+        },
       },
     });
   };
@@ -161,7 +209,11 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
         {deferredQuery && ` matching "${deferredQuery}"`}
       </p>
 
-      {visible.length === 0 ? (
+      {memories.length === 0 ? (
+        <EmptyState icon={Brain} title="No memories yet">
+          Tell BudByte something to remember, on Telegram or in Chat.
+        </EmptyState>
+      ) : visible.length === 0 && closest.length === 0 && !searching ? (
         <EmptyState
           icon={Brain}
           title={deferredQuery ? `Nothing matches "${deferredQuery}"` : "No memories here yet"}
@@ -182,34 +234,77 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
         >
           {deferredQuery
             ? "Try a different word, or ask BudByte in Chat. It searches by meaning, not just exact words."
-            : "Tell BudByte something in Chat or on Telegram and it shows up here."}
+            : "Nothing in this group yet."}
         </EmptyState>
       ) : (
-        <ul className="flex flex-col gap-3">
-          <AnimatePresence initial={false} mode="popLayout">
-            {visible.map((m) => (
-              <motion.li
-                key={m.id}
-                layout
-                initial={{ opacity: 0, scale: 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.96, transition: { duration: duration.fast } }}
-                transition={spring.gentle}
-              >
-                <MemoryCard
-                  memory={m}
-                  query={deferredQuery}
+        <>
+          <CardList
+            memories={visible}
+            query={deferredQuery}
+            now={now}
+            onTogglePin={togglePin}
+            onSave={save}
+            onForget={forget}
+          />
+          {searchable && (closest.length > 0 || searching) && (
+            <section aria-labelledby={`${searchId}-closest`} className="flex flex-col gap-3">
+              <h2 id={`${searchId}-closest`} className="text-[1.0625rem] font-bold">
+                Closest matches
+              </h2>
+              {closest.length > 0 ? (
+                <CardList
+                  memories={closest}
+                  query=""
                   now={now}
                   onTogglePin={togglePin}
                   onSave={save}
                   onForget={forget}
                 />
-              </motion.li>
-            ))}
-          </AnimatePresence>
-        </ul>
+              ) : (
+                <p className="text-[0.9375rem] text-fg-muted" role="status">
+                  Searching by meaning…
+                </p>
+              )}
+            </section>
+          )}
+        </>
       )}
     </div>
+  );
+}
+
+function CardList({
+  memories,
+  query,
+  now,
+  onTogglePin,
+  onSave,
+  onForget,
+}: {
+  memories: Memory[];
+  query: string;
+  now: number;
+  onTogglePin: (m: Memory) => void;
+  onSave: (m: Memory, content: string) => void;
+  onForget: (m: Memory) => void;
+}) {
+  return (
+    <ul className="flex flex-col gap-3">
+      <AnimatePresence initial={false} mode="popLayout">
+        {memories.map((m) => (
+          <motion.li
+            key={m.id}
+            layout
+            initial={{ opacity: 0, scale: 0.98 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.96, transition: { duration: duration.fast } }}
+            transition={spring.gentle}
+          >
+            <MemoryCard memory={m} query={query} now={now} onTogglePin={onTogglePin} onSave={onSave} onForget={onForget} />
+          </motion.li>
+        ))}
+      </AnimatePresence>
+    </ul>
   );
 }
 

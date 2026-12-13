@@ -121,6 +121,7 @@ export function seed(now: number) {
     .replace("- Voice notes when you're walking.", "- Short texts.");
   const profile: Profile = {
     markdown: profileV1,
+    version: 1,
     updatedAt: at(-1 * DAY),
     proposal: {
       id: "pp1",

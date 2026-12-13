@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { mapChatMessage, mapEpisode, mapMemory, mapProfile } from "./map.ts";
+
+test("mapMemory renames the snake_case fields", () => {
+  const m = mapMemory({
+    id: "m1",
+    kind: "person",
+    content: "Sam likes tea",
+    source: "telegram",
+    trust: "untrusted",
+    strength: 0.5,
+    pinned: true,
+    created_at: "2026-12-01T10:00:00Z",
+    last_recalled_at: null,
+  });
+  assert.deepEqual(m, {
+    id: "m1",
+    kind: "person",
+    content: "Sam likes tea",
+    source: "telegram",
+    trust: "untrusted",
+    strength: 0.5,
+    pinned: true,
+    createdAt: "2026-12-01T10:00:00Z",
+    lastRecalledAt: null,
+  });
+});
+
+test("mapMemory falls back to safe values for an unknown source or trust", () => {
+  const m = mapMemory({
+    id: "m2",
+    kind: "fact",
+    content: "x",
+    source: "carrier-pigeon",
+    trust: "???",
+    strength: 1,
+    pinned: false,
+    created_at: "2026-12-01T10:00:00Z",
+    last_recalled_at: null,
+  });
+  assert.equal(m.source, "web");
+  assert.equal(m.trust, "untrusted"); // never promote what we can't classify
+});
+
+test("mapEpisode keeps a null summary and sends no apps", () => {
+  const e = mapEpisode({
+    id: "e1",
+    title: "Landing page",
+    summary: null,
+    open_threads: ["Send draft"],
+    started_at: null,
+    ended_at: "2026-12-01T12:00:00Z",
+    channels: ["web"],
+  });
+  assert.equal(e.summary, null);
+  assert.deepEqual(e.openThreads, ["Send draft"]);
+  assert.deepEqual(e.apps, []);
+  assert.equal(e.startedAt, "2026-12-01T12:00:00Z"); // no start time: fall back to the end
+});
+
+const profile = {
+  markdown: "## About",
+  version: 3,
+  updated_at: null,
+  proposal: {
+    id: "p1",
+    reason: "You mentioned Priya",
+    before: "## About",
+    after: "## About\n- Priya",
+    created_at: "2026-12-01T10:00:00Z",
+  },
+  revisions: [
+    { id: "r1", author: "you", status: "applied", reason: "", before: "", after: "## About", created_at: "2026-11-01T10:00:00Z", decided_at: "2026-11-01T10:00:01Z" },
+    { id: "r2", author: "budbyte", status: "applied", reason: "Added Priya", before: "a", after: "b", created_at: "2026-11-02T10:00:00Z", decided_at: "2026-11-02T11:00:00Z" },
+    { id: "r3", author: "budbyte", status: "dismissed", reason: "no", before: "a", after: "c", created_at: "2026-11-03T10:00:00Z", decided_at: "2026-11-03T11:00:00Z" },
+    { id: "r4", author: "budbyte", status: "proposed", reason: "p", before: "a", after: "d", created_at: "2026-12-01T10:00:00Z", decided_at: null },
+  ],
+};
+
+test("mapProfile keeps the version and the proposal", () => {
+  const p = mapProfile(profile);
+  assert.equal(p.version, 3);
+  assert.equal(p.updatedAt, null);
+  assert.deepEqual(p.proposal, { id: "p1", createdAt: "2026-12-01T10:00:00Z", reason: "You mentioned Priya", after: "## About\n- Priya" });
+});
+
+test("mapProfile lists only applied revisions, with a plain summary", () => {
+  const p = mapProfile(profile);
+  assert.deepEqual(p.revisions.map((r) => r.id), ["r1", "r2"]);
+  assert.equal(p.revisions[0].author, "you");
+  assert.equal(p.revisions[0].summary, "You edited your profile");
+  assert.equal(p.revisions[0].at, "2026-11-01T10:00:01Z");
+  assert.equal(p.revisions[1].summary, "Added Priya");
+});
+
+test("mapProfile with no proposal", () => {
+  assert.equal(mapProfile({ ...profile, proposal: null }).proposal, null);
+});
+
+test("mapChatMessage reads actions and defaults to none", () => {
+  const base = { id: "b1", role: "buddy" as const, text: "Saved.", at: "2026-12-01T10:00:00Z", channel: "web" };
+  assert.equal(mapChatMessage({ ...base, actions: [{ type: "forget", memory_id: "m9", label: "Sam likes tea" }] }).actions?.[0].memoryId, "m9");
+  assert.equal(mapChatMessage(base).actions, undefined);
+  assert.equal(mapChatMessage({ ...base, actions: [] }).actions, undefined);
+});

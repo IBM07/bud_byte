@@ -71,11 +71,13 @@ export interface ActivityEntry {
 export interface Episode {
   id: string;
   title: string;
-  summary: string;
+  /** Null until the conversation has been summarised; show the title and time only. */
+  summary: string | null;
   startedAt: ISODate;
   endedAt: ISODate;
   /** Loose ends BudByte noticed in that session. */
   openThreads: string[];
+  /** Desktop apps (Phase 6). Empty until the desktop app joins episodes. */
   apps: string[];
 }
 
@@ -83,12 +85,21 @@ export type ChatChip =
   | { type: "memory"; id: string; label: string }
   | { type: "commitment"; id: string; label: string; dueAt: ISODate | null };
 
+/** A button under a buddy reply. Only "forget" exists; the user confirms it. */
+export interface ChatAction {
+  type: "forget";
+  memoryId: string;
+  label: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "buddy";
   text: string;
   at: ISODate;
   channel: Channel;
+  /** Buttons for what BudByte just saved ("Forget: ..."). */
+  actions?: ChatAction[];
   /** What BudByte captured from this message; editable in the UI. */
   chips?: ChatChip[];
 }
@@ -202,7 +213,10 @@ export interface ProfileProposal {
 
 export interface Profile {
   markdown: string;
-  updatedAt: ISODate;
+  /** Bumped on every save; sent back so a stale editor gets a 409 instead of overwriting. */
+  version: number;
+  /** Null until the first save. */
+  updatedAt: ISODate | null;
   proposal: ProfileProposal | null;
   revisions: ProfileRevision[];
 }

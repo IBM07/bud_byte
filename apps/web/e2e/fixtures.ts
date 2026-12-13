@@ -10,6 +10,17 @@ export interface MockMessage {
   text: string;
   at: string;
   channel: string;
+  actions?: { type: "forget"; memory_id: string; label: string }[];
+}
+
+export interface MockEpisode {
+  id: string;
+  title: string;
+  summary: string | null;
+  open_threads: string[];
+  started_at: string | null;
+  ended_at: string;
+  channels: string[];
 }
 
 export interface MockControls {
@@ -25,6 +36,16 @@ export interface MockControls {
     append?: MockMessage[];
     /** The server's timestamps run this far off the browser's clock. */
     clockSkewMs?: number;
+    /** The "where was I" card as the API returns it (snake_case), or null for none. */
+    episode?: MockEpisode | null;
+    /** A pending profile suggestion, or null for none. */
+    proposal?: { id?: string; reason: string; after: string } | null;
+    /** The profile changes "somewhere else": its version goes up by one, so the next save conflicts. */
+    bumpProfileVersion?: boolean;
+    /** Replace the seeded memories (API shape). */
+    memories?: unknown[];
+    /** Every memory and profile change answers 500. */
+    failMemoryWrites?: boolean;
   }): Promise<void>;
   /** What GET /me returns for this session right now. */
   me(): Promise<{ timezone: string }>;
