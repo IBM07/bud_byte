@@ -50,3 +50,7 @@
 {"id":"route-050","input":"save my mom's number 98200 12345 and tell me when i last called her","expected_intent":"memory_save"}
 {"id":"route-051","input":"idk man, feeling kinda overwhelmed with everything on my list","expected_intent":"chat"}
 {"id":"route-052","input":"remind me what was i supposed to buy at the store","expected_intent":"memory_recall"}
+{"id":"route-053","input":"forget that my sister lives in Leeds","expected_intent":"memory_forget"}
+{"id":"route-054","input":"delete what I told you about my dentist appointment","expected_intent":"memory_forget"}
+{"id":"route-055","input":"that's wrong, please don't remember it","expected_intent":"memory_forget"}
+{"id":"route-056","input":"note that the spare key is under the blue pot","expected_intent":"memory_save"}

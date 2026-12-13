@@ -64,7 +64,6 @@ async def build_chat_service(
         closers.append(pool.close)
     else:
         saver = InMemorySaver()
-    graph = build_graph(gw, saver, canary=f"CANARY-{secrets.token_hex(8)}", clock=_now)
 
     async def close() -> None:
         for fn in reversed(closers):
@@ -87,5 +86,8 @@ async def build_chat_service(
             history_loader=load_history,
             episode_gap_minutes=settings.episode_gap_minutes,
         )
+    graph = build_graph(
+        gw, saver, canary=f"CANARY-{secrets.token_hex(8)}", clock=_now, memory=memory
+    )
     chat = ChatService(graph, redis, keys, memory=memory)
     return chat, close

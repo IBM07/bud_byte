@@ -1,0 +1,127 @@
+"""Memory node: runs between the supervisor and the companion, every turn.
+
+It loads the profile, then does the one thing the route calls for (save, recall, forget
+candidates, "where was I?", or ambient recall) and hands the companion a ``MemoryContext``.
+Chat must never break because of memory: any failure degrades to an empty ambient context.
+Never log message or memory text: counts and ids only.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import datetime
+from typing import Any, cast
+from uuid import UUID
+
+import structlog
+from langchain_core.runnables import RunnableConfig
+
+from budbyte_api.graphs.state import (
+    AgentState,
+    MemoryContext,
+    RecalledItem,
+    Route,
+    Turn,
+    TurnAction,
+)
+from budbyte_api.memory.config import FORGET_K, FORGET_MIN_COS, RECALL_K, TURN_K
+from budbyte_api.memory.service import MemoryService
+from budbyte_api.memory.types import Channel, Recalled, Trust
+from budbyte_api.queue import Lane
+from budbyte_api.timezones import zone_of
+
+log = structlog.get_logger()
+
+MIN_CONFIDENCE = 0.6  # below this the companion asks a clarifying question instead
+PROFILE_CHARS = 2000
+LABEL_CHARS = 60
+
+
+def _last_user_turn(state: AgentState) -> Turn | None:
+    return next((t for t in reversed(state.get("messages", [])) if t["role"] == "user"), None)
+
+
+def _label(content: str) -> str:
+    return content if len(content) <= LABEL_CHARS else content[: LABEL_CHARS - 1].rstrip() + "…"
+
+
+def _item(hit: Recalled, zone: Any) -> RecalledItem:
+    day = hit.created_at.astimezone(zone)
+    return {
+        "id": str(hit.id),
+        "kind": hit.kind,
+        "content": hit.content,
+        "trust": hit.trust,
+        "when": f"{day.day} {day:%b}",
+    }
+
+
+def _intent(route: Route | None) -> str:
+    if route is None or route.confidence < MIN_CONFIDENCE:
+        return "chat"
+    return route.intent
+
+
+def make_memory_node(memory: MemoryService | None, *, clock: Callable[[], datetime]) -> Any:
+    async def run(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        failure = state.get("failure")
+        turn = _last_user_turn(state)
+        configurable = config.get("configurable") or {}
+        raw_uid = configurable.get("user_id")
+        if failure is not None or memory is None or turn is None or raw_uid is None:
+            return {"memory": None}
+        try:
+            ctx = await _build(memory, state, turn, UUID(str(raw_uid)), configurable, clock)
+        except Exception as exc:  # chat must never break because of memory
+            log.warning("memory.node_failed", error=type(exc).__name__)
+            ctx = MemoryContext(mode="ambient", profile="", recalled=[])
+        return {"memory": ctx}
+
+    return run
+
+
+async def _build(
+    memory: MemoryService,
+    state: AgentState,
+    turn: Turn,
+    user_id: UUID,
+    configurable: dict[str, Any],
+    clock: Callable[[], datetime],
+) -> MemoryContext:
+    zone = zone_of(configurable.get("timezone") or "UTC")
+    text = turn["text"]
+    intent = _intent(state.get("route"))
+    profile = (await memory.profiles.get(user_id)).markdown[:PROFILE_CHARS]
+    ctx: MemoryContext = {"mode": "ambient", "profile": profile, "recalled": []}
+
+    if intent == "memory_save":
+        trust = cast(Trust, configurable.get("trust") or "trusted")
+        # extract_and_store (not save_from_message): the reply quotes what was saved.
+        saved = await memory.extract_and_store(
+            user_id,
+            text,
+            channel=cast(Channel, turn["channel"]),
+            message_id=turn["id"],
+            trust=trust,
+            lane=Lane.INTERACTIVE,
+        )
+        ctx["mode"] = "saved" if saved else "save_empty"
+        ctx["saved"] = [s.item.content for s in saved]
+    elif intent == "memory_recall":
+        hits = await memory.recall(user_id, text, k=RECALL_K)
+        ctx["mode"] = "recall"
+        ctx["recalled"] = [_item(h, zone) for h in hits]
+    elif intent == "memory_forget":
+        hits = await memory.recall(user_id, text, k=FORGET_K, min_cos=FORGET_MIN_COS, touch=False)
+        ctx["mode"] = "forget"
+        ctx["recalled"] = [_item(h, zone) for h in hits]
+        ctx["actions"] = [
+            TurnAction(type="forget", memory_id=str(h.id), label=_label(h.content)) for h in hits
+        ]
+    elif intent == "context_restore":
+        ctx["mode"] = "restore"
+        ctx["episode"] = await memory.episodes.where_was_i(user_id, clock())
+    else:
+        hits = await memory.recall(user_id, text, k=TURN_K)
+        ctx["recalled"] = [_item(h, zone) for h in hits]
+    return ctx

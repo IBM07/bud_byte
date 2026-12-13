@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import operator
 from dataclasses import dataclass
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel, Field
 
@@ -16,9 +16,18 @@ Intent = Literal[
     "memory_recall",
     "commitment",
     "context_restore",
+    "memory_forget",
     "desktop_action",
     "help",
 ]
+
+
+class TurnAction(TypedDict):
+    """A button the buddy offers under a reply. Only "forget" exists; the client confirms it."""
+
+    type: Literal["forget"]
+    memory_id: str
+    label: str  # the memory's content, truncated for a button
 
 
 class Turn(TypedDict):
@@ -27,6 +36,7 @@ class Turn(TypedDict):
     text: str
     at: str  # ISO 8601
     channel: str
+    actions: NotRequired[list[TurnAction]]
 
 
 class EpisodeCard(TypedDict):
@@ -37,6 +47,26 @@ class EpisodeCard(TypedDict):
     summary: str | None
     open_threads: list[str]
     ended_at: str  # ISO 8601
+
+
+class RecalledItem(TypedDict):
+    id: str
+    kind: str
+    content: str
+    trust: str
+    when: str  # "3 Mar" style label
+
+
+class MemoryContext(TypedDict, total=False):
+    """What the memory node hands the companion for one turn. TypedDict, not pydantic, so the
+    checkpoint serializer needs no allow-list entry."""
+
+    mode: Literal["saved", "save_empty", "recall", "forget", "restore", "ambient"]
+    saved: list[str]
+    recalled: list[RecalledItem]
+    episode: EpisodeCard | None
+    profile: str
+    actions: list[TurnAction]
 
 
 class Route(BaseModel):
@@ -62,6 +92,7 @@ class AgentState(TypedDict, total=False):
     route: Route | None
     tier: Tier
     failure: Failure | None
+    memory: MemoryContext | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,8 +105,9 @@ class TurnDone:
     message_id: str
     tier: Tier
     text: str
-    memory_saved: bool = False  # the turn already saved the user's memory (ticket 05 sets it)
+    memory_saved: bool = False  # the turn already saved the user's memory (skips ingest extract)
     user_at: str = ""  # ISO 8601 stamp of the user's turn, for the episode tracker
+    actions: tuple[TurnAction, ...] = ()
 
 
 TurnEvent = TurnDelta | TurnDone

@@ -29,6 +29,7 @@ INTENTS = {
     "memory_save",
     "memory_recall",
     "commitment",
+    "memory_forget",
     "context_restore",
     "desktop_action",
     "help",

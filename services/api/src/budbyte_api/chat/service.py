@@ -93,6 +93,7 @@ class ChatService:
                 text=text,
                 message_id=message_id,
                 timezone=timezone,
+                trust=trust,
             ):
                 yield event
                 if isinstance(event, TurnDone):

@@ -196,7 +196,7 @@ def test_companion_may_answer_from_the_recent_conversation() -> None:
         assert "recent conversation" in prompt
         assert "[telegram" in prompt
         assert "[web" in prompt
-    soon = system_prompt(Route(intent="memory_recall", confidence=0.9), CANARY)
+    soon = system_prompt(Route(intent="commitment", confidence=0.9), CANARY)
     assert "already in the recent conversation" in soon
 
 
