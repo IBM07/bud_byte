@@ -49,6 +49,7 @@ class FakeEpisodes:
 class FakeMemory:
     hits: list[Recalled] = field(default_factory=lambda: [])
     saved: list[str] = field(default_factory=lambda: [])
+    action: str = "inserted"
     save_error: Exception | None = None
     recall_error: Exception | None = None
     calls: list[dict[str, Any]] = field(default_factory=lambda: [])
@@ -62,7 +63,7 @@ class FakeMemory:
         return [
             Saved(
                 NewMemory("fact", c, 0.5, kw["trust"], kw["channel"]),
-                StoreOutcome(uuid4(), "inserted"),
+                StoreOutcome(uuid4(), cast(Any, self.action)),
             )
             for c in self.saved
         ]
@@ -355,3 +356,32 @@ def test_label_collapses_whitespace_before_truncating() -> None:
     from budbyte_api.graphs.memory import action_label
 
     assert action_label("a\n\n  b") == "a b"
+
+
+async def test_save_that_stored_nothing_is_not_reported_as_saved() -> None:
+    # An untrusted save that would touch a trusted row is skipped by the store.
+    gw, mem = FakeGateway(), FakeMemory(saved=["Sister is Dana"], action="skipped")
+    done = await _run(gw, mem, "memory_save", "remember my sister is Dana", trust="untrusted")
+    assert done.memory_saved is False
+    assert done.memory_mode == "save_empty"
+    assert "now saved" not in _system(gw)
+
+
+async def test_reinforced_save_still_counts_as_saved() -> None:
+    gw, mem = FakeGateway(), FakeMemory(saved=["Sister is Dana"], action="reinforced")
+    done = await _run(gw, mem, "memory_save", "remember my sister is Dana")
+    assert (done.memory_saved, done.memory_mode) == (True, "saved")
+
+
+async def test_missing_or_odd_trust_fails_closed_in_the_memory_node() -> None:
+    from budbyte_api.graphs.memory import make_memory_node
+
+    for configurable in ({}, {"trust": None}, {"trust": "Trusted"}, {"trust": "yes"}):
+        mem = FakeMemory(saved=["x"])
+        node = make_memory_node(cast(MemoryService, mem), clock=lambda: WHEN)
+        state: Any = {
+            "messages": [{"id": "1", "role": "user", "text": "remember x", "channel": "web"}],
+            "route": Route.model_validate({"intent": "memory_save", "confidence": 0.9}),
+        }
+        await node(state, cast(Any, {"configurable": {"user_id": USER, **configurable}}))
+        assert mem.calls[0]["trust"] == "untrusted", configurable

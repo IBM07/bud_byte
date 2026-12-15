@@ -329,7 +329,7 @@ async def test_near_duplicate_vector_reinforces_and_bumps_salience(env: Env) -> 
         row = await ms.get(db, env.user, first)
     assert (out.id, out.action) == (first, "reinforced")
     assert row is not None
-    assert row.salience == pytest.approx(0.6)
+    assert row[0].salience == pytest.approx(0.6)
 
 
 async def test_superseding_with_text_that_is_already_active_reinforces_and_retires_the_old_row(
@@ -397,22 +397,26 @@ async def test_list_paginates_newest_first_with_kind_filter(env: Env) -> None:
         page2, cur2 = await ms.list_memories(db, env.user, limit=2, cursor=cur)
         page3, cur3 = await ms.list_memories(db, env.user, limit=2, cursor=cur2)
         places, _ = await ms.list_memories(db, env.user, limit=10, kind="place")
-    assert [m.id for m in page1 + page2 + page3] == ids[::-1]
+    assert [m.id for m, _ in page1 + page2 + page3] == ids[::-1]
     assert cur is not None
     assert cur3 is None
-    assert [m.id for m in places] == [ids[3], ids[1]]
+    assert [m.id for m, _ in places] == [ids[3], ids[1]]
 
 
 async def test_update_content_resets_embedding_and_rejects_duplicates(env: Env) -> None:
     a = await _put(env, "Alpha fact")
     await _put(env, "Beta fact")
     async with env.sessions() as db, db.begin():
-        row = await ms.update_memory(db, env.user, a, now=NOW, content="Alpha fact, revised")
-        assert row is not None
+        updated = await ms.update_memory(db, env.user, a, now=NOW, content="Alpha fact, revised")
+        assert updated is not None
+        row, embedded = updated
         assert row.content == "Alpha fact, revised"
-        assert row.embedding is None
-        assert [i for i, _ in await ms.missing_embeddings(db, env.user, 10)] == [a]
-        await ms.set_embedding(db, env.user, a, await _vec("Alpha fact, revised"), "fake-hash-v1")
+        assert embedded is False
+        missing = await ms.missing_embeddings(db, env.user, 10)
+        assert [i for i, _, _ in missing] == [a]
+        assert await ms.set_embedding(
+            db, env.user, a, await _vec("Alpha fact, revised"), "fake-hash-v1", missing[0][2]
+        )
         assert await ms.missing_embeddings(db, env.user, 10) == []
     with pytest.raises(DuplicateMemory):
         async with env.sessions() as db, db.begin():
@@ -965,6 +969,39 @@ async def test_backfill_embeds_only_this_users_missing_vectors(env: Env) -> None
             if r.id in (mine, theirs)
         }
     assert got == {mine: True, theirs: False}
+
+
+async def test_set_embedding_ignores_a_stale_hash_or_an_already_embedded_row(env: Env) -> None:
+    mid = await _put(env, "Likes tea", embed=False)
+    vec = await _vec("Likes tea")
+    async with env.sessions() as db, db.begin():
+        [(_, _, digest)] = await ms.missing_embeddings(db, env.user, 10)
+        # The text was edited after it was read for embedding: the stale vector is dropped.
+        assert not await ms.set_embedding(db, env.user, mid, vec, "fake-hash-v1", "stale-hash")
+        assert await ms.set_embedding(db, env.user, mid, vec, "fake-hash-v1", digest)
+        # A concurrent back-fill already wrote one: never overwrite it.
+        assert not await ms.set_embedding(db, env.user, mid, vec, "other-model", digest)
+    assert (await _row(env, mid)).embed_model == "fake-hash-v1"
+
+
+async def test_list_and_get_never_parse_the_vector(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from budbyte_api import db_types
+
+    with_vec = await _put(env, "Has a vector")
+    await _put(env, "Has none", embed=False)
+
+    def boom(_: str) -> list[float]:
+        raise AssertionError("vector parsed on a light read path")
+
+    monkeypatch.setattr(db_types, "from_literal", boom)
+    async with env.sessions() as db, db.begin():
+        rows, _ = await ms.list_memories(db, env.user, limit=10)
+        got = await ms.get(db, env.user, with_vec)
+    assert sorted(e for _, e in rows) == [False, True]
+    assert got is not None
+    assert got[1] is True
 
 
 # --- round 2 ---------------------------------------------------------------------------------

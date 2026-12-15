@@ -98,7 +98,8 @@ async def _build(
     ctx: MemoryContext = {"mode": "ambient", "profile": profile, "recalled": []}
 
     if intent == "memory_save":
-        trust = cast(Trust, configurable.get("trust") or "trusted")
+        # Fail closed (same as jobs.py): only the exact value "trusted" is trusted.
+        trust: Trust = "trusted" if configurable.get("trust") == "trusted" else "untrusted"
         # extract_and_store (not save_from_message): the reply quotes what was saved.
         saved = await memory.extract_and_store(
             user_id,
@@ -109,8 +110,10 @@ async def _build(
             lane=Lane.INTERACTIVE,
             timezone=str(configurable.get("timezone") or "UTC"),
         )
-        ctx["mode"] = "saved" if saved else "save_empty"
-        ctx["saved"] = [s.item.content for s in saved]
+        # "skipped" stored nothing (an untrusted save that would touch a trusted row).
+        stored = [s for s in saved if s.outcome.action != "skipped"]
+        ctx["mode"] = "saved" if stored else "save_empty"
+        ctx["saved"] = [s.item.content for s in stored]
     elif intent == "memory_recall":
         hits = await memory.recall(user_id, text, k=RECALL_K)
         ctx["mode"] = "recall"

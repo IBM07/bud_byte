@@ -478,3 +478,15 @@ async def test_extractor_only_sees_rows_the_turn_may_supersede(
     assert (item.supersedes == untrusted_id) is expect_supersedes
     if turn_trust == "trusted":
         assert asked[0] > 3  # fetched extra candidates so up to 3 trusted rows can still show
+
+
+def test_light_reads_exclude_the_vector_column_but_report_whether_it_exists() -> None:
+    from sqlalchemy.dialects import postgresql
+
+    from budbyte_api.memory.store import _light_select  # pyright: ignore[reportPrivateUsage]
+
+    sql = str(_light_select().compile(dialect=postgresql.dialect()))
+    columns = sql.split(" FROM ")[0]
+    assert "memories.embedding IS NOT NULL" in columns
+    assert "memories.embedding," not in columns
+    assert not columns.rstrip().endswith("memories.embedding")

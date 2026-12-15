@@ -15,5 +15,6 @@ Do these in order. Claude does the rest.
 3. BotFather `/setcommands` for **both** bots (prod and dev) with the list in [../services/telegram.md](../services/telegram.md).
 4. GitGuardian: mark incident 43144550 as a false positive (synthetic password in test data, old commit `b621eed`).
 5. Render: set `BUDBYTE_CLOUDFLARE_ACCOUNT_ID` and `BUDBYTE_CLOUDFLARE_API_TOKEN` **before** the merge, because autodeploy runs migration 0003 on production. Check `BUDBYTE_EMBED_PROVIDER` is `cloudflare`. Steps: [../runbooks/deploy.md](../runbooks/deploy.md).
-6. Push, watch CI and CodeRabbit (tick "Trigger review"), then squash-merge.
-7. After the deploy: logs show `migrations.done`, `/readyz` ok, RSS well under 512 MB, and a recall smoke test on the prod bot.
+6. Boot the api locally against the Neon dev branch (print only the host and confirm it is dev), confirm `migrations.done` in the logs and `SELECT extversion FROM pg_extension WHERE extname='vector'` is 0.7 or higher, then run the battle test (spec §6.3).
+7. Push, watch CI and CodeRabbit (tick "Trigger review"), then squash-merge.
+8. After the deploy: logs show `migrations.done`, `/readyz` ok, RSS well under 512 MB, and a recall smoke test on the prod bot.

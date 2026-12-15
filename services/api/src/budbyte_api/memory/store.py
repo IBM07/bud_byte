@@ -8,13 +8,14 @@ import binascii
 import hashlib
 import json
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from uuid import UUID
 
-from sqlalchemy import Boolean, case, func, literal, literal_column, select, text, update
+from sqlalchemy import Boolean, Select, case, func, literal, literal_column, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from budbyte_api.db_types import to_literal
 from budbyte_api.memory.config import DEDUPE_COS
@@ -269,12 +270,12 @@ async def _merge_by_hash(
     content_hash = str(row["content_hash"])
     found = await _active_by_hash_trust(db, user_id, content_hash)
     if found is not None and hash_dedupe_decision(item.trust, found[1]) == "skip":
-        return StoreOutcome(found[0], "reinforced")  # untrusted never touches trusted
+        return StoreOutcome(found[0], "skipped")  # untrusted never touches trusted
     got = (await db.execute(upsert_statement(row, item, vector, embed_model, now))).first()
     if got is None:  # a trusted row won a race and the guard refused the update
         winner = await _active_by_hash(db, user_id, content_hash)
         assert winner is not None
-        return StoreOutcome(winner, "reinforced")
+        return StoreOutcome(winner, "skipped")
     if retire is not None and retire != got.id:
         await _mark_superseded(db, user_id, retire, got.id, now)
     if got.inserted:
@@ -310,7 +311,7 @@ async def _store_one(
         if nearest is not None and float(nearest.cos) >= DEDUPE_COS:
             decision = vector_dedupe_decision(item.trust, nearest.trust)
             if decision == "skip":
-                return StoreOutcome(nearest.id, "reinforced")
+                return StoreOutcome(nearest.id, "skipped")
             if decision == "reinforce":
                 await _reinforce(
                     db, user_id, nearest.id, item, vector, embed_model, now, upgrade_trust=False
@@ -354,7 +355,7 @@ async def store(
 # --- read / update / delete --------------------------------------------------------------
 
 
-def view(m: Memory, now: datetime) -> MemoryView:
+def view(m: Memory, now: datetime, *, embedded: bool) -> MemoryView:
     return MemoryView(
         id=m.id,
         kind=m.kind,
@@ -369,17 +370,30 @@ def view(m: Memory, now: datetime) -> MemoryView:
         strength=strength(
             m.salience, m.recall_count, m.created_at, m.last_recalled_at, m.pinned, now, m.trust
         ),
-        embedded=m.embedding is not None,
+        embedded=embedded,
     )
 
 
-async def get(db: AsyncSession, user_id: UUID, memory_id: UUID) -> Memory | None:
+def _light_select() -> Select[Memory, bool]:
+    """Memory rows without the 384-float vector (parsing it per row is wasted work for the
+    list, edit and detail paths). ``embedded`` says whether a vector exists."""
+    return select(Memory, Memory.embedding.is_not(None).label("embedded")).options(
+        defer(Memory.embedding)
+    )
+
+
+async def get(db: AsyncSession, user_id: UUID, memory_id: UUID) -> tuple[Memory, bool] | None:
+    """The active memory and its ``embedded`` flag; the vector itself is never loaded."""
     result = await db.execute(
-        select(Memory).where(
+        _light_select().where(
             Memory.user_id == user_id, Memory.id == memory_id, Memory.superseded_by.is_(None)
         )
     )
-    return result.scalar_one_or_none()
+    row = result.one_or_none()
+    if row is None:
+        return None
+    memory, embedded = row
+    return memory, bool(embedded)
 
 
 async def list_memories(
@@ -389,9 +403,9 @@ async def list_memories(
     limit: int,
     cursor: str | None = None,
     kind: str | None = None,
-) -> tuple[list[Memory], str | None]:
+) -> tuple[list[tuple[Memory, bool]], str | None]:
     """Newest first with keyset pagination on ``(created_at, id)``. Returns the next cursor."""
-    stmt = select(Memory).where(Memory.user_id == user_id, Memory.superseded_by.is_(None))
+    stmt = _light_select().where(Memory.user_id == user_id, Memory.superseded_by.is_(None))
     if kind is not None:
         stmt = stmt.where(Memory.kind == kind)
     if cursor is not None:
@@ -401,11 +415,11 @@ async def list_memories(
             | ((Memory.created_at == created_at) & (Memory.id < last_id))
         )
     stmt = stmt.order_by(Memory.created_at.desc(), Memory.id.desc()).limit(limit + 1)
-    rows = list((await db.execute(stmt)).scalars().all())
+    rows = [(memory, bool(embedded)) for memory, embedded in (await db.execute(stmt)).all()]
     if len(rows) <= limit:
         return rows, None
     page = rows[:limit]
-    return page, encode_cursor(page[-1].created_at, page[-1].id)
+    return page, encode_cursor(page[-1][0].created_at, page[-1][0].id)
 
 
 async def update_memory(
@@ -419,18 +433,20 @@ async def update_memory(
     pinned: bool | None = None,
     embedding: list[float] | None = None,
     embed_model: str | None = None,
-) -> Memory | None:
+) -> tuple[Memory, bool] | None:
     """Edit an active memory. New content always replaces the embedding (with ``embedding`` if
     the caller already has one, else NULL so ``missing_embeddings`` picks it up)."""
-    m = await get(db, user_id, memory_id)
-    if m is None:
+    found = await get(db, user_id, memory_id)
+    if found is None:
         return None
+    m, embedded = found
     values: dict[str, Any] = {"updated_at": now}
     if content is not None:
         clean, digest = require_content(content)
         if clean != m.content:
             if digest != m.content_hash and await _active_by_hash(db, user_id, digest) is not None:
                 raise DuplicateMemory
+            embedded = embedding is not None
             values.update(
                 content=clean,
                 content_hash=digest,
@@ -445,7 +461,7 @@ async def update_memory(
         update(Memory).where(Memory.user_id == user_id, Memory.id == memory_id).values(**values)
     )
     await db.refresh(m)
-    return m
+    return m, embedded
 
 
 _DELETE_SQL = text(
@@ -467,9 +483,12 @@ async def delete_memories(db: AsyncSession, user_id: UUID, ids: list[UUID]) -> i
     return len(deleted & set(ids))
 
 
-async def missing_embeddings(db: AsyncSession, user_id: UUID, limit: int) -> list[tuple[UUID, str]]:
+async def missing_embeddings(
+    db: AsyncSession, user_id: UUID, limit: int
+) -> list[tuple[UUID, str, str]]:
+    """``(id, content, content_hash)``; the hash lets ``set_embedding`` detect a later edit."""
     result = await db.execute(
-        select(Memory.id, Memory.content)
+        select(Memory.id, Memory.content, Memory.content_hash)
         .where(
             Memory.user_id == user_id,
             Memory.superseded_by.is_(None),
@@ -478,14 +497,27 @@ async def missing_embeddings(db: AsyncSession, user_id: UUID, limit: int) -> lis
         .order_by(Memory.created_at)
         .limit(limit)
     )
-    return [(r.id, r.content) for r in result.all()]
+    return [(r.id, r.content, r.content_hash) for r in result.all()]
 
 
 async def set_embedding(
-    db: AsyncSession, user_id: UUID, memory_id: UUID, vector: list[float], model: str
-) -> None:
-    await db.execute(
+    db: AsyncSession,
+    user_id: UUID,
+    memory_id: UUID,
+    vector: list[float],
+    model: str,
+    content_hash: str,
+) -> bool:
+    """Back-fill a vector only while the row is still unembedded and its text is still the text
+    that was embedded (an edit or a concurrent back-fill in between makes this a no-op)."""
+    result = await db.execute(
         update(Memory)
-        .where(Memory.user_id == user_id, Memory.id == memory_id)
+        .where(
+            Memory.user_id == user_id,
+            Memory.id == memory_id,
+            Memory.embedding.is_(None),
+            Memory.content_hash == content_hash,
+        )
         .values(embedding=vector, embed_model=model)
     )
+    return bool(cast(Any, result).rowcount)

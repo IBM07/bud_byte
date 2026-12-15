@@ -48,3 +48,5 @@
 {"id":"q048","q":"why do I always forget to water the fern, how often does it need it?","relevant":["m083"],"style":"chatty"}
 {"id":"q049","q":"can't remember who I'm supposed to send the tutoring invoice to","relevant":["m030"],"style":"chatty"}
 {"id":"q050","q":"about to chuck the bin out, what time is the collection again?","relevant":["m077"],"style":"chatty"}
+{"id":"q051","q":"I'm based in Cardiff now","relevant":["m143"],"style":"supersede"}
+{"id":"q052","q":"I retrained as a plumber","relevant":["m144"],"style":"supersede"}

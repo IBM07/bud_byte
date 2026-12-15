@@ -100,14 +100,18 @@ class MemoryService:
             missing = await memory_store.missing_embeddings(db, user_id, limit)
         if not missing:
             return 0
-        embedded = await self.embed_texts(user_id, [text for _, text in missing], Lane.INGEST)
+        embedded = await self.embed_texts(user_id, [c for _, c, _ in missing], Lane.INGEST)
         if embedded is None:
             return 0
         async with self._sessions() as db, db.begin():
-            for (memory_id, _), vector in zip(missing, embedded.vectors, strict=True):
-                await memory_store.set_embedding(db, user_id, memory_id, vector, embedded.model)
-        log.info("memory.backfilled", count=len(missing))
-        return len(missing)
+            written = 0
+            for (memory_id, _, digest), vector in zip(missing, embedded.vectors, strict=True):
+                if await memory_store.set_embedding(
+                    db, user_id, memory_id, vector, embedded.model, digest
+                ):
+                    written += 1
+        log.info("memory.backfilled", count=written)
+        return written
 
     async def extract_and_store(
         self,
@@ -260,9 +264,9 @@ class MemoryService:
                 embed_model=embedded.model if embedded else None,
                 vector_dedupe=False,
             )
-            row = await memory_store.get(db, user_id, outcome.id)
-            assert row is not None  # just written in this transaction
-            return memory_store.view(row, now)
+            found = await memory_store.get(db, user_id, outcome.id)
+            assert found is not None  # just written in this transaction
+            return memory_store.view(found[0], now, embedded=found[1])
 
     async def edit(
         self,
@@ -282,7 +286,7 @@ class MemoryService:
                 current = await memory_store.get(db, user_id, memory_id)
             if current is None:
                 return None
-            if clean != current.content:  # unchanged text keeps its embedding
+            if clean != current[0].content:  # unchanged text keeps its embedding
                 embedded = await self.embed_texts(user_id, [clean], Lane.INTERACTIVE)
         now = self._clock()
         async with self._sessions() as db, db.begin():
@@ -297,7 +301,7 @@ class MemoryService:
                 embedding=embedded.vectors[0] if embedded else None,
                 embed_model=embedded.model if embedded else None,
             )
-            return None if row is None else memory_store.view(row, now)
+            return None if row is None else memory_store.view(row[0], now, embedded=row[1])
 
     async def forget(self, user_id: UUID, ids: list[UUID]) -> int:
         async with self._sessions() as db, db.begin():
@@ -313,7 +317,7 @@ class MemoryService:
             rows, next_cursor = await memory_store.list_memories(
                 db, user_id, limit=limit, cursor=cursor, kind=kind
             )
-            return [memory_store.view(r, now) for r in rows], next_cursor
+            return [memory_store.view(r, now, embedded=e) for r, e in rows], next_cursor
 
 
 __all__ = ["DuplicateMemory", "MemoryService"]

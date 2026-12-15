@@ -140,3 +140,5 @@
 {"id":"m140","kind":"fact","content":"Bike lights are charged by the shed door every Sunday","days_ago":60,"recall_count":0,"salience":0.2,"pinned":false}
 {"id":"m141","kind":"fact","content":"Has 12 days of annual leave left this year","days_ago":25,"recall_count":1,"salience":0.4,"pinned":false}
 {"id":"m142","kind":"fact","content":"Takes extra bank shifts at Northwind when rent is tight","days_ago":120,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m143","kind":"place","content":"Lives in York","days_ago":150,"recall_count":0,"salience":0.7,"pinned":false}
+{"id":"m144","kind":"fact","content":"Works as a bus driver","days_ago":150,"recall_count":0,"salience":0.6,"pinned":false}

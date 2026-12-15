@@ -10,7 +10,8 @@ from uuid import UUID
 Kind = Literal["fact", "preference", "person", "place", "routine"]
 Trust = Literal["trusted", "untrusted"]
 Channel = Literal["telegram", "web", "desktop"]
-Action = Literal["inserted", "reinforced", "superseded"]
+# "skipped": an untrusted save that would touch a trusted row; nothing was stored or changed.
+Action = Literal["inserted", "reinforced", "superseded", "skipped"]
 
 
 @dataclass(frozen=True, slots=True)

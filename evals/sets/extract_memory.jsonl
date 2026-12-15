@@ -54,3 +54,5 @@
 {"id":"ext-054","text":"forget that my sister lives in Leeds","existing":[],"expect":[],"supersedes":null}
 {"id":"ext-055","text":"please delete what I told you about my allergy","existing":[],"expect":[],"supersedes":null}
 {"id":"ext-056","text":"that's wrong, don't remember my PIN","existing":[],"expect":[],"supersedes":null}
+{"id":"ext-057","text":"I'm based in Leeds these days","existing":[{"id":"e1","content":"Lives in York"},{"id":"e2","content":"Prefers tea"}],"expect":[{"kind":"place","keywords":["leeds"]}],"supersedes":"e1"}
+{"id":"ext-058","text":"I retrained as a plumber last month","existing":[{"id":"e1","content":"Works as a bus driver"},{"id":"e2","content":"Likes hiking"}],"expect":[{"kind":"fact","keywords":["plumber"]}],"supersedes":"e1"}

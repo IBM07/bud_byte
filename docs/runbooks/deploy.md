@@ -68,8 +68,9 @@ Then create a Brevo free account (no card) and verify the domain. See `docs/spik
 ## Releasing a change that needs new env vars or a migration 👤
 Autodeploy runs migrations on boot as soon as the merge's CI is green, so set the env vars first.
 1. **Before merging**, set the new variables on Render (Environment tab) from `.env.prod`. For Phase 3 memory: `BUDBYTE_CLOUDFLARE_ACCOUNT_ID` and `BUDBYTE_CLOUDFLARE_API_TOKEN` (setup: `docs/services/cloudflare.md`). `BUDBYTE_EMBED_PROVIDER=cloudflare` comes from `infra/render.yaml`; check it is not `fake` (production refuses `fake`).
-2. Merge. Watch the Render deploy logs for `migrations.done` (Phase 3 runs migration 0003: the memory, episode and profile tables), then check `/readyz` is ok and the RSS in Render's metrics stays well under 512 MB.
-3. Smoke test on the prod bot (for memory: tell it a fact, then ask for it in a new message).
+2. Boot the api locally against the Neon dev branch (print only the host and confirm it is dev), confirm `migrations.done` in the logs and `SELECT extversion FROM pg_extension WHERE extname='vector'` is 0.7 or higher, then run the battle test (spec §6.3).
+3. Merge. Watch the Render deploy logs for `migrations.done` (Phase 3 runs migration 0003: the memory, episode and profile tables), then check `/readyz` is ok and the RSS in Render's metrics stays well under 512 MB.
+4. Smoke test on the prod bot (for memory: tell it a fact, then ask for it in a new message).
 
 ## Rollback
 - **Render:** in the service's Events/Deploys list, pick the previous successful deploy and choose **Rollback**.
