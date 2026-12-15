@@ -21,7 +21,7 @@ import {
   mapProfile,
   mapUser,
 } from "./map";
-import { collectPages, isSoftFailure, MEMORY_PAGE_SIZE, pagePath, type Page } from "./paging";
+import { collectPages, isSoftFailure, MAX_MEMORY_PAGES, MEMORY_PAGE_SIZE, pagePath, type Page } from "./paging";
 import { seed } from "./seed";
 import type {
   ActivityData,
@@ -68,10 +68,10 @@ async function latestEpisode(): Promise<ApiEpisode | null> {
 }
 
 /** Every memory, following next_cursor (500 per page, at most 10 pages). null = no session. */
-async function allMemories(): Promise<ApiMemory[] | null> {
+async function allMemories(): Promise<{ items: ApiMemory[]; truncated: boolean } | null> {
   const base = `/memories?limit=${MEMORY_PAGE_SIZE}`;
   const got = await collectPages((cursor) => apiGet<Page<ApiMemory>>(pagePath(base, cursor)));
-  return got ? got.items : null;
+  return got;
 }
 
 export async function getHome(): Promise<HomeData> {
@@ -106,17 +106,24 @@ export async function getPendingApprovalCount(): Promise<number> {
 
 export async function listMemories(): Promise<Memory[]> {
   await requireMe();
-  const items = await allMemories();
-  if (!items) redirect("/sign-in?expired=1");
-  return items.map(mapMemory);
+  const got = await allMemories();
+  if (!got) redirect("/sign-in?expired=1");
+  return got.items.map(mapMemory);
 }
 
 /** Memory screen: every memory plus the profile document and BudByte's pending edit. */
 export async function getMemoryData(): Promise<MemoryData> {
   const me = await requireMe();
-  const [items, profile] = await Promise.all([allMemories(), apiGet<ApiProfile>("/profile")]);
-  if (!items || !profile) redirect("/sign-in?expired=1");
-  return { now: Date.now(), timezone: me.timezone, memories: items.map(mapMemory), profile: mapProfile(profile) };
+  const [got, profile] = await Promise.all([allMemories(), apiGet<ApiProfile>("/profile")]);
+  if (!got || !profile) redirect("/sign-in?expired=1");
+  return {
+    now: Date.now(),
+    timezone: me.timezone,
+    memories: got.items.map(mapMemory),
+    truncated: got.truncated,
+    shownCap: MEMORY_PAGE_SIZE * MAX_MEMORY_PAGES,
+    profile: mapProfile(profile),
+  };
 }
 
 export async function listCommitments(): Promise<Commitment[]> {

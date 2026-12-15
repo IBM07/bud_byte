@@ -287,6 +287,9 @@ class Gateway:
                 continue
             # The daily counters are bumped before the call on purpose: they count provider
             # attempts. The user's own cap goes first so an abuser never spends the shared one.
+            # Rejected calls (cooling provider, exhausted global limit) never reach the user's
+            # counter: they must not eat the user's own cap.
+            await self._embed_precheck(cfg.model, cfg.daily_limit)
             if user_id is not None:
                 await self._embed_user_gate(user_id, cfg.per_user_daily_limit)
             await self._embed_gate(cfg.model, cfg.daily_limit)
@@ -297,6 +300,19 @@ class Gateway:
                 raise EmbeddingUnavailable(f"embedding failed ({exc.reason})") from exc
             await self._embed_recorded(cfg.model, batch)
         return EmbedResult(vectors=vectors, model=embedder.model, provider=embedder.provider)
+
+    async def _embed_precheck(self, step: Step, daily_limit: int) -> None:
+        """Cooldown and a read-only look at the global counter, before the per-user bump."""
+        if await self._cooling(step.provider, step.model):
+            raise EmbeddingUnavailable("embedding provider is cooling down")
+        now = self._clock()
+        key = self._keys.embed_calls(datetime.fromtimestamp(now, UTC).strftime("%Y-%m-%d"))
+        try:
+            used = int(await self._redis.get(key) or 0)
+        except Exception:
+            return  # fail open, like the counter itself
+        if used >= daily_limit:
+            raise QuotaExhausted("no_llm", next_utc_midnight(now))
 
     async def _embed_user_gate(self, user_id: str, limit: int) -> None:
         day = datetime.fromtimestamp(self._clock(), UTC).strftime("%Y-%m-%d")

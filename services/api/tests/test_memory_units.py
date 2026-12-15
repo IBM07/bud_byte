@@ -345,3 +345,136 @@ def test_vector_reinforce_never_changes_trust_but_hash_reinforce_may_upgrade() -
         "trusted"
     )
     assert "trust" not in reinforce_values(_new("untrusted"), None, None, NOW, upgrade_trust=True)
+
+
+# --- round 2: extractor trust filter, upsert guard, savepoint insert -------------------------
+
+
+def _upsert_sql(trust: str) -> str:
+    from sqlalchemy.dialects import postgresql
+
+    from budbyte_api.memory.store import upsert_statement
+
+    item = _new(trust)
+    row = {"user_id": uuid4(), "content_hash": "h", "content": "x", "kind": "fact"}
+    stmt = upsert_statement(row, item, None, None, NOW)
+    return str(stmt.compile(dialect=postgresql.dialect()))
+
+
+def test_upsert_never_lets_an_untrusted_item_update_a_trusted_row() -> None:
+    untrusted = _upsert_sql("untrusted")
+    assert "WHERE memories.trust = %(trust_1)s" in untrusted
+    assert "WHERE memories.trust" not in _upsert_sql("trusted")
+
+
+class _Nested:
+    async def __aenter__(self) -> _Nested:
+        return self
+
+    async def __aexit__(self, *_a: object) -> None:
+        return None
+
+
+class _RacingDb:
+    def __init__(self, exc: Exception) -> None:
+        self.exc = exc
+        self.savepoints = 0
+
+    def begin_nested(self) -> _Nested:
+        self.savepoints += 1
+        return _Nested()
+
+    async def execute(self, *_a: object, **_k: object) -> object:
+        raise self.exc
+
+
+async def test_a_lost_hash_race_inside_a_savepoint_returns_none() -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    from budbyte_api.memory.store import _insert_row  # pyright: ignore[reportPrivateUsage]
+
+    exc = IntegrityError(
+        "insert", {}, Exception('duplicate key value violates "uq_memories_user_hash"')
+    )
+    db = _RacingDb(exc)
+    assert await _insert_row(cast(Any, db), {"content": "x"}) is None
+    assert db.savepoints == 1
+
+
+async def test_other_integrity_errors_still_fail() -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    from budbyte_api.memory.store import _insert_row  # pyright: ignore[reportPrivateUsage]
+
+    exc = IntegrityError("insert", {}, Exception("violates foreign key constraint"))
+    with pytest.raises(IntegrityError):
+        await _insert_row(cast(Any, _RacingDb(exc)), {"content": "x"})
+
+
+@pytest.mark.parametrize(
+    ("turn_trust", "shown_ids", "expect_supersedes"),
+    [("trusted", "trusted-only", False), ("untrusted", "all", True)],
+)
+async def test_extractor_only_sees_rows_the_turn_may_supersede(
+    monkeypatch: pytest.MonkeyPatch, turn_trust: str, shown_ids: str, expect_supersedes: bool
+) -> None:
+    from budbyte_api.llm.types import LLMRequest, LLMResult, Usage
+    from budbyte_api.memory import service as svc_mod
+    from budbyte_api.memory.extract import ExtractedMemory, Extraction
+    from budbyte_api.memory.types import NewMemory, Recalled, StoreOutcome
+    from budbyte_api.redis_keys import RedisKeys
+
+    untrusted_id, trusted_id = uuid4(), uuid4()
+
+    def hit(mid: UUID, content: str, trust: str) -> Recalled:
+        return Recalled(mid, "place", content, trust, "web", False, NOW, None, 1.0, 1, 0.9)
+
+    candidates = [
+        hit(untrusted_id, "Lives in Delhi", "untrusted"),
+        hit(trusted_id, "Works in Pune", "trusted"),
+    ]
+    asked: list[int] = []
+
+    async def fake_search(*_a: object, k: int, **_k: object) -> list[Recalled]:
+        asked.append(k)
+        return candidates
+
+    stored: list[NewMemory] = []
+
+    async def fake_store(
+        _db: object, *, items: list[NewMemory], **_k: object
+    ) -> list[StoreOutcome]:
+        stored.extend(items)
+        return [StoreOutcome(uuid4(), "inserted") for _ in items]
+
+    seen: list[str] = []
+
+    class Gw:
+        async def complete(self, req: LLMRequest) -> LLMResult:
+            seen.append(str(req.messages[-1]["content"]))
+            item = Extraction(
+                memories=[
+                    ExtractedMemory(
+                        kind="place", content="Lives in Mumbai", salience=0.9,
+                        supersedes=str(untrusted_id),
+                    )
+                ]
+            )  # fmt: skip
+            return LLMResult(item.model_dump_json(), item, "f", "m", "full", Usage(), 1)
+
+    monkeypatch.setattr(svc_mod, "search", fake_search)
+    monkeypatch.setattr(svc_mod.memory_store, "store", fake_store)
+    svc = MemoryService(
+        cast(Any, lambda: _Tx()), cast(LLMGateway, Gw()), False, cast(Any, None),
+        RedisKeys("t:"), lambda: NOW,
+    )  # fmt: skip
+    await svc.extract_and_store(
+        uuid4(), "Lives in Mumbai now", channel="web", message_id="m", trust=turn_trust,  # type: ignore[arg-type]
+        lane=Lane.INGEST,
+    )  # fmt: skip
+    assert (str(untrusted_id) in seen[0]) is (shown_ids == "all")
+    assert (str(trusted_id) in seen[0]) is True
+    [item] = stored
+    assert (item.supersedes == untrusted_id) is expect_supersedes
+    if turn_trust == "trusted":
+        assert asked[0] > 3  # fetched extra candidates so up to 3 trusted rows can still show

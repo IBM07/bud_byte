@@ -332,7 +332,9 @@ async def test_near_duplicate_vector_reinforces_and_bumps_salience(env: Env) -> 
     assert row.salience == pytest.approx(0.6)
 
 
-async def test_superseding_with_text_that_is_already_active_reinforces(env: Env) -> None:
+async def test_superseding_with_text_that_is_already_active_reinforces_and_retires_the_old_row(
+    env: Env,
+) -> None:
     keep = await _put(env, "I live in Mumbai")
     old = await _put(env, "I live in Delhi")
     async with env.sessions() as db, db.begin():
@@ -345,7 +347,7 @@ async def test_superseding_with_text_that_is_already_active_reinforces(env: Env)
         )
         old_row = await ms.get(db, env.user, old)
     assert (out.id, out.action) == (keep, "reinforced")
-    assert old_row is not None  # nothing was superseded
+    assert old_row is None  # ruling B: the corrected row is retired, not left active
 
 
 async def test_untrusted_never_supersedes_trusted(env: Env) -> None:
@@ -963,3 +965,24 @@ async def test_backfill_embeds_only_this_users_missing_vectors(env: Env) -> None
             if r.id in (mine, theirs)
         }
     assert got == {mine: True, theirs: False}
+
+
+# --- round 2 ---------------------------------------------------------------------------------
+
+
+async def test_supersede_that_finds_the_same_text_active_still_retires_the_untrusted_near_dup(
+    env: Env,
+) -> None:
+    near = await _put(env, "Tea is better than coffee", trust="untrusted")
+    keep = await _put(env, "Tea beats coffee")  # the user's own text, already active
+    async with env.sessions() as db, db.begin():
+        [out] = await ms.store(
+            db,
+            user_id=env.user,
+            items=[_item("Tea beats coffee")],
+            vectors=[await _vec("Tea is better than coffee")],
+            now=NOW,
+        )
+    assert out.id == keep
+    assert (await _row(env, near)).superseded_by == keep
+    assert (await _row(env, keep)).superseded_by is None

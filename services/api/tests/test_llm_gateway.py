@@ -1016,3 +1016,34 @@ async def test_embed_usage_is_recorded_without_the_user(
     gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings(), quota=Spy())
     await gw.embed(["a"], user_id="u1", lane=Lane.INTERACTIVE)
     assert seen == [None]  # embeddings must not spend the user's daily LLM credits
+
+
+@respx.mock
+async def test_embed_calls_rejected_by_cooldown_do_not_count_against_the_user(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(CF_EMBED).mock(return_value=httpx.Response(429, headers={"retry-after": "30"}))
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings())
+    with pytest.raises(EmbeddingUnavailable):
+        await gw.embed(["a"], user_id="u1", lane=Lane.INTERACTIVE)  # reaches the provider
+    for _ in range(3):
+        with pytest.raises(EmbeddingUnavailable):
+            await gw.embed(["b"], user_id="u1", lane=Lane.INTERACTIVE)  # cooling: rejected
+    used = await fake_redis.get(rkeys.embed_user_calls("1970-01-01", "u1"))
+    assert used is not None
+    assert int(used) == 1
+
+
+@respx.mock
+async def test_embed_calls_rejected_by_the_global_limit_do_not_count_against_the_user(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(CF_EMBED).mock(side_effect=cf_reply)
+    gw = gateway(
+        http, clock, rkeys, fake_redis, settings=cf_settings(), chains=embed_chains(daily_limit=1)
+    )
+    await gw.embed(["a"], user_id="u2", lane=Lane.INTERACTIVE)  # uses the only global call
+    for _ in range(3):
+        with pytest.raises(QuotaExhausted):
+            await gw.embed(["b"], user_id="u1", lane=Lane.INTERACTIVE)
+    assert await fake_redis.get(rkeys.embed_user_calls("1970-01-01", "u1")) is None

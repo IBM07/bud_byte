@@ -13,6 +13,7 @@ from uuid import UUID
 
 from sqlalchemy import Boolean, case, func, literal, literal_column, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from budbyte_api.db_types import to_literal
@@ -213,6 +214,74 @@ def _row(
     }
 
 
+HASH_INDEX = "uq_memories_user_hash"
+
+
+async def _insert_row(db: AsyncSession, row: dict[str, Any]) -> UUID | None:
+    """Insert in a SAVEPOINT. None when another writer just stored the same text (the unique
+    index), so the caller merges with that row instead of failing the whole job."""
+    try:
+        async with db.begin_nested():
+            return (
+                await db.execute(pg_insert(Memory).values(**row).returning(Memory.id))
+            ).scalar_one()
+    except IntegrityError as exc:
+        if HASH_INDEX not in str(exc.orig):
+            raise
+        return None
+
+
+def upsert_statement(
+    row: dict[str, Any],
+    item: NewMemory,
+    vector: list[float] | None,
+    embed_model: str | None,
+    now: datetime,
+) -> Any:
+    """INSERT ... ON CONFLICT on the text hash. An untrusted item may only update an untrusted
+    row, so a race with a trusted writer cannot touch the trusted row."""
+    return (
+        pg_insert(Memory)
+        .values(**row)
+        .on_conflict_do_update(
+            index_elements=["user_id", "content_hash"],
+            index_where=text("superseded_by IS NULL"),
+            set_=reinforce_values(item, vector, embed_model, now, upgrade_trust=True),
+            where=None if item.trust == "trusted" else Memory.trust == "untrusted",
+        )
+        .returning(Memory.id, literal_column("(xmax = 0)", Boolean).label("inserted"))
+    )
+
+
+async def _merge_by_hash(
+    db: AsyncSession,
+    user_id: UUID,
+    item: NewMemory,
+    row: dict[str, Any],
+    vector: list[float] | None,
+    embed_model: str | None,
+    now: datetime,
+    *,
+    retire: UUID | None,
+) -> StoreOutcome:
+    """Identical-text path. ``retire`` is a row this text replaces (a corrected memory or an
+    untrusted near-duplicate): once the text is active it is marked superseded by it."""
+    content_hash = str(row["content_hash"])
+    found = await _active_by_hash_trust(db, user_id, content_hash)
+    if found is not None and hash_dedupe_decision(item.trust, found[1]) == "skip":
+        return StoreOutcome(found[0], "reinforced")  # untrusted never touches trusted
+    got = (await db.execute(upsert_statement(row, item, vector, embed_model, now))).first()
+    if got is None:  # a trusted row won a race and the guard refused the update
+        winner = await _active_by_hash(db, user_id, content_hash)
+        assert winner is not None
+        return StoreOutcome(winner, "reinforced")
+    if retire is not None and retire != got.id:
+        await _mark_superseded(db, user_id, retire, got.id, now)
+    if got.inserted:
+        return StoreOutcome(got.id, "superseded" if retire is not None else "inserted")
+    return StoreOutcome(got.id, "reinforced")
+
+
 async def _store_one(
     db: AsyncSession,
     user_id: UUID,
@@ -224,26 +293,17 @@ async def _store_one(
 ) -> StoreOutcome:
     content, content_hash = require_content(item.content)
     row = _row(user_id, item, content, content_hash, vector, embed_model, now)
+    retire: UUID | None = None
 
-    if await _may_supersede(db, user_id, item):
-        found = await _active_by_hash_trust(db, user_id, content_hash)
-        if found is not None:  # same text already active: the unique index forbids a twin
-            existing, existing_trust = found
-            if hash_dedupe_decision(item.trust, existing_trust) == "skip":
-                return StoreOutcome(existing, "reinforced")  # untrusted never touches trusted
-            await _reinforce(
-                db, user_id, existing, item, vector, embed_model, now, upgrade_trust=True
-            )
-            # A correction that lands on another active row B retires the old row A too.
-            await _mark_superseded(db, user_id, item.supersedes, existing, now)  # type: ignore[arg-type]
-            return StoreOutcome(existing, "reinforced")
-        new_id = (
-            await db.execute(pg_insert(Memory).values(**row).returning(Memory.id))
-        ).scalar_one()
-        await _mark_superseded(db, user_id, item.supersedes, new_id, now)  # type: ignore[arg-type]
-        return StoreOutcome(new_id, "superseded")
-
-    if vector is not None and vector_dedupe:
+    if item.supersedes is not None and await _may_supersede(db, user_id, item):
+        if await _active_by_hash(db, user_id, content_hash) is None:
+            new_id = await _insert_row(db, row)
+            if new_id is not None:
+                await _mark_superseded(db, user_id, item.supersedes, new_id, now)
+                return StoreOutcome(new_id, "superseded")
+        # Same text is active (or just appeared): merge, then retire the corrected row.
+        retire = item.supersedes
+    elif vector is not None and vector_dedupe:
         nearest = (
             await db.execute(_NEAREST_SQL, {"uid": user_id, "v": to_literal(vector)})
         ).first()
@@ -257,29 +317,16 @@ async def _store_one(
                 )
                 return StoreOutcome(nearest.id, "reinforced")
             # "supersede": keep the user's own text as a new trusted row and retire the
-            # untrusted look-alike. Identical text already active falls to the hash path below.
+            # untrusted look-alike. If that text is already active, merge and retire anyway.
             if await _active_by_hash(db, user_id, content_hash) is None:
-                new_id = (
-                    await db.execute(pg_insert(Memory).values(**row).returning(Memory.id))
-                ).scalar_one()
-                await _mark_superseded(db, user_id, nearest.id, new_id, now)
-                return StoreOutcome(new_id, "superseded")
+                new_id = await _insert_row(db, row)
+                if new_id is not None:
+                    await _mark_superseded(db, user_id, nearest.id, new_id, now)
+                    return StoreOutcome(new_id, "superseded")
+            retire = nearest.id
 
-    existing_row = await _active_by_hash_trust(db, user_id, content_hash)
-    if existing_row is not None and hash_dedupe_decision(item.trust, existing_row[1]) == "skip":
-        return StoreOutcome(existing_row[0], "reinforced")
-    stmt = (
-        pg_insert(Memory)
-        .values(**row)
-        .on_conflict_do_update(
-            index_elements=["user_id", "content_hash"],
-            index_where=text("superseded_by IS NULL"),
-            set_=reinforce_values(item, vector, embed_model, now, upgrade_trust=True),
-        )
-        .returning(Memory.id, literal_column("(xmax = 0)", Boolean).label("inserted"))
-    )
-    got = (await db.execute(stmt)).one()
-    return StoreOutcome(got.id, "inserted" if got.inserted else "reinforced")
+    out = await _merge_by_hash(db, user_id, item, row, vector, embed_model, now, retire=retire)
+    return out
 
 
 async def store(

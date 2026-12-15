@@ -25,7 +25,16 @@ export default function MemoryPage() {
 
 async function MemoryContent() {
   const data = await getMemoryData();
-  return <MemoryView memories={data.memories} profile={data.profile} now={data.now} />;
+  return (
+    <>
+      {data.truncated && (
+        <p role="note" className="mb-4 text-fg-muted">
+          Showing your newest {data.shownCap.toLocaleString("en-US")} memories. Search finds the rest.
+        </p>
+      )}
+      <MemoryView memories={data.memories} profile={data.profile} now={data.now} />
+    </>
+  );
 }
 
 function MemorySkeleton() {

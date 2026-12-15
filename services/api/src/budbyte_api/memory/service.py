@@ -43,6 +43,7 @@ log = structlog.get_logger()
 
 MANUAL_SALIENCE = 0.7  # something the user typed in themselves matters
 EXISTING_SHOWN = 3  # memories shown to the extractor so it can supersede one
+EXISTING_FETCH = 15  # candidates fetched in a trusted turn so 3 trusted ones survive the filter
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,9 +128,19 @@ class MemoryService:
         # Deliberately keyword-only when embedding is down (spec 4.6 step 3 says existing=[]):
         # keyword hits still let a correction supersede.
         embedded = await self.embed_texts(user_id, [text], lane)
+        # A trusted turn must not be able to supersede an untrusted row through the extractor
+        # (that would launder it into a trusted one), so it only ever sees trusted rows.
+        trusted_turn = trust == "trusted"
         existing = await self._search(
-            user_id, text, embedded, k=EXISTING_SHOWN, min_cos=MIN_COS, touch=False
+            user_id,
+            text,
+            embedded,
+            k=EXISTING_FETCH if trusted_turn else EXISTING_SHOWN,
+            min_cos=MIN_COS,
+            touch=False,
         )
+        if trusted_turn:
+            existing = [h for h in existing if h.trust == "trusted"][:EXISTING_SHOWN]
         now = self._clock()
         found = await extract(
             self._gateway,

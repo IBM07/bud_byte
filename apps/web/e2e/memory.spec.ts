@@ -11,6 +11,21 @@ test.describe("Memory", () => {
     await expect(page.getByRole("main").getByRole("article")).toHaveCount(9);
   });
 
+  test("says so when the list was cut at the paging cap, and not otherwise", async ({ page, mock }) => {
+    await page.goto("/memory");
+    await expect(page.getByRole("main").getByRole("article")).toHaveCount(9);
+    await expect(page.getByRole("note")).toHaveCount(0);
+    const now = Date.now();
+    const many = Array.from({ length: 12 }, (_, i) => ({
+      id: `bulk-${i}`, kind: "fact", content: `Bulk memory ${i}`, source: "web", trust: "trusted", strength: 0.9,
+      pinned: false, created_at: new Date(now - i * 60_000).toISOString(), last_recalled_at: null,
+    }));
+    await mock.set({ memories: many, memoryPageCap: 1 }); // 12 one-item pages: the 10-page cap cuts it
+    await page.goto("/memory");
+    await expect(page.getByRole("main").getByRole("article")).toHaveCount(10);
+    await expect(page.getByRole("note")).toHaveText("Showing your newest 5,000 memories. Search finds the rest.");
+  });
+
   test("search narrows the list and marks matches", async ({ page }) => {
     await page.goto("/memory");
     const main = page.getByRole("main");

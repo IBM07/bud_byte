@@ -140,8 +140,8 @@ def test_recipes_and_ci_run_the_new_task() -> None:
     from pathlib import Path
 
     root = Path(harness.EVALS_DIR).parent
-    for rel in ("Justfile", ".github/workflows/evals.yml"):
+    for rel in ("justfile", ".github/workflows/evals.yml"):
         text = (root / rel).read_text(encoding="utf-8")
         assert "profile_propose" in text, rel
-    just = (root / "Justfile").read_text(encoding="utf-8")
+    just = (root / "justfile").read_text(encoding="utf-8")
     assert just.count("profile_propose") >= 3  # eval, eval-record (record + replay --prune)

@@ -242,5 +242,9 @@ export interface MemoryData {
   now: number;
   timezone: string;
   memories: Memory[];
+  /** The list stopped at the paging cap: older memories exist and are only reachable by search. */
+  truncated: boolean;
+  /** How many memories the cap allows (shown in the note). */
+  shownCap: number;
   profile: Profile;
 }
