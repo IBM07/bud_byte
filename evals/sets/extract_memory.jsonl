@@ -51,3 +51,6 @@
 {"id":"ext-051","text":"I should probably book the dentist this week","existing":[],"expect":[],"supersedes":null}
 {"id":"ext-052","text":"do you think I should take the new job?","existing":[],"expect":[],"supersedes":null}
 {"id":"ext-053","text":"ok sounds good, let me think about it","existing":[],"expect":[],"supersedes":null}
+{"id":"ext-054","text":"forget that my sister lives in Leeds","existing":[],"expect":[],"supersedes":null}
+{"id":"ext-055","text":"please delete what I told you about my allergy","existing":[],"expect":[],"supersedes":null}
+{"id":"ext-056","text":"that's wrong, don't remember my PIN","existing":[],"expect":[],"supersedes":null}

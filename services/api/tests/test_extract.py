@@ -70,9 +70,17 @@ def test_prompt_has_five_examples_and_the_rules() -> None:
     system = extract_request("x", [], user_id=None, lane=Lane.INGEST, today="d").messages[0][
         "content"
     ]
-    assert system.count("\nMessage: ") == 6  # five required cases, plus the multi-fact variant
+    assert system.count("\nMessage: ") == 7  # five required cases, multi-fact, and forget
     assert "untrusted" in system
     assert "supersedes" in system
+
+
+def test_prompt_says_forget_requests_yield_no_memories() -> None:
+    system = extract_request("x", [], user_id=None, lane=Lane.INGEST, today="d").messages[0][
+        "content"
+    ]
+    assert "Requests to forget" in system
+    assert 'Message: "forget that my sister lives in Leeds"\n{"memories": []}' in system
 
 
 @pytest.mark.parametrize(

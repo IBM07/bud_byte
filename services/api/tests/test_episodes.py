@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 from uuid import UUID, uuid4
 
+import fakeredis
 import pytest
 from sqlalchemy.exc import IntegrityError
 
@@ -31,6 +32,7 @@ from budbyte_api.memory.episodes import (
     episode_request,
 )
 from budbyte_api.queue import Lane
+from budbyte_api.redis_keys import RedisKeys
 
 T0 = datetime(2026, 12, 13, 9, 0, tzinfo=UTC)
 GAP = 120
@@ -146,12 +148,16 @@ class Env:
         self.clock = Clock()
         self.turns: list[Turn] = []
         self.loaded: list[tuple[UUID, int]] = []
+        self.redis = fakeredis.FakeAsyncRedis(decode_responses=True)
+        self.keys = RedisKeys("t:")
         self.tracker = EpisodeTracker(
             self.store,
             cast(LLMGateway, self.gateway),
             self.clock,
             gap_minutes=GAP,
             history_loader=self._load,
+            redis=self.redis,
+            keys=self.keys,
         )
 
     async def _load(self, user_id: UUID, limit: int) -> list[Turn]:
@@ -322,6 +328,68 @@ async def test_llm_failure_gives_the_fallback_card(env: Env, exc: Exception) -> 
     }
     assert FALLBACK_TITLE == "Your last conversation"
     assert env.store.get(eid).summarized_for is None  # not cached, so it is retried
+
+
+async def test_a_failed_inline_summary_is_remembered_for_ten_minutes(env: Env) -> None:
+    end = T0 - timedelta(hours=5)
+    eid = _closed(env, end=end)
+    env.turns = [_turn(1, end - timedelta(minutes=1))]
+    env.gateway.script = [AllProvidersFailed([])]
+    first = await env.tracker.where_was_i(USER, T0)
+    assert first is not None
+    assert first["title"] == FALLBACK_TITLE
+    assert len(env.gateway.requests) == 1
+    # Within the window the LLM is not called again (the script is empty: a call would raise).
+    again = await env.tracker.where_was_i(USER, T0 + timedelta(minutes=1))
+    assert again == first
+    assert len(env.gateway.requests) == 1
+    key = env.keys.episode_summary_failed(str(USER), str(eid), "m9")
+    assert 0 < await env.redis.ttl(key) <= 600
+
+
+async def test_the_failure_memory_is_per_episode_state(env: Env) -> None:
+    end = T0 - timedelta(hours=5)
+    eid = _closed(env, end=end)
+    env.turns = [_turn(1, end - timedelta(minutes=1))]
+    env.gateway.script = [QuotaExhausted("small")]
+    await env.tracker.where_was_i(USER, T0)
+    env.store.swap(eid, last_message_id="m10")  # a newer turn: worth trying again
+    env.gateway.script = [SUMMARY]
+    card = await env.tracker.where_was_i(USER, T0)
+    assert card is not None
+    assert card["title"] == "Trip plans"
+
+
+async def test_the_failure_memory_expires(env: Env) -> None:
+    end = T0 - timedelta(hours=5)
+    eid = _closed(env, end=end)
+    env.turns = [_turn(1, end - timedelta(minutes=1))]
+    env.gateway.script = [AllProvidersFailed([])]
+    await env.tracker.where_was_i(USER, T0)
+    await env.redis.delete(env.keys.episode_summary_failed(str(USER), str(eid), "m9"))  # TTL
+    env.gateway.script = [SUMMARY]
+    card = await env.tracker.where_was_i(USER, T0)
+    assert card is not None
+    assert card["title"] == "Trip plans"
+
+
+async def test_a_redis_outage_never_breaks_where_was_i(env: Env) -> None:
+    end = T0 - timedelta(hours=5)
+    _closed(env, end=end)
+    env.turns = [_turn(1, end - timedelta(minutes=1))]
+
+    class Down:
+        async def get(self, *_a: object) -> object:
+            raise ConnectionError("redis gone")
+
+        async def set(self, *_a: object, **_k: object) -> object:
+            raise ConnectionError("redis gone")
+
+    env.tracker._redis = Down()  # type: ignore[assignment]  # pyright: ignore[reportPrivateUsage]
+    env.gateway.script = [AllProvidersFailed([])]
+    card = await env.tracker.where_was_i(USER, T0)
+    assert card is not None
+    assert card["title"] == FALLBACK_TITLE
 
 
 async def test_no_turns_in_range_gives_the_fallback_card_without_an_llm_call(env: Env) -> None:

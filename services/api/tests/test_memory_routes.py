@@ -219,6 +219,15 @@ async def test_write_limit_window_is_one_minute_and_resets(h: Harness) -> None:
     assert (await h.client.post("/memories", json=body, headers=h.hdr())).status_code == 201
 
 
+async def test_search_is_rate_limited_to_30_per_minute(h: Harness) -> None:
+    for _ in range(30):
+        assert (await h.client.get("/memories/search?q=tea")).status_code == 200
+    r = await h.client.get("/memories/search?q=tea")
+    assert r.status_code == 429
+    key = h.app.state.keys.auth_rate("memsearch", str(h.user.id))
+    assert 0 < await h.app.state.redis.ttl(key) <= 60
+
+
 async def test_auth_rate_windows_keep_their_default(h: Harness) -> None:
     from budbyte_api.auth.rate import RATE_WINDOW_SECONDS
 

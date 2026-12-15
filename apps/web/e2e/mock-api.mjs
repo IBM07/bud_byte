@@ -20,6 +20,8 @@
 //   state proposal: the pending profile proposal {id, reason, after} (or null)
 //   state bumpProfileVersion: true  the profile changes "somewhere else" (version + 1), so the next save conflicts
 //   state displayName: the name GET /me returns (default Sam); state hiddenFromList: memory ids left out of GET /memories
+//   state memoryPageCap: N  GET /memories returns at most N items per page (with next_cursor), whatever limit asks
+//   state episodesError: true  GET /episodes/latest answers 503
 //   state failMemoryWrites: true  every memory/profile mutation answers 500
 //   state memories / profile: replace the seeded ones (snake_case, as the API returns them)
 //   chat text "remember <x>" saves a memory and answers with a "forget" action under the reply
@@ -440,10 +442,16 @@ const server = http.createServer(async (req, res) => {
   const byRecent = (a, b) => b.created_at.localeCompare(a.created_at);
 
   if (path === "/memories" && method === "GET") {
-    const limit = Number(url.searchParams.get("limit") ?? 200);
+    // Keyset paging like the API: the cursor is the offset into the newest-first list. state.memoryPageCap
+    // shrinks the page so a test can exercise several pages without seeding 500+ memories.
+    const limit = Math.min(Number(url.searchParams.get("limit") ?? 200), state.memoryPageCap ?? Infinity);
     const kind = url.searchParams.get("kind");
-    const items = state.memories.filter((m) => !kind || m.kind === kind).filter((m) => !(state.hiddenFromList ?? []).includes(m.id)).sort(byRecent).slice(0, limit);
-    return send(res, 200, { items, next_cursor: null });
+    const cursor = url.searchParams.get("cursor");
+    const start = cursor === null ? 0 : Number(cursor);
+    if (!Number.isInteger(start) || start < 0) return send(res, 422, { detail: "invalid cursor" });
+    const all = state.memories.filter((m) => !kind || m.kind === kind).filter((m) => !(state.hiddenFromList ?? []).includes(m.id)).sort(byRecent);
+    const items = all.slice(start, start + limit);
+    return send(res, 200, { items, next_cursor: start + limit < all.length ? String(start + limit) : null });
   }
   if (path === "/memories/search" && method === "GET") {
     const q = url.searchParams.get("q") ?? "";
@@ -508,6 +516,7 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, state.profile);
   }
 
+  if (path === "/episodes/latest" && method === "GET" && state.episodesError) return send(res, 503, { detail: "mock failure" });
   if (path === "/episodes/latest" && method === "GET") return send(res, 200, state.episode ?? null);
 
   if (path === "/chat/messages" && method === "GET") {

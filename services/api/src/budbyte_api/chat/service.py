@@ -27,6 +27,7 @@ LOCK_TTL_MS = 60_000
 WAIT_FIRST_SECONDS = 0.05
 WAIT_MAX_SECONDS = 0.5
 # Telegram replies only after the post-turn work, so a slow database must not hold the reply.
+# Total bound; the ingest enqueue and the episode touch get half each.
 POST_TURN_TIMEOUT_S = 3.0
 
 Sleep = Callable[[float], Awaitable[None]]
@@ -100,7 +101,9 @@ class ChatService:
                     # After the yield so the user is not kept waiting, and under the lock so
                     # episodes are touched in turn order. Both consumers (web SSE, Telegram)
                     # iterate to the end, so this always runs after a finished turn.
-                    await self._after_turn(user_id, channel, text, message_id, trust, event)
+                    await self._after_turn(
+                        user_id, channel, text, message_id, trust, timezone, event
+                    )
         finally:
             heartbeat.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -108,34 +111,47 @@ class ChatService:
             await self._release(key, token)
 
     async def _after_turn(
-        self, user_id: str, channel: str, text: str, message_id: str, trust: Trust, done: TurnDone
+        self,
+        user_id: str,
+        channel: str,
+        text: str,
+        message_id: str,
+        trust: Trust,
+        timezone: str,
+        done: TurnDone,
     ) -> None:
-        """Track the episode and queue extraction. Never fails the turn."""
-        if self.memory is None:
-            return
-        try:
-            async with asyncio.timeout(POST_TURN_TIMEOUT_S):
-                await self._enqueue_after_turn(user_id, channel, text, message_id, trust, done)
-        except Exception as exc:
-            log.warning("memory.post_turn_failed", error=type(exc).__name__)
+        """Queue extraction, then track the episode. Never fails the turn.
 
-    async def _enqueue_after_turn(
-        self, user_id: str, channel: str, text: str, message_id: str, trust: Trust, done: TurnDone
-    ) -> None:
+        Extraction goes first and each step has its own try and half of the bound, so a slow
+        or failing episode touch can never drop it."""
         if self.memory is None:
             return
         at = datetime.fromisoformat(done.user_at) if done.user_at else datetime.now(UTC)
-        uid = UUID(user_id)
-        closed = await self.memory.episodes.touch(
-            uid, at=at, channel=channel, message_id=message_id
-        )
-        if closed is not None:
-            await enqueue(
-                self._redis,
-                self._keys,
-                Lane.INGEST,
-                {"type": "episode.summarize", "user_id": user_id, "episode_id": str(closed)},
-            )
+        step_bound = POST_TURN_TIMEOUT_S / 2
+        try:
+            async with asyncio.timeout(step_bound):
+                await self._enqueue_ingest(
+                    user_id, channel, text, message_id, trust, timezone, done, at
+                )
+        except Exception as exc:
+            log.warning("memory.post_turn_failed", step="ingest", error=type(exc).__name__)
+        try:
+            async with asyncio.timeout(step_bound):
+                await self._touch_episode(user_id, channel, message_id, at)
+        except Exception as exc:
+            log.warning("memory.post_turn_failed", step="touch", error=type(exc).__name__)
+
+    async def _enqueue_ingest(
+        self,
+        user_id: str,
+        channel: str,
+        text: str,
+        message_id: str,
+        trust: Trust,
+        timezone: str,
+        done: TurnDone,
+        at: datetime,
+    ) -> None:
         await enqueue(
             self._redis,
             self._keys,
@@ -147,10 +163,28 @@ class ChatService:
                 "text": text,
                 "channel": channel,
                 "trust": trust,
+                "timezone": timezone,
                 "at": at.isoformat(),
-                "skip_extract": done.memory_saved,
+                # Saved already, or a "forget ..." request that extraction would re-save.
+                "skip_extract": done.memory_saved or done.memory_mode == "forget",
             },
         )
+
+    async def _touch_episode(
+        self, user_id: str, channel: str, message_id: str, at: datetime
+    ) -> None:
+        if self.memory is None:
+            return
+        closed = await self.memory.episodes.touch(
+            UUID(user_id), at=at, channel=channel, message_id=message_id
+        )
+        if closed is not None:
+            await enqueue(
+                self._redis,
+                self._keys,
+                Lane.INGEST,
+                {"type": "episode.summarize", "user_id": user_id, "episode_id": str(closed)},
+            )
 
     async def history(self, user_id: str, limit: int = 50) -> list[Turn]:
         return await history(self._graph, user_id, limit)

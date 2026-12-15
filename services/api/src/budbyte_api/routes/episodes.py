@@ -5,16 +5,21 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from budbyte_api.auth.deps import current_user
+from budbyte_api.auth.rate import check_rate
 from budbyte_api.models import User
 from budbyte_api.routes.memory import Memory
 
 router = APIRouter(tags=["episodes"])
 
 CurrentUser = Annotated[User, Depends(current_user)]
+
+EPISODE_SCOPE = "episode"
+EPISODE_LIMIT = 20  # per user per minute: a stale card summarises inline with an LLM call
+EPISODE_WINDOW = 60
 
 
 class EpisodeOut(BaseModel):
@@ -28,7 +33,8 @@ class EpisodeOut(BaseModel):
 
 
 @router.get("/episodes/latest", response_model=EpisodeOut | None)
-async def latest_episode(user: CurrentUser, memory: Memory) -> EpisodeOut | None:
+async def latest_episode(request: Request, user: CurrentUser, memory: Memory) -> EpisodeOut | None:
+    await check_rate(request, EPISODE_SCOPE, str(user.id), EPISODE_LIMIT, window=EPISODE_WINDOW)
     # May summarise inline on a stale cache (INTERACTIVE lane); that is accepted.
     card = await memory.episodes.where_was_i(user.id, datetime.now(UTC))
     if card is None:

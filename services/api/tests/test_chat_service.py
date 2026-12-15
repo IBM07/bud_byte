@@ -257,7 +257,7 @@ USER_AT = "2026-12-13T09:00:00+00:00"
 @pytest.fixture
 def done_with(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """run_turn fake whose TurnDone carries user_at and a settable memory_saved."""
-    state: dict[str, Any] = {"saved": False, "fail": False, "ids": []}
+    state: dict[str, Any] = {"saved": False, "fail": False, "ids": [], "mode": None}
 
     async def fake(
         _graph: object, *, text: str, message_id: str, **_k: object
@@ -265,7 +265,9 @@ def done_with(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         state["ids"].append(message_id)
         if state["fail"]:
             raise RuntimeError("graph blew up")
-        yield TurnDone("b1", "full", f"re:{text}", state["saved"], USER_AT)
+        yield TurnDone(
+            "b1", "full", f"re:{text}", state["saved"], USER_AT, memory_mode=state["mode"]
+        )
 
     monkeypatch.setattr(service_mod, "run_turn", fake)
     return state
@@ -301,6 +303,15 @@ async def test_ingest_job_is_enqueued_after_the_turn(
     assert touch["channel"] == "telegram"
 
 
+async def test_ingest_job_carries_the_users_time_zone(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys, done_with: dict[str, Any]
+) -> None:
+    svc, _ = _mem_svc(fake_redis, keys)
+    await _drain(svc.turn(USER, "web", "my sister is Mia", timezone="Asia/Dubai"))
+    await _drain(svc.turn(USER, "web", "hello again friend"))
+    assert [j["timezone"] for j in await _queued(fake_redis, keys)] == ["Asia/Dubai", "UTC"]
+
+
 async def test_trust_defaults_to_trusted(
     fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys, done_with: dict[str, Any]
 ) -> None:
@@ -318,6 +329,72 @@ async def test_skip_extract_follows_memory_saved(
     assert (await _queued(fake_redis, keys))[0]["skip_extract"] is True
 
 
+async def test_forget_turns_skip_background_extraction(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys, done_with: dict[str, Any]
+) -> None:
+    # "forget that my sister lives in Leeds" must not be re-saved by the ingest extractor.
+    done_with["mode"] = "forget"
+    svc, _ = _mem_svc(fake_redis, keys)
+    await _drain(svc.turn(USER, "web", "forget that my sister lives in Leeds"))
+    assert (await _queued(fake_redis, keys))[0]["skip_extract"] is True
+
+
+async def test_recall_turns_still_extract(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys, done_with: dict[str, Any]
+) -> None:
+    done_with["mode"] = "recall"
+    svc, _ = _mem_svc(fake_redis, keys)
+    await _drain(svc.turn(USER, "web", "where did I park, by the way I now drive a Tesla"))
+    assert (await _queued(fake_redis, keys))[0]["skip_extract"] is False
+
+
+async def test_ingest_is_enqueued_before_the_episode_is_touched(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys, done_with: dict[str, Any]
+) -> None:
+    svc, mem = _mem_svc(fake_redis, keys)
+    queued_at_touch: list[int] = []
+    original = mem.episodes.touch
+
+    async def spy(user_id: UUID, **kw: Any) -> UUID | None:
+        queued_at_touch.append(len(await _queued(fake_redis, keys)))
+        return await original(user_id, **kw)
+
+    mem.episodes.touch = spy  # type: ignore[method-assign]
+    await _drain(svc.turn(USER, "web", "hello there friend"))
+    assert queued_at_touch == [1]
+
+
+async def test_a_failing_touch_never_drops_extraction(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys, done_with: dict[str, Any]
+) -> None:
+    svc, mem = _mem_svc(fake_redis, keys)
+    mem.episodes.error = RuntimeError("db down")
+    await _drain(svc.turn(USER, "web", "my sister is Mia"))
+    assert [j["type"] for j in await _queued(fake_redis, keys)] == ["memory.ingest"]
+
+
+async def test_a_hung_touch_never_drops_extraction(
+    fake_redis: fakeredis.FakeAsyncRedis,
+    keys: RedisKeys,
+    done_with: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(service_mod, "POST_TURN_TIMEOUT_S", 0.4)
+    svc, mem = _mem_svc(fake_redis, keys)
+    never = asyncio.Event()
+
+    async def hang(user_id: UUID, **kw: Any) -> UUID | None:
+        await never.wait()
+
+    mem.episodes.touch = hang  # type: ignore[method-assign]
+    await _drain(svc.turn(USER, "web", "my sister is Mia"))
+    assert [j["type"] for j in await _queued(fake_redis, keys)] == ["memory.ingest"]
+
+
+async def test_the_two_post_turn_steps_share_the_three_second_bound() -> None:
+    assert service_mod.POST_TURN_TIMEOUT_S <= 3.0
+
+
 async def test_closed_episode_enqueues_a_summarize_job(
     fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys, done_with: dict[str, Any]
 ) -> None:
@@ -325,9 +402,9 @@ async def test_closed_episode_enqueues_a_summarize_job(
     mem.episodes.closed = uuid4()
     await _drain(svc.turn(USER, "web", "back again after lunch"))
     jobs = await _queued(fake_redis, keys)
-    assert [j["type"] for j in jobs] == ["episode.summarize", "memory.ingest"]
-    assert jobs[0]["episode_id"] == str(mem.episodes.closed)
-    assert jobs[0]["user_id"] == USER
+    assert [j["type"] for j in jobs] == ["memory.ingest", "episode.summarize"]
+    assert jobs[1]["episode_id"] == str(mem.episodes.closed)
+    assert jobs[1]["user_id"] == USER
 
 
 async def test_no_enqueue_when_the_turn_raised(
@@ -396,7 +473,7 @@ async def test_a_hung_post_turn_is_cut_off_and_the_turn_finishes(
 ) -> None:
     from structlog.testing import capture_logs
 
-    monkeypatch.setattr(service_mod, "POST_TURN_TIMEOUT_S", 0.01)
+    monkeypatch.setattr(service_mod, "POST_TURN_TIMEOUT_S", 0.2)
     svc, mem = _mem_svc(fake_redis, keys)
     never = asyncio.Event()
 
@@ -409,7 +486,7 @@ async def test_a_hung_post_turn_is_cut_off_and_the_turn_finishes(
     assert isinstance(events[-1], TurnDone)
     assert await fake_redis.exists(keys.turn_lock(USER)) == 0
     failed = [e for e in logs if e["event"] == "memory.post_turn_failed"]
-    assert [e["error"] for e in failed] == ["TimeoutError"]
+    assert [(e["step"], e["error"]) for e in failed] == [("touch", "TimeoutError")]
 
 
 async def test_a_stream_failing_after_a_delta_enqueues_nothing(

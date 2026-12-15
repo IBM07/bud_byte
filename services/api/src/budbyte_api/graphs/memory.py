@@ -107,6 +107,7 @@ async def _build(
             message_id=turn["id"],
             trust=trust,
             lane=Lane.INTERACTIVE,
+            timezone=str(configurable.get("timezone") or "UTC"),
         )
         ctx["mode"] = "saved" if saved else "save_empty"
         ctx["saved"] = [s.item.content for s in saved]

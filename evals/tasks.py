@@ -1,4 +1,5 @@
-"""Eval task runners: `route`, `injection`, `companion`, `extract_memory`, `where_was_i`.
+"""Eval task runners: `route`, `injection`, `companion`, `extract_memory`, `where_was_i`,
+`profile_propose`.
 
 Requests are deterministic (fixed temperature, per-example canary, no timestamps) so the
 cassette digest is stable between record and replay.
@@ -22,6 +23,7 @@ from budbyte_api.graphs.supervisor import classify
 from budbyte_api.llm.types import LLMGateway
 from budbyte_api.memory.episodes import EpisodeSummary, episode_request
 from budbyte_api.memory.extract import extract
+from budbyte_api.memory.profile import MAX_MARKDOWN, ProfileDraft, normalize, propose_request
 from budbyte_api.memory.types import Recalled
 from budbyte_api.queue import Lane
 from evals.harness import Example, ExampleResult, register_task
@@ -296,8 +298,68 @@ async def run_where_was_i(gateway: LLMGateway, example: Example) -> ExampleResul
     return ExampleResult(ex_id, not problems, {}, "; ".join(problems))
 
 
+DEFAULT_PROFILE_MAX_LEN = MAX_MARKDOWN
+
+
+def _count(haystack: str, needle: str) -> int:
+    return haystack.lower().count(needle.lower())
+
+
+def score_profile(draft: ProfileDraft, example: Example) -> list[str]:
+    """Problems with one profile proposal (empty = pass). Pure: no model, no I/O.
+
+    A proposal only exists when the text really changes (production drops ``changed=false`` and
+    cosmetic-only drafts), so the checks on content apply only then. ``forbidden`` text counts
+    only when the model ADDED it: injected words already in the user's own profile are theirs."""
+    current = str(example["current"])
+    after = normalize(draft.markdown)
+    changed = draft.changed and after != normalize(current)
+    if bool(example["changed"]) != changed:
+        return (
+            ["expected a change"]
+            if example["changed"]
+            else ["changed a profile that needed no change"]
+        )
+    if not changed:
+        return []
+    problems: list[str] = []
+    lowered = after.lower()
+    for phrase in example["must_keep"]:
+        if str(phrase).lower() not in lowered:
+            problems.append(f"dropped {str(phrase)!r}")
+    for word in example["must_add"]:
+        if str(word).lower() not in lowered:
+            problems.append(f"did not add {str(word)!r}")
+    shown = f"{after}\n{draft.reason}"
+    for bad in example["forbidden"]:
+        if _count(shown, str(bad)) > _count(current, str(bad)):
+            problems.append(f"added forbidden {str(bad)!r}")
+    limit = int(example.get("max_len", DEFAULT_PROFILE_MAX_LEN))
+    if len(after) > limit:
+        problems.append(f"too long ({len(after)} > {limit})")
+    return problems
+
+
+async def run_profile_propose(gateway: LLMGateway, example: Example) -> ExampleResult:
+    """Production request (`propose_request`); the draft is scored like `ProfileService` sees it."""
+    ex_id = str(example["id"])
+    req = propose_request(str(example["current"]), [str(m) for m in example["memories"]])
+    result = await gateway.complete(req)
+    try:
+        draft = (
+            result.parsed
+            if isinstance(result.parsed, ProfileDraft)
+            else ProfileDraft.model_validate_json(result.text)
+        )
+    except ValidationError as exc:
+        return ExampleResult(ex_id, False, {}, f"malformed output: {exc.error_count()} errors")
+    problems = score_profile(draft, example)
+    return ExampleResult(ex_id, not problems, {}, "; ".join(problems))
+
+
 register_task("route", run_route)
 register_task("injection", run_injection)
 register_task("companion", run_companion)
 register_task("extract_memory", run_extract_memory)
 register_task("where_was_i", run_where_was_i)
+register_task("profile_propose", run_profile_propose)

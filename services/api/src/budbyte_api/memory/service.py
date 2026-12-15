@@ -37,6 +37,7 @@ from budbyte_api.memory.types import (
 )
 from budbyte_api.queue import Lane
 from budbyte_api.redis_keys import RedisKeys
+from budbyte_api.timezones import zone_of
 
 log = structlog.get_logger()
 
@@ -77,6 +78,8 @@ class MemoryService:
             clock,
             gap_minutes=episode_gap_minutes,
             history_loader=history_loader,
+            redis=redis,
+            keys=keys,
         )
         self.profiles = ProfileService(PgProfileStore(sessions), gateway, clock)
 
@@ -114,11 +117,13 @@ class MemoryService:
         message_id: str | None,
         trust: Trust,
         lane: Lane,
+        timezone: str = "UTC",
     ) -> list[Saved]:
         """Extract durable memories from one message and store them.
 
         ``QuotaExhausted`` / ``AllProvidersFailed`` from extraction propagate: the caller
-        decides (the ingest job skips, an explicit save tells the user)."""
+        decides (the ingest job skips, an explicit save tells the user). ``timezone`` is the user's
+        IANA zone: "today" in the prompt is their local date, not the server's."""
         # Deliberately keyword-only when embedding is down (spec 4.6 step 3 says existing=[]):
         # keyword hits still let a correction supersede.
         embedded = await self.embed_texts(user_id, [text], lane)
@@ -132,7 +137,7 @@ class MemoryService:
             existing,
             user_id=str(user_id),
             lane=lane,
-            today=now.date().isoformat(),
+            today=now.astimezone(zone_of(timezone)).date().isoformat(),
         )
         if not found:
             return []
@@ -170,9 +175,16 @@ class MemoryService:
         message_id: str | None,
         trust: Trust,
         lane: Lane,
+        timezone: str = "UTC",
     ) -> list[StoreOutcome]:
         saved = await self.extract_and_store(
-            user_id, text, channel=channel, message_id=message_id, trust=trust, lane=lane
+            user_id,
+            text,
+            channel=channel,
+            message_id=message_id,
+            trust=trust,
+            lane=lane,
+            timezone=timezone,
         )
         return [s.outcome for s in saved]
 

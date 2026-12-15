@@ -308,8 +308,27 @@ async def test_get_returns_last_ten_revisions_newest_first(env: Env) -> None:
 
 def test_prompt_is_complete_and_short() -> None:
     p = load_prompt("profile_propose")
-    for h in ("## About", "## People", "## Preferences", "## Routines", "2000", "Example"):
+    for h in ("## About", "## People", "## Preferences", "## Routines", "4000", "Example"):
         assert h in p
+
+
+def test_draft_may_be_as_long_as_the_profile_limit() -> None:
+    from budbyte_api.memory.profile import MAX_MARKDOWN
+
+    assert ProfileDraft(changed=True, markdown="x" * MAX_MARKDOWN, reason="r").markdown
+    with pytest.raises(ValueError, match="at most 4000"):
+        ProfileDraft(changed=True, markdown="x" * (MAX_MARKDOWN + 1), reason="r")
+    assert "2000" not in load_prompt("profile_propose")
+
+
+@pytest.mark.parametrize(("size", "skipped"), [(3800, False), (3801, True), (4000, True)])
+async def test_propose_skips_when_the_profile_is_at_or_near_the_limit(
+    env: Env, size: int, skipped: bool
+) -> None:
+    await env.svc.save(USER, "x" * size, 0)
+    env.gw.script = [draft("y" * size)]
+    await env.svc.propose(USER)
+    assert (env.gw.requests == []) is skipped
 
 
 async def test_propose_losing_the_insert_race_returns_normally(env: Env) -> None:

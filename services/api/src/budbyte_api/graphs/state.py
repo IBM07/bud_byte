@@ -110,6 +110,7 @@ class TurnDone:
     memory_saved: bool = False  # the turn already saved the user's memory (skips ingest extract)
     user_at: str = ""  # ISO 8601 stamp of the user's turn, for the episode tracker
     actions: tuple[TurnAction, ...] = ()
+    memory_mode: str | None = None  # the memory node's mode this turn ("forget" skips ingest)
 
 
 TurnEvent = TurnDelta | TurnDone

@@ -50,6 +50,10 @@ export interface MockControls {
     memories?: unknown[];
     /** Every memory and profile change answers 500. */
     failMemoryWrites?: boolean;
+    /** GET /memories returns at most this many items per page (with next_cursor), whatever limit asks. */
+    memoryPageCap?: number;
+    /** GET /episodes/latest answers 503. */
+    episodesError?: boolean;
   }): Promise<void>;
   /** What GET /me returns for this session right now. */
   me(): Promise<{ timezone: string }>;

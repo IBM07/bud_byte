@@ -15,7 +15,7 @@ from typing import Any, cast
 from uuid import UUID
 
 import pytest
-from sqlalchemy import insert, select, text
+from sqlalchemy import func, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from budbyte_api.db import make_engine, session_factory
@@ -178,12 +178,13 @@ async def test_sql_strength_matches_python_on_20_cases(env: Env) -> None:
             NOW - timedelta(days=3.7 * i),
             None if i % 3 == 0 else NOW - timedelta(days=1.3 * i),
             i % 7 == 0,
+            "untrusted" if i % 2 else "trusted",
         )
         for i in range(20)
     ]
     async with env.sessions() as db, db.begin():
         ids: list[UUID] = []
-        for i, (sal, rc, created, recalled, pinned) in enumerate(cases):
+        for i, (sal, rc, created, recalled, pinned, trust) in enumerate(cases):
             new_id = (
                 await db.execute(
                     insert(Memory)
@@ -198,12 +199,13 @@ async def test_sql_strength_matches_python_on_20_cases(env: Env) -> None:
                         created_at=created,
                         last_recalled_at=recalled,
                         pinned=pinned,
+                        trust=trust,
                     )
                     .returning(Memory.id)
                 )
             ).scalar_one()
             ids.append(new_id)
-        for new_id, (sal, rc, created, recalled, pinned) in zip(ids, cases, strict=True):
+        for new_id, (sal, rc, created, recalled, pinned, trust) in zip(ids, cases, strict=True):
             sql_value = (
                 await db.execute(
                     text(f"SELECT ({STRENGTH_SQL}) FROM memories m WHERE m.id = :id"),  # noqa: S608
@@ -211,7 +213,7 @@ async def test_sql_strength_matches_python_on_20_cases(env: Env) -> None:
                 )
             ).scalar_one()
             assert float(sql_value) == pytest.approx(
-                strength(sal, rc, created, recalled, pinned, NOW), abs=1e-6
+                strength(sal, rc, created, recalled, pinned, NOW, trust), abs=1e-6
             )
 
 
@@ -546,19 +548,133 @@ async def test_reinforce_keeps_an_existing_embedding(env: Env) -> None:
     assert row.embedding == pytest.approx(await _vec("I take my coffee black"), abs=1e-5)
 
 
-async def test_trusted_reinforce_upgrades_untrusted_by_hash_and_by_vector(env: Env) -> None:
+async def test_trusted_hash_match_upgrades_an_untrusted_row(env: Env) -> None:
     by_hash = await _put(env, "Meeting moved to Friday", trust="untrusted")
-    by_vec = await _put(env, "Tea is better than coffee", trust="untrusted")
+    async with env.sessions() as db, db.begin():
+        [out] = await ms.store(
+            db,
+            user_id=env.user,
+            items=[_item("meeting moved to friday")],
+            vectors=[None],
+            now=NOW,
+        )
+    assert (out.id, out.action) == (by_hash, "reinforced")
+    assert (await _row(env, by_hash)).trust == "trusted"
+
+
+async def test_trusted_near_duplicate_supersedes_an_untrusted_row_instead_of_upgrading_it(
+    env: Env,
+) -> None:
+    old = await _put(env, "Tea is better than coffee", trust="untrusted")
+    async with env.sessions() as db, db.begin():
+        [out] = await ms.store(
+            db,
+            user_id=env.user,
+            items=[_item("Tea beats coffee")],
+            vectors=[await _vec("Tea is better than coffee")],
+            now=NOW,
+        )
+    assert out.action == "superseded"
+    assert out.id != old
+    new_row, old_row = await _row(env, out.id), await _row(env, old)
+    assert (new_row.content, new_row.trust) == ("Tea beats coffee", "trusted")
+    assert old_row.superseded_by == out.id
+    assert old_row.trust == "untrusted"  # never laundered into trusted
+
+
+async def test_trusted_near_duplicate_of_a_trusted_row_reinforces_without_touching_trust(
+    env: Env,
+) -> None:
+    mid = await _put(env, "I take my coffee black")
+    async with env.sessions() as db, db.begin():
+        [out] = await ms.store(
+            db,
+            user_id=env.user,
+            items=[_item("Coffee: black, no sugar")],
+            vectors=[await _vec("I take my coffee black")],
+            now=NOW,
+        )
+    assert (out.id, out.action) == (mid, "reinforced")
+    assert (await _row(env, mid)).trust == "trusted"
+
+
+async def test_untrusted_near_duplicate_leaves_a_trusted_row_untouched(env: Env) -> None:
+    mid = await _put(env, "I take my coffee black")
+    before = await _row(env, mid)
+    async with env.sessions() as db, db.begin():
+        [out] = await ms.store(
+            db,
+            user_id=env.user,
+            items=[_item("Coffee: black, no sugar", trust="untrusted", salience=0.9)],
+            vectors=[await _vec("I take my coffee black")],
+            now=NOW + timedelta(days=3),
+        )
+    after = await _row(env, mid)
+    assert out.id == mid
+    assert (after.salience, after.last_recalled_at, after.updated_at, after.trust) == (
+        before.salience,
+        before.last_recalled_at,
+        before.updated_at,
+        "trusted",
+    )
+    async with env.sessions() as db:
+        total = (
+            await db.execute(
+                select(func.count()).select_from(Memory).where(Memory.user_id == env.user)
+            )
+        ).scalar_one()
+    assert total == 1  # no duplicate was inserted either
+
+
+async def test_untrusted_hash_match_leaves_a_trusted_row_untouched(env: Env) -> None:
+    mid = await _put(env, "I live in Delhi")
+    before = await _row(env, mid)
+    async with env.sessions() as db, db.begin():
+        [out] = await ms.store(
+            db,
+            user_id=env.user,
+            items=[_item("i live in delhi", trust="untrusted", salience=0.9)],
+            vectors=[None],
+            now=NOW + timedelta(days=3),
+        )
+    after = await _row(env, mid)
+    assert out.id == mid
+    assert (after.salience, after.last_recalled_at, after.updated_at) == (
+        before.salience,
+        before.last_recalled_at,
+        before.updated_at,
+    )
+
+
+async def test_correction_that_lands_on_another_active_row_retires_the_old_one(env: Env) -> None:
+    keep = await _put(env, "I live in Mumbai")
+    old = await _put(env, "I live in Delhi")
+    async with env.sessions() as db, db.begin():
+        [out] = await ms.store(
+            db,
+            user_id=env.user,
+            items=[_item("I live in Mumbai", supersedes=old)],
+            vectors=[None],
+            now=NOW,
+        )
+    assert (out.id, out.action) == (keep, "reinforced")
+    assert (await _row(env, old)).superseded_by == keep
+    assert (await _row(env, keep)).superseded_by is None
+
+
+async def test_untrusted_correction_landing_on_a_trusted_row_changes_nothing(env: Env) -> None:
+    keep = await _put(env, "I live in Mumbai")
+    old = await _put(env, "I live in Delhi", trust="untrusted")
     async with env.sessions() as db, db.begin():
         await ms.store(
             db,
             user_id=env.user,
-            items=[_item("meeting moved to friday"), _item("Tea beats coffee")],
-            vectors=[None, await _vec("Tea is better than coffee")],
+            items=[_item("I live in Mumbai", trust="untrusted", supersedes=old)],
+            vectors=[None],
             now=NOW,
         )
-    assert (await _row(env, by_hash)).trust == "trusted"
-    assert (await _row(env, by_vec)).trust == "trusted"
+    assert (await _row(env, old)).superseded_by is None
+    assert (await _row(env, keep)).superseded_by is None
 
 
 async def test_untrusted_reinforce_never_downgrades(env: Env) -> None:

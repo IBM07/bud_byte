@@ -123,6 +123,20 @@ async def test_embed_failures_become_none(exc: Exception) -> None:
     assert gw.calls == 1
 
 
+async def test_embed_calls_carry_the_user_id_for_the_per_user_cap() -> None:
+    seen: list[str | None] = []
+
+    class Recording:
+        async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> object:
+            seen.append(user_id)
+            raise EmbeddingUnavailable("stop here")
+
+    uid = uuid4()
+    svc = _service(Recording())
+    assert await svc.embed_texts(uid, ["hi"], Lane.INTERACTIVE) is None
+    assert seen == [str(uid)]
+
+
 async def test_embed_skipped_when_embedder_not_ready() -> None:
     gw = _FailingGateway(EmbeddingUnavailable("x"))
     assert await _service(gw, ready=False).embed_texts(uuid4(), ["hi"], Lane.INTERACTIVE) is None
@@ -213,3 +227,121 @@ async def test_supersedes_survives_only_when_search_showed_the_old_memory(
     )  # fmt: skip
     [item] = stored
     assert item.supersedes == (old_id if shown else None)
+
+
+@pytest.mark.parametrize(
+    ("zone", "today"),
+    [
+        (None, "2026-12-13"),  # default UTC: 12:00Z
+        ("UTC", "2026-12-13"),
+        ("Pacific/Auckland", "2026-12-14"),  # 01:00 the next morning there
+        ("America/Los_Angeles", "2026-12-13"),
+        ("Not/AZone", "2026-12-13"),  # unknown names fall back to UTC instead of failing
+    ],
+)
+async def test_extraction_today_is_the_users_local_date(
+    monkeypatch: pytest.MonkeyPatch, zone: str | None, today: str
+) -> None:
+    from budbyte_api.llm.types import LLMRequest, LLMResult, Usage
+    from budbyte_api.memory import service as svc_mod
+    from budbyte_api.memory.extract import Extraction
+    from budbyte_api.redis_keys import RedisKeys
+
+    seen: list[str] = []
+
+    async def fake_search(*_a: object, **_k: object) -> list[object]:
+        return []
+
+    class Gw:
+        async def complete(self, req: LLMRequest) -> LLMResult:
+            seen.append(str(req.messages[0]["content"]))
+            item = Extraction(memories=[])
+            return LLMResult(item.model_dump_json(), item, "f", "m", "full", Usage(), 1)
+
+    monkeypatch.setattr(svc_mod, "search", fake_search)
+    svc = MemoryService(
+        cast(Any, lambda: _Tx()),
+        cast(LLMGateway, Gw()),
+        False,
+        cast(Any, None),
+        RedisKeys("t:"),
+        lambda: NOW,
+    )
+    kw: dict[str, Any] = {} if zone is None else {"timezone": zone}
+    await svc.extract_and_store(
+        uuid4(), "Lives in Mumbai now", channel="web", message_id="m", trust="trusted",
+        lane=Lane.INGEST, **kw,
+    )  # fmt: skip
+    assert f"Today is {today}." in seen[0]
+
+
+# --- trust: untrusted memories fade faster, and trust is never laundered by dedupe -----------
+
+
+def test_untrusted_half_life_is_halved() -> None:
+    assert half_life_days(0.5, 0, "untrusted") == pytest.approx(7.0)
+    assert half_life_days(0.5, 0, "trusted") == 14.0
+    assert half_life_days(0.5, 0) == 14.0
+
+
+def test_untrusted_strength_fades_faster_than_trusted() -> None:
+    created = NOW - timedelta(days=7)
+    untrusted = strength(0.5, 0, created, None, False, NOW, "untrusted")
+    assert untrusted == pytest.approx(0.5)  # one (halved) half-life
+    assert strength(0.5, 0, created, None, False, NOW, "trusted") > untrusted
+
+
+def test_pinned_untrusted_is_still_one() -> None:
+    assert strength(0.5, 0, NOW - timedelta(days=900), None, True, NOW, "untrusted") == 1.0
+
+
+def test_strength_sql_halves_the_untrusted_half_life() -> None:
+    from budbyte_api.memory.strength import STRENGTH_SQL
+
+    assert "m.trust = 'untrusted'" in STRENGTH_SQL
+
+
+@pytest.mark.parametrize(
+    ("item", "nearest", "expected"),
+    [
+        ("trusted", "untrusted", "supersede"),  # the user's own words replace the unverified row
+        ("trusted", "trusted", "reinforce"),
+        ("untrusted", "untrusted", "reinforce"),
+        ("untrusted", "trusted", "skip"),  # untrusted text never touches a trusted row
+    ],
+)
+def test_vector_dedupe_decision(item: str, nearest: str, expected: str) -> None:
+    from budbyte_api.memory.store import vector_dedupe_decision
+
+    assert vector_dedupe_decision(item, nearest) == expected  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("item", "existing", "expected"),
+    [
+        ("trusted", "untrusted", "reinforce"),  # byte-identical text: safe to upgrade
+        ("trusted", "trusted", "reinforce"),
+        ("untrusted", "untrusted", "reinforce"),
+        ("untrusted", "trusted", "skip"),
+    ],
+)
+def test_hash_dedupe_decision(item: str, existing: str, expected: str) -> None:
+    from budbyte_api.memory.store import hash_dedupe_decision
+
+    assert hash_dedupe_decision(item, existing) == expected  # type: ignore[arg-type]
+
+
+def _new(trust: str) -> Any:
+    from budbyte_api.memory.types import NewMemory
+
+    return NewMemory("fact", "x", 0.5, trust, "web")  # type: ignore[arg-type]
+
+
+def test_vector_reinforce_never_changes_trust_but_hash_reinforce_may_upgrade() -> None:
+    from budbyte_api.memory.store import reinforce_values
+
+    assert "trust" not in reinforce_values(_new("trusted"), None, None, NOW, upgrade_trust=False)
+    assert reinforce_values(_new("trusted"), None, None, NOW, upgrade_trust=True)["trust"] == (
+        "trusted"
+    )
+    assert "trust" not in reinforce_values(_new("untrusted"), None, None, NOW, upgrade_trust=True)

@@ -100,10 +100,22 @@ def _system(gw: FakeGateway) -> str:
     return gw.by_task("agent")[0].messages[0]["content"]
 
 
+def save_tz(mem: FakeMemory) -> object:
+    return mem.calls[0].get("timezone")
+
+
+async def test_save_passes_the_users_time_zone_for_the_extraction_date() -> None:
+    gw, mem = FakeGateway(), FakeMemory(saved=["x"])
+    await _run(gw, mem, "memory_save", "remember my sister is Dana", timezone="Asia/Dubai")
+    assert save_tz(mem) == "Asia/Dubai"
+
+
 async def test_save_confirms_and_marks_memory_saved() -> None:
     gw, mem = FakeGateway(), FakeMemory(saved=["Sister is Dana"])
     done = await _run(gw, mem, "memory_save", "remember my sister is Dana", trust="untrusted")
     assert done.memory_saved is True
+    assert done.memory_mode == "saved"
+    assert save_tz(mem) == "UTC"
     save = mem.calls[0]
     assert (save["lane"], save["channel"], save["trust"]) == (
         Lane.INTERACTIVE,
@@ -178,6 +190,7 @@ async def test_forget_yields_actions_on_done_and_history() -> None:
     call = mem.calls[-1]
     assert (call["k"], call["min_cos"], call["touch"]) == (FORGET_K, FORGET_MIN_COS, False)
     assert done.memory_saved is False
+    assert done.memory_mode == "forget"
     assert "tap the button" in _system(gw)
     buddy = (await history(graph, USER))[-1]
     assert buddy["role"] == "buddy"

@@ -60,6 +60,7 @@ class IngestMemory(Protocol):
         message_id: str | None,
         trust: Trust,
         lane: Lane,
+        timezone: str,
     ) -> Sequence[_Saved]: ...
 
 
@@ -89,6 +90,7 @@ async def handle_ingest(job: Job, memory: IngestMemory, redis: Redis, keys: Redi
             message_id=str(job["message_id"]) if job.get("message_id") else None,
             trust=trust,
             lane=Lane.INGEST,
+            timezone=str(job.get("timezone") or "UTC"),  # jobs queued before this field: UTC
         )
     except (QuotaExhausted, AllProvidersFailed) as exc:
         # Retrying would only burn quota; the message simply is not extracted.

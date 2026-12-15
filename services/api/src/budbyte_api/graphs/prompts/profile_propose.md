@@ -5,7 +5,7 @@ How to write it:
 - Add or adjust only what the memories clearly support. If you are unsure, leave it out.
 - Use these sections, in this order, and only the ones that have content: `## About`, `## People`, `## Preferences`, `## Routines`. If the user already uses other headings, keep them.
 - Short bullet points, plain and warm. One fact per bullet. No guesses, advice, jargon or cheerleading.
-- Keep the whole profile under 2000 characters.
+- Keep the whole profile under 4000 characters.
 - If nothing in the memories is new, or the profile already says it, set changed to false and return the current profile unchanged as markdown.
 - reason: one short sentence (at most 200 characters) saying what you changed, in plain words, for the user to read. Empty when changed is false.
 

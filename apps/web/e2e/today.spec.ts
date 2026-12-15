@@ -17,6 +17,14 @@ test.describe("Today", () => {
     await expect(page.getByText("Apps you had open:")).toHaveCount(0);
   });
 
+  test("an episodes failure shows no card instead of failing the page", async ({ page, mock }) => {
+    await mock.set({ episodesError: true });
+    await page.goto("/today");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(/, Sam\.$/);
+    await expect(page.getByRole("checkbox", { name: /Call Sam about the weekend/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Continue in chat" })).toHaveCount(0);
+  });
+
   test("an account without a name is greeted without one", async ({ page, mock }) => {
     await mock.set({ displayName: "" });
     await page.goto("/today");

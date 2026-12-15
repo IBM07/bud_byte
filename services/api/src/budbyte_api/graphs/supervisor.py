@@ -210,6 +210,7 @@ async def run_turn(
         # False when the node failed (mode unavailable): background ingest retries extraction.
         memory_saved=mem is not None and mem.get("mode") == "saved",
         user_at=sent["at"] if sent else "",
+        memory_mode=mem.get("mode") if mem is not None else None,
     )
 
 

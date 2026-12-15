@@ -35,6 +35,7 @@ from budbyte_api.queue import Lane
 log = structlog.get_logger()
 
 MAX_MARKDOWN = 4000
+NEAR_LIMIT = 3800  # past this there is no room left to add anything: do not ask the LLM
 MIN_SALIENCE = 0.6
 MAX_MEMORIES = 30
 REVISION_LIMIT = 10
@@ -55,7 +56,7 @@ class ProposalNotFound(Exception):  # noqa: N818 - public name used by routes (t
 
 class ProfileDraft(BaseModel):
     changed: bool
-    markdown: str = Field(max_length=2000)
+    markdown: str = Field(max_length=MAX_MARKDOWN)
     reason: str = Field(max_length=200)
 
 
@@ -353,6 +354,9 @@ class ProfileService:
         current, version = (row[0], row[1]) if row else ("", 0)
         if not memories:
             log.info("profile.propose_no_memories")
+            return
+        if len(current) > NEAR_LIMIT:
+            log.info("profile.propose_at_limit", length=len(current))
             return
         req = propose_request(current, memories, user_id=str(user_id))
         try:

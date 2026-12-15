@@ -44,6 +44,7 @@ EMBEDDINGS = {
     "dims": 384,
     "max_batch": 50,
     "daily_limit": 5000,
+    "per_user_daily_limit": 500,
 }
 
 CHAINS = ChainConfig.model_validate(
@@ -875,6 +876,51 @@ async def test_embed_daily_limit_raises_quota_exhausted(
     assert info.value.retry_at.day == 2  # next UTC midnight
     assert route.call_count == 2  # the third call never reached the provider
     assert await fake_redis.ttl(rkeys.embed_calls("1970-01-01")) > 0
+
+
+@respx.mock
+async def test_embed_per_user_daily_cap_degrades_one_user_without_touching_others(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    route = respx.post(CF_EMBED).mock(side_effect=cf_reply)
+    gw = gateway(
+        http,
+        clock,
+        rkeys,
+        fake_redis,
+        settings=cf_settings(),
+        chains=embed_chains(per_user_daily_limit=2),
+    )
+    await gw.embed(["a"], user_id="u1", lane=Lane.INTERACTIVE)
+    await gw.embed(["b"], user_id="u1", lane=Lane.INTERACTIVE)
+    with pytest.raises(EmbeddingUnavailable):
+        await gw.embed(["c"], user_id="u1", lane=Lane.INTERACTIVE)
+    assert route.call_count == 2  # the third call never reached the provider
+    await gw.embed(["d"], user_id="u2", lane=Lane.INTERACTIVE)  # another user is unaffected
+    await gw.embed(["e"], user_id=None, lane=Lane.INTERACTIVE)  # system calls have no user cap
+    await gw.embed(["f"], user_id=None, lane=Lane.INTERACTIVE)
+    await gw.embed(["g"], user_id=None, lane=Lane.INTERACTIVE)
+    assert await fake_redis.ttl(rkeys.embed_user_calls("1970-01-01", "u1")) > 0
+
+
+@respx.mock
+async def test_embed_per_user_counter_resets_on_the_next_utc_day(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(CF_EMBED).mock(side_effect=cf_reply)
+    gw = gateway(
+        http,
+        clock,
+        rkeys,
+        fake_redis,
+        settings=cf_settings(),
+        chains=embed_chains(per_user_daily_limit=1),
+    )
+    await gw.embed(["a"], user_id="u1", lane=Lane.INTERACTIVE)
+    with pytest.raises(EmbeddingUnavailable):
+        await gw.embed(["b"], user_id="u1", lane=Lane.INTERACTIVE)
+    clock.now += 86400
+    await gw.embed(["c"], user_id="u1", lane=Lane.INTERACTIVE)
 
 
 @respx.mock

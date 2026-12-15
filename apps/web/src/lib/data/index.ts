@@ -21,6 +21,7 @@ import {
   mapProfile,
   mapUser,
 } from "./map";
+import { collectPages, isSoftFailure, MEMORY_PAGE_SIZE, pagePath, type Page } from "./paging";
 import { seed } from "./seed";
 import type {
   ActivityData,
@@ -52,12 +53,32 @@ async function load(latency: number) {
   return { ...seed(now), now };
 }
 
+/**
+ * The "where was I" card. null = no episode yet (a 401 was ruled out by requireMe a moment ago),
+ * and also an API failure: the card may summarise with an LLM inline, so it must never take the
+ * whole Today page down with it.
+ */
+async function latestEpisode(): Promise<ApiEpisode | null> {
+  try {
+    return await apiGet<ApiEpisode | null>("/episodes/latest");
+  } catch (error) {
+    if (isSoftFailure(error)) return null;
+    throw error;
+  }
+}
+
+/** Every memory, following next_cursor (500 per page, at most 10 pages). null = no session. */
+async function allMemories(): Promise<ApiMemory[] | null> {
+  const base = `/memories?limit=${MEMORY_PAGE_SIZE}`;
+  const got = await collectPages((cursor) => apiGet<Page<ApiMemory>>(pagePath(base, cursor)));
+  return got ? got.items : null;
+}
+
 export async function getHome(): Promise<HomeData> {
   const me = await requireMe();
   const [s, episode, recent] = await Promise.all([
     load(LATENCY_MS.normal),
-    // null = no episode yet (a 401 was ruled out by requireMe a moment ago).
-    apiGet<ApiEpisode | null>("/episodes/latest"),
+    latestEpisode(),
     apiGet<{ items: ApiMemory[] }>("/memories?limit=3"),
   ]);
   if (!recent) redirect("/sign-in?expired=1");
@@ -85,20 +106,17 @@ export async function getPendingApprovalCount(): Promise<number> {
 
 export async function listMemories(): Promise<Memory[]> {
   await requireMe();
-  const page = await apiGet<{ items: ApiMemory[] }>("/memories?limit=500");
-  if (!page) redirect("/sign-in?expired=1");
-  return page.items.map(mapMemory);
+  const items = await allMemories();
+  if (!items) redirect("/sign-in?expired=1");
+  return items.map(mapMemory);
 }
 
 /** Memory screen: every memory plus the profile document and BudByte's pending edit. */
 export async function getMemoryData(): Promise<MemoryData> {
   const me = await requireMe();
-  const [page, profile] = await Promise.all([
-    apiGet<{ items: ApiMemory[] }>("/memories?limit=500"),
-    apiGet<ApiProfile>("/profile"),
-  ]);
-  if (!page || !profile) redirect("/sign-in?expired=1");
-  return { now: Date.now(), timezone: me.timezone, memories: page.items.map(mapMemory), profile: mapProfile(profile) };
+  const [items, profile] = await Promise.all([allMemories(), apiGet<ApiProfile>("/profile")]);
+  if (!items || !profile) redirect("/sign-in?expired=1");
+  return { now: Date.now(), timezone: me.timezone, memories: items.map(mapMemory), profile: mapProfile(profile) };
 }
 
 export async function listCommitments(): Promise<Commitment[]> {

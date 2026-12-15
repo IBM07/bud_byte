@@ -66,6 +66,7 @@ class EmbedConfig(BaseModel):
     dims: int = Field(gt=0)
     max_batch: int = Field(gt=0)
     daily_limit: int = Field(gt=0)  # provider calls per UTC day
+    per_user_daily_limit: int = Field(gt=0)  # provider calls per user per UTC day
 
     @field_validator("model", mode="before")
     @classmethod

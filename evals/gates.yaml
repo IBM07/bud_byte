@@ -10,3 +10,5 @@ extract_memory:
   f1: {min: 0.75}
 where_was_i:
   pass_rate: {min: 0.8}
+profile_propose:
+  pass_rate: {min: 0.8}

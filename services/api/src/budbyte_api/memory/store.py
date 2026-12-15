@@ -8,7 +8,7 @@ import binascii
 import hashlib
 import json
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import Boolean, case, func, literal, literal_column, select, text, update
@@ -18,7 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from budbyte_api.db_types import to_literal
 from budbyte_api.memory.config import DEDUPE_COS
 from budbyte_api.memory.strength import strength
-from budbyte_api.memory.types import DuplicateMemory, MemoryView, NewMemory, StoreOutcome
+from budbyte_api.memory.types import (
+    DuplicateMemory,
+    MemoryView,
+    NewMemory,
+    StoreOutcome,
+    Trust,
+)
 from budbyte_api.models import Memory
 
 MAX_CONTENT = 500
@@ -62,26 +68,52 @@ def decode_cursor(cursor: str) -> tuple[datetime, UUID]:
 # --- store -------------------------------------------------------------------------------
 
 _NEAREST_SQL = text(
-    """SELECT id, 1 - (embedding <=> CAST(:v AS vector)) AS cos FROM memories
+    """SELECT id, trust, 1 - (embedding <=> CAST(:v AS vector)) AS cos FROM memories
 WHERE user_id = :uid AND superseded_by IS NULL AND embedding IS NOT NULL
 ORDER BY embedding <=> CAST(:v AS vector) LIMIT 1"""
 )
 
 
-def _reinforce_values(
-    item: NewMemory, vector: list[float] | None, embed_model: str | None, now: datetime
+DedupeDecision = Literal["reinforce", "supersede", "skip"]
+
+
+def vector_dedupe_decision(item_trust: Trust, nearest_trust: str) -> DedupeDecision:
+    """What a near-duplicate (cos >= DEDUPE_COS) does to the nearest active row.
+
+    Near is not identical, so trust is never laundered through it: the user's own words
+    replace an untrusted row (the row is superseded, not upgraded), and untrusted text never
+    touches a trusted row at all."""
+    if item_trust == "untrusted":
+        return "skip" if nearest_trust == "trusted" else "reinforce"
+    return "supersede" if nearest_trust == "untrusted" else "reinforce"
+
+
+def hash_dedupe_decision(item_trust: Trust, existing_trust: str) -> Literal["reinforce", "skip"]:
+    """Identical text: a trusted item may upgrade an untrusted row (the bytes are what the user
+    wrote); an untrusted item never reinforces a trusted row."""
+    return "skip" if item_trust == "untrusted" and existing_trust == "trusted" else "reinforce"
+
+
+def reinforce_values(
+    item: NewMemory,
+    vector: list[float] | None,
+    embed_model: str | None,
+    now: datetime,
+    *,
+    upgrade_trust: bool,
 ) -> dict[str, Any]:
     """SET clause shared by every reinforce path (UPDATE and ON CONFLICT DO UPDATE).
 
-    A trusted item upgrades an untrusted row and nothing ever downgrades one. A row that
-    still lacks an embedding adopts the supplied one.
+    ``upgrade_trust`` is True only for byte-identical text (the hash path): a trusted item then
+    upgrades an untrusted row. Nothing ever downgrades one. A row that still lacks an
+    embedding adopts the supplied one.
     """
     values: dict[str, Any] = {
         "salience": func.least(1.0, func.greatest(Memory.salience, item.salience) + REINFORCE_BUMP),
         "updated_at": now,
         "last_recalled_at": now,
     }
-    if item.trust == "trusted":
+    if upgrade_trust and item.trust == "trusted":
         values["trust"] = "trusted"
     if vector is not None:
         values["embed_model"] = case(
@@ -101,23 +133,43 @@ async def _reinforce(
     vector: list[float] | None,
     embed_model: str | None,
     now: datetime,
+    *,
+    upgrade_trust: bool,
 ) -> None:
     await db.execute(
         update(Memory)
         .where(Memory.user_id == user_id, Memory.id == memory_id)
-        .values(**_reinforce_values(item, vector, embed_model, now))
+        .values(**reinforce_values(item, vector, embed_model, now, upgrade_trust=upgrade_trust))
     )
 
 
 async def _active_by_hash(db: AsyncSession, user_id: UUID, content_hash: str) -> UUID | None:
+    found = await _active_by_hash_trust(db, user_id, content_hash)
+    return None if found is None else found[0]
+
+
+async def _active_by_hash_trust(
+    db: AsyncSession, user_id: UUID, content_hash: str
+) -> tuple[UUID, str] | None:
     result = await db.execute(
-        select(Memory.id).where(
+        select(Memory.id, Memory.trust).where(
             Memory.user_id == user_id,
             Memory.content_hash == content_hash,
             Memory.superseded_by.is_(None),
         )
     )
-    return result.scalar_one_or_none()
+    row = result.first()
+    return None if row is None else (row.id, row.trust)
+
+
+async def _mark_superseded(
+    db: AsyncSession, user_id: UUID, old_id: UUID, new_id: UUID, now: datetime
+) -> None:
+    await db.execute(
+        update(Memory)
+        .where(Memory.user_id == user_id, Memory.id == old_id, Memory.id != new_id)
+        .values(superseded_by=new_id, updated_at=now)
+    )
 
 
 async def _may_supersede(db: AsyncSession, user_id: UUID, item: NewMemory) -> bool:
@@ -174,18 +226,21 @@ async def _store_one(
     row = _row(user_id, item, content, content_hash, vector, embed_model, now)
 
     if await _may_supersede(db, user_id, item):
-        existing = await _active_by_hash(db, user_id, content_hash)
-        if existing is not None:  # same text already active: the unique index forbids a twin
-            await _reinforce(db, user_id, existing, item, vector, embed_model, now)
+        found = await _active_by_hash_trust(db, user_id, content_hash)
+        if found is not None:  # same text already active: the unique index forbids a twin
+            existing, existing_trust = found
+            if hash_dedupe_decision(item.trust, existing_trust) == "skip":
+                return StoreOutcome(existing, "reinforced")  # untrusted never touches trusted
+            await _reinforce(
+                db, user_id, existing, item, vector, embed_model, now, upgrade_trust=True
+            )
+            # A correction that lands on another active row B retires the old row A too.
+            await _mark_superseded(db, user_id, item.supersedes, existing, now)  # type: ignore[arg-type]
             return StoreOutcome(existing, "reinforced")
         new_id = (
             await db.execute(pg_insert(Memory).values(**row).returning(Memory.id))
         ).scalar_one()
-        await db.execute(
-            update(Memory)
-            .where(Memory.user_id == user_id, Memory.id == item.supersedes)
-            .values(superseded_by=new_id, updated_at=now)
-        )
+        await _mark_superseded(db, user_id, item.supersedes, new_id, now)  # type: ignore[arg-type]
         return StoreOutcome(new_id, "superseded")
 
     if vector is not None and vector_dedupe:
@@ -193,16 +248,33 @@ async def _store_one(
             await db.execute(_NEAREST_SQL, {"uid": user_id, "v": to_literal(vector)})
         ).first()
         if nearest is not None and float(nearest.cos) >= DEDUPE_COS:
-            await _reinforce(db, user_id, nearest.id, item, vector, embed_model, now)
-            return StoreOutcome(nearest.id, "reinforced")
+            decision = vector_dedupe_decision(item.trust, nearest.trust)
+            if decision == "skip":
+                return StoreOutcome(nearest.id, "reinforced")
+            if decision == "reinforce":
+                await _reinforce(
+                    db, user_id, nearest.id, item, vector, embed_model, now, upgrade_trust=False
+                )
+                return StoreOutcome(nearest.id, "reinforced")
+            # "supersede": keep the user's own text as a new trusted row and retire the
+            # untrusted look-alike. Identical text already active falls to the hash path below.
+            if await _active_by_hash(db, user_id, content_hash) is None:
+                new_id = (
+                    await db.execute(pg_insert(Memory).values(**row).returning(Memory.id))
+                ).scalar_one()
+                await _mark_superseded(db, user_id, nearest.id, new_id, now)
+                return StoreOutcome(new_id, "superseded")
 
+    existing_row = await _active_by_hash_trust(db, user_id, content_hash)
+    if existing_row is not None and hash_dedupe_decision(item.trust, existing_row[1]) == "skip":
+        return StoreOutcome(existing_row[0], "reinforced")
     stmt = (
         pg_insert(Memory)
         .values(**row)
         .on_conflict_do_update(
             index_elements=["user_id", "content_hash"],
             index_where=text("superseded_by IS NULL"),
-            set_=_reinforce_values(item, vector, embed_model, now),
+            set_=reinforce_values(item, vector, embed_model, now, upgrade_trust=True),
         )
         .returning(Memory.id, literal_column("(xmax = 0)", Boolean).label("inserted"))
     )
@@ -248,7 +320,7 @@ def view(m: Memory, now: datetime) -> MemoryView:
         created_at=m.created_at,
         last_recalled_at=m.last_recalled_at,
         strength=strength(
-            m.salience, m.recall_count, m.created_at, m.last_recalled_at, m.pinned, now
+            m.salience, m.recall_count, m.created_at, m.last_recalled_at, m.pinned, now, m.trust
         ),
         embedded=m.embedding is not None,
     )

@@ -22,6 +22,7 @@ EMBEDDINGS = {
     "dims": 384,
     "max_batch": 50,
     "daily_limit": 5000,
+    "per_user_daily_limit": 500,
 }
 
 CHAINS = ChainConfig.model_validate(

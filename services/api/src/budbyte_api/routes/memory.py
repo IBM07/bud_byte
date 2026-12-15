@@ -22,6 +22,8 @@ router = APIRouter(tags=["memory"])
 MEMORY_WRITE_LIMIT = 60  # per user per rate window, shared by every memory/profile mutation
 MEMORY_WRITE_SCOPE = "memwrite"
 MEMORY_WRITE_WINDOW = 60  # seconds: a true 60 per minute
+MEMORY_SEARCH_SCOPE = "memsearch"
+MEMORY_SEARCH_LIMIT = 30  # per user per minute: every search spends an embedding call
 MAX_CONTENT = 300
 
 CurrentUser = Annotated[User, Depends(current_user)]
@@ -137,11 +139,19 @@ async def list_memories(
 
 @router.get("/memories/search", response_model=list[MemorySearchOut])
 async def search_memories(
+    request: Request,
     user: CurrentUser,
     memory: Memory,
     q: Annotated[str, Query(min_length=1, max_length=500)],
     k: Annotated[int, Query(ge=1, le=20)] = 10,
 ) -> list[MemorySearchOut]:
+    await check_rate(
+        request,
+        MEMORY_SEARCH_SCOPE,
+        str(user.id),
+        MEMORY_SEARCH_LIMIT,
+        window=MEMORY_WRITE_WINDOW,
+    )
     # touch=False: browsing the Memory screen must not make a memory look recently used.
     hits = await memory.recall(user.id, q, k=k, touch=False)
     return [_search_out(h) for h in hits]

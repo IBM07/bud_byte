@@ -68,3 +68,11 @@ async def test_card_without_started_at_and_channels_is_nullable(h: Harness) -> N
     assert body["started_at"] is None
     assert body["channels"] == []
     assert body["summary"] is None
+
+
+async def test_latest_is_rate_limited_to_20_per_minute(h: Harness) -> None:
+    for _ in range(20):
+        assert (await h.client.get("/episodes/latest")).status_code == 200
+    assert (await h.client.get("/episodes/latest")).status_code == 429
+    key = h.app.state.keys.auth_rate("episode", str(h.user.id))
+    assert 0 < await h.app.state.redis.ttl(key) <= 60

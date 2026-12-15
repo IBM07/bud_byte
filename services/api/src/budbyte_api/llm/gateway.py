@@ -270,7 +270,9 @@ class Gateway:
 
     async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
         """Embed ``texts`` with the one configured model. No fallback: any provider failure
-        raises ``EmbeddingUnavailable``; the daily call limit raises ``QuotaExhausted``.
+        raises ``EmbeddingUnavailable`` (so does one user passing ``per_user_daily_limit``); the
+        global daily call limit raises ``QuotaExhausted``. ``user_id`` only drives that per-user
+        cap, never the user's LLM credits.
         ``lane`` is reserved for future lane priority."""
         cfg = self._chains.embeddings
         embedder = self._embedder
@@ -283,7 +285,10 @@ class Gateway:
             if offline:
                 vectors.extend(await embedder.embed(batch))
                 continue
-            # The daily counter is bumped before the call on purpose: it counts provider attempts.
+            # The daily counters are bumped before the call on purpose: they count provider
+            # attempts. The user's own cap goes first so an abuser never spends the shared one.
+            if user_id is not None:
+                await self._embed_user_gate(user_id, cfg.per_user_daily_limit)
             await self._embed_gate(cfg.model, cfg.daily_limit)
             try:
                 vectors.extend(await embedder.embed(batch))
@@ -292,6 +297,20 @@ class Gateway:
                 raise EmbeddingUnavailable(f"embedding failed ({exc.reason})") from exc
             await self._embed_recorded(cfg.model, batch)
         return EmbedResult(vectors=vectors, model=embedder.model, provider=embedder.provider)
+
+    async def _embed_user_gate(self, user_id: str, limit: int) -> None:
+        day = datetime.fromtimestamp(self._clock(), UTC).strftime("%Y-%m-%d")
+        key = self._keys.embed_user_calls(day, user_id)
+        try:
+            used = int(await self._redis.incr(key))
+            await self._redis.expire(key, 2 * 86400)
+        except Exception:
+            log.warning("llm_embed_user_counter_failed")  # fail open, like the global counter
+            return
+        if used > limit:
+            # Callers degrade to keyword search; no QuotaExhausted, which means "no LLM at all".
+            log.info("llm_embed_user_capped")
+            raise EmbeddingUnavailable("per-user daily embedding limit reached")
 
     async def _embed_gate(self, step: Step, daily_limit: int) -> None:
         if await self._cooling(step.provider, step.model):

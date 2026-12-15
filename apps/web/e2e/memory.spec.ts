@@ -5,6 +5,12 @@ import { expect, test } from "./fixtures";
 const toasts = (page: Page) => page.getByRole("region", { name: /Notifications/ });
 
 test.describe("Memory", () => {
+  test("follows next_cursor so a list longer than one page is complete", async ({ page, mock }) => {
+    await mock.set({ memoryPageCap: 4 }); // 9 seeded memories arrive as 4 + 4 + 1
+    await page.goto("/memory");
+    await expect(page.getByRole("main").getByRole("article")).toHaveCount(9);
+  });
+
   test("search narrows the list and marks matches", async ({ page }) => {
     await page.goto("/memory");
     const main = page.getByRole("main");

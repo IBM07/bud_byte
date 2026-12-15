@@ -17,6 +17,7 @@ from uuid import UUID
 
 import structlog
 from pydantic import BaseModel, Field, ValidationError
+from redis.asyncio import Redis
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -32,6 +33,7 @@ from budbyte_api.llm.types import (
 )
 from budbyte_api.models import Episode
 from budbyte_api.queue import Lane
+from budbyte_api.redis_keys import RedisKeys
 
 log = structlog.get_logger()
 
@@ -41,6 +43,7 @@ HISTORY_LIMIT = 200
 TURN_CHARS = 500  # per turn sent to the model
 MAX_TRANSCRIPT_CHARS = 12_000
 OPEN_INDEX = "uq_episodes_one_open"
+SUMMARY_FAILURE_TTL_S = 600  # an inline summary that failed is not retried for 10 minutes
 TOUCH_ATTEMPTS = 3  # concurrent first touches race on the one-open unique index
 
 
@@ -295,7 +298,11 @@ class EpisodeTracker:
         *,
         gap_minutes: int,
         history_loader: HistoryLoader | None,
+        redis: Redis | None = None,
+        keys: RedisKeys | None = None,
     ) -> None:
+        self._redis = redis
+        self._keys = keys
         self._store = store
         self._gateway = gateway
         self._clock = clock
@@ -346,8 +353,34 @@ class EpisodeTracker:
                     open_threads=target.open_threads,
                 ),
             )
+        if await self._recently_failed(user_id, target):
+            return _card(target, None)  # no LLM call: it failed moments ago for this very state
         summary = await self._summarize(user_id, target, Lane.INTERACTIVE, now)
         return _card(target, summary)
+
+    def _failure_key(self, user_id: UUID, row: EpisodeRow) -> str | None:
+        if self._redis is None or self._keys is None:
+            return None
+        return self._keys.episode_summary_failed(str(user_id), str(row.id), row.last_message_id)
+
+    async def _recently_failed(self, user_id: UUID, row: EpisodeRow) -> bool:
+        key = self._failure_key(user_id, row)
+        if key is None or self._redis is None:
+            return False
+        try:
+            return await self._redis.get(key) is not None
+        except Exception:
+            log.warning("episode.failure_cache_unavailable")  # fail open: just try the LLM
+            return False
+
+    async def _remember_failure(self, user_id: UUID, row: EpisodeRow) -> None:
+        key = self._failure_key(user_id, row)
+        if key is None or self._redis is None:
+            return
+        try:
+            await self._redis.set(key, "1", ex=SUMMARY_FAILURE_TTL_S)
+        except Exception:
+            log.warning("episode.failure_cache_unavailable")
 
     async def summarize(self, user_id: UUID, episode_id: UUID) -> None:
         """Job handler. Skips an episode that is gone or already summarised for its last message."""
@@ -386,6 +419,8 @@ class EpisodeTracker:
             )
         except (QuotaExhausted, AllProvidersFailed, ValidationError) as exc:
             log.info("episode.summarize_unavailable", error=type(exc).__name__)
+            if lane is Lane.INTERACTIVE:  # the inline path is what a page load can hammer
+                await self._remember_failure(user_id, row)
             return None
         await self._store.save_summary(
             user_id,

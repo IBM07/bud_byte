@@ -80,6 +80,15 @@ async def test_stores_with_the_job_fields(
     assert call["lane"] is Lane.INGEST
 
 
+async def test_the_users_time_zone_reaches_extraction_and_old_jobs_default_to_utc(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys
+) -> None:
+    mem = FakeMemory()
+    await handle_ingest(_job(timezone="Asia/Dubai"), mem, fake_redis, keys)
+    await handle_ingest(_job(), mem, fake_redis, keys)  # queued before the field existed
+    assert [c["timezone"] for c in mem.calls] == ["Asia/Dubai", "UTC"]
+
+
 async def test_skip_extract_still_backfills_but_does_not_extract(
     fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys
 ) -> None:
