@@ -99,6 +99,9 @@ def _episode_block(card: EpisodeCard | None) -> str:
     return "<episode>\n" + "\n".join(lines) + "\n</episode>"
 
 
+AMBIENT_NOTE = ' note="possibly relevant: use one only if the message is about it"'
+
+
 def memory_block(memory: MemoryContext | None) -> str:
     """The data the buddy may use. Empty when there is nothing to show."""
     if memory is None:
@@ -119,7 +122,10 @@ def memory_block(memory: MemoryContext | None) -> str:
     if saved:
         lines += ["<just_saved>", *(f"- {_clean(c)}" for c in saved), "</just_saved>"]
     if items or memory.get("mode") in ("recall", "forget"):
-        lines.append("<memories>")
+        # Ambient memories were picked for relevance, not asked for: say so, so the buddy
+        # mentions one only when the message is really about it.
+        ambient = memory.get("mode") == "ambient"
+        lines.append(f"<memories{AMBIENT_NOTE if ambient else ''}>")
         for it in items:
             flag = ", unverified" if it["trust"] == "untrusted" else ""
             lines.append(f"- ({it['kind']}, saved {it['when']}{flag}) {_clean(it['content'])}")

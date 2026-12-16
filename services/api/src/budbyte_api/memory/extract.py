@@ -20,22 +20,83 @@ from budbyte_api.queue import Lane
 MAX_TEXT_CHARS = 2000
 MIN_CHARS = 12
 _PUNCT = re.compile(r"[^\w\s]")
+_STRETCH = re.compile(r"([a-z])\1{2,}")
+# A message made only of these phrases (in any mix: "ok cool thanks", "hey there buddy")
+# carries nothing to remember and nothing to recall.
 _SMALL_TALK = frozenset(
     {
+        # greetings and goodbyes
         "hi",
+        "hii",
+        "hiya",
         "hello",
         "hey",
+        "yo",
+        "sup",
+        "morning",
+        "good morning",
+        "gm",
+        "good afternoon",
+        "good evening",
+        "good night",
+        "night",
+        "gn",
+        "bye",
+        "brb",
+        "gtg",
+        "ttyl",
+        "see you",
+        "later",
+        # how are you
+        "how are you",
+        "how r u",
+        "hows it going",
+        "how is it going",
+        "whats up",
+        "whats new",
+        "you there",
+        "are you there",
+        # thanks and acknowledgements
         "thanks",
         "thank you",
+        "thx",
+        "ty",
+        "cheers",
+        "so much",
+        "a lot",
         "ok",
         "okay",
+        "k",
+        "kk",
         "cool",
+        "nice",
+        "nice one",
+        "great",
+        "awesome",
+        "perfect",
+        "got it",
+        "sounds good",
+        "no worries",
+        "np",
         "lol",
-        "good morning",
-        "good night",
-        "bye",
+        "haha",
+        "hmm",
+        "yes",
+        "no",
+        "yep",
+        "nope",
+        "yeah",
+        # fillers and names for the bot
+        "there",
+        "again",
+        "buddy",
+        "bud",
+        "mate",
+        "friend",
+        "budbyte",
     }
 )
+_MAX_PHRASE_WORDS = max(len(p.split()) for p in _SMALL_TALK)
 
 
 class ExtractedMemory(BaseModel):
@@ -49,12 +110,29 @@ class Extraction(BaseModel):
     memories: list[ExtractedMemory] = Field(default_factory=lambda: [], max_length=5)
 
 
+def is_small_talk(text: str) -> bool:
+    """A bare greeting, thanks or command: nothing to remember and nothing to recall."""
+    stripped = text.strip()
+    if not stripped or stripped.startswith("/"):
+        return True
+    words = _STRETCH.sub(r"\1", _PUNCT.sub("", stripped.lower())).split()
+    return bool(words) and _all_small_talk(words)
+
+
+def _all_small_talk(words: list[str]) -> bool:
+    """Whether the words split cleanly into small-talk phrases."""
+    ends = [True] + [False] * len(words)  # ends[i]: words[:i] splits cleanly
+    for i in range(1, len(words) + 1):
+        for n in range(1, min(_MAX_PHRASE_WORDS, i) + 1):
+            if ends[i - n] and " ".join(words[i - n : i]) in _SMALL_TALK:
+                ends[i] = True
+                break
+    return ends[-1]
+
+
 def worth_extracting(text: str) -> bool:
     """Cheap pre-filter: skip commands, tiny messages and bare greetings (no LLM call)."""
-    stripped = text.strip()
-    if len(stripped) < MIN_CHARS or stripped.startswith("/"):
-        return False
-    return _PUNCT.sub("", stripped.lower()).strip() not in _SMALL_TALK
+    return len(text.strip()) >= MIN_CHARS and not is_small_talk(text)
 
 
 def extract_request(

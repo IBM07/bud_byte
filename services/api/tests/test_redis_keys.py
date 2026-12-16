@@ -17,6 +17,8 @@ def test_every_key_carries_the_prefix() -> None:
         k.user_credits("2026-11-29", "u1"),
         k.llm_cache("d"),
         k.embed_calls("2026-12-13"),
+        k.rerank_calls("2026-12-16"),
+        k.rerank_user_calls("2026-12-16", "u1"),
         k.profile_propose_lock("u1"),
     ]
     assert all(key.startswith("prod:") for key in keys)
@@ -31,3 +33,5 @@ def test_memory_keys() -> None:
     k = RedisKeys("prod:")
     assert k.embed_calls("2026-12-13") == "prod:llm:embed_calls:2026-12-13"
     assert k.profile_propose_lock("u1") == "prod:memory:profile_propose_lock:u1"
+    assert k.rerank_calls("2026-12-16") == "prod:llm:rerank_calls:2026-12-16"
+    assert k.rerank_user_calls("2026-12-16", "u1") == "prod:llm:rerank_user_calls:2026-12-16:u1"

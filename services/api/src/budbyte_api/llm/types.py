@@ -93,6 +93,10 @@ class EmbeddingUnavailable(Exception):  # noqa: N818 - name is part of the spec 
     """Embeddings failed or are not configured. Memory degrades to keyword-only search."""
 
 
+class RerankUnavailable(Exception):  # noqa: N818 - mirrors EmbeddingUnavailable
+    """The reranker failed or is not configured. Ambient recall then shows no memories."""
+
+
 @dataclass(frozen=True, slots=True)
 class EmbedResult:
     vectors: list[list[float]]
@@ -108,6 +112,8 @@ class LLMGateway(Protocol):
     async def validate_key(self, provider: str, api_key: str) -> bool: ...
 
     async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult: ...
+
+    async def rerank(self, query: str, texts: list[str], *, user_id: str | None) -> list[float]: ...
 
 
 # --- Seams: ticket 04 ships the no-op defaults below, ticket 07 the Redis/DB versions. ---

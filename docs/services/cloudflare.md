@@ -1,10 +1,11 @@
-# Cloudflare Workers AI (embeddings + last-resort chat fallback)
+# Cloudflare Workers AI (embeddings, reranker + last-resort chat fallback)
 
 **Status: needs the owner's credentials** (task U5 in [../status/blocked-on-user.md](../status/blocked-on-user.md)). Memory needs them before the Phase 3 merge: see [../status/next-up.md](../status/next-up.md).
 
 Workers AI does two jobs here:
 1. **Memory embeddings** (Phase 3, [ADR 0007](../adr/0007-embeddings-cloudflare.md)): model `@cf/baai/bge-small-en-v1.5`, 384 dimensions, native endpoint `https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/baai/bge-small-en-v1.5`.
 2. Last step of the chat chains (OpenAI-compatible endpoint `.../ai/v1`).
+3. **Ambient recall reranker** ([ADR 0008](../adr/0008-ambient-recall-reranker.md)): model `@cf/baai/bge-reranker-base`, same token and account. `POST .../ai/run/@cf/baai/bge-reranker-base` with `{"query", "contexts": [{"text"}]}` returns `result.response: [{"id", "score"}]`, sorted best first, scores already in 0..1. Spike 2026-12-16 (dev token, never printed): about 0.01 neuron a call, 0.6 to 1.3 s cold; "hi" vs "Likes jasmine tea" 0.0002, "ugh I really need a cup of tea" 0.106, "what tea do I like?" 0.326. Caps: the `rerank:` block of `llm/chains.yaml`. Eval scores are recorded with `just eval-rerank`.
 
 How memory uses the embeddings: [../memory/README.md](../memory/README.md).
 

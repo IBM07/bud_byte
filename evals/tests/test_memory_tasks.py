@@ -17,6 +17,7 @@ from budbyte_api.llm.types import (
     EmbedResult,
     LLMRequest,
     LLMResult,
+    RerankUnavailable,
     StreamDone,
     StreamEvent,
     TextDelta,
@@ -59,6 +60,9 @@ class ModelFake:
 
     async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
         raise EmbeddingUnavailable("n/a")
+
+    async def rerank(self, query: str, texts: list[str], *, user_id: str | None) -> list[float]:
+        raise RerankUnavailable("not available in this fake")
 
 
 def _mem(content: str, kind: str = "fact", supersedes: str | None = None) -> ExtractedMemory:

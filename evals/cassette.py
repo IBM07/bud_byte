@@ -18,6 +18,7 @@ from budbyte_api.llm.types import (
     LLMGateway,
     LLMRequest,
     LLMResult,
+    RerankUnavailable,
     StreamDone,
     StreamEvent,
     TextDelta,
@@ -132,6 +133,9 @@ class CassetteGateway:
     async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
         raise EmbeddingUnavailable("CassetteGateway has no embeddings")
 
+    async def rerank(self, query: str, texts: list[str], *, user_id: str | None) -> list[float]:
+        raise RerankUnavailable("CassetteGateway has no reranker")
+
 
 class RecordingGateway:
     """Wraps a live gateway and writes every result to the cassette (stable key order).
@@ -191,3 +195,6 @@ class RecordingGateway:
 
     async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
         return await self.inner.embed(texts, user_id=user_id, lane=lane)
+
+    async def rerank(self, query: str, texts: list[str], *, user_id: str | None) -> list[float]:
+        return await self.inner.rerank(query, texts, user_id=user_id)

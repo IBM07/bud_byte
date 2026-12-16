@@ -37,6 +37,13 @@ EMBEDDINGS = {
     "per_user_daily_limit": 500,
 }
 
+RERANK = {
+    "model": "cloudflare/@cf/baai/bge-reranker-base",
+    "max_contexts": 10,
+    "daily_limit": 5000,
+    "per_user_daily_limit": 500,
+}
+
 CHAINS = ChainConfig.model_validate(
     {
         "providers": {
@@ -56,6 +63,7 @@ CHAINS = ChainConfig.model_validate(
             "judge": {"full": ["gemini/b"]},
         },
         "embeddings": EMBEDDINGS,
+        "rerank": RERANK,
         "daily_limits": {"groq/a": 20, "gemini/b": 100},
     }
 )

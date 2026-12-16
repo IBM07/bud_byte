@@ -21,6 +21,7 @@ from budbyte_api.llm.types import (
     EmbedResult,
     LLMRequest,
     LLMResult,
+    RerankUnavailable,
     StreamDone,
     StreamEvent,
     TextDelta,
@@ -98,6 +99,9 @@ class _OneShot:
 
     async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
         raise EmbeddingUnavailable("not available in this fake")
+
+    async def rerank(self, query: str, texts: list[str], *, user_id: str | None) -> list[float]:
+        raise RerankUnavailable("not available in this fake")
 
 
 @pytest.mark.integration

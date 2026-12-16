@@ -24,7 +24,7 @@ from budbyte_api.graphs.state import (
     Turn,
     TurnAction,
 )
-from budbyte_api.memory.config import FORGET_K, FORGET_MIN_COS, RECALL_K, TURN_K
+from budbyte_api.memory.config import FORGET_K, FORGET_MIN_COS, RECALL_K
 from budbyte_api.memory.types import Channel, Recalled, Trust
 from budbyte_api.queue import Lane
 from budbyte_api.timezones import zone_of
@@ -130,6 +130,7 @@ async def _build(
         ctx["mode"] = "restore"
         ctx["episode"] = await memory.episodes.where_was_i(user_id, clock())
     else:
-        hits = await memory.recall(user_id, text, k=TURN_K)
+        # Ambient: only memories the reranker judges to be about this message (ADR 0008).
+        hits = await memory.ambient(user_id, text)
         ctx["recalled"] = [_item(h, zone) for h in hits]
     return ctx

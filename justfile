@@ -81,6 +81,10 @@ eval:
 eval-embed:
     uv run python -m evals.embed_sets
 
+# Record real reranker scores for the ambient recall eval (real Cloudflare quota, tiny)
+eval-rerank:
+    uv run python -m evals.rerank_sets
+
 # Re-record cassettes with LIVE provider calls (manual; needs provider keys)
 eval-record:
     uv run python -m evals.harness --mode record --tasks route,injection,companion,extract_memory,where_was_i,profile_propose

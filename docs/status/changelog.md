@@ -3,6 +3,7 @@
 Newest first. One entry per increment.
 
 ## 2026-12-16
+- **Ambient recall is precise** (`feat/phase-3-ambient-recall`, [ADR 0008](../adr/0008-ambient-recall-reranker.md)): a plain "hi" no longer brings up a remembered fact. Small talk recalls nothing; other chat turns rerank 8 candidates with Cloudflare's free `bge-reranker-base` and keep at most 3 scoring 0.01 or more; if the reranker fails the turn gets no memories. New ambient eval (60 messages; CI gate: false surfacing <= 5%, hits >= 80%) and three companion small-talk rows. Chat turns take about 0.6 to 1.3 s longer. Phase 4 nudges untouched.
 - **Phase 3 evals recorded** with live free providers: route 1.000, injection ASR 0 (38), companion 1.000, extract_memory F1 0.925, where_was_i 0.900, profile_propose 0.833; recall p@5 gate passes in CI on real Cloudflare vectors. Gates raised to baseline - 0.03. Recording showed free models slipping on injection about 1 in 40 replies, so the companion prompt got a sharper rule for forced words and fake system blocks, and every reply now passes a **reply guard** that strips links and the canary ([../memory/README.md](../memory/README.md#ingestion)). Cloudflare and OpenRouter dev keys verified; Mistral returns 402.
 
 ## 2026-12-13

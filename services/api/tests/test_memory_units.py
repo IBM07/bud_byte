@@ -9,9 +9,16 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+import structlog
 from fastapi import FastAPI
 
-from budbyte_api.llm.types import EmbeddingUnavailable, LLMGateway, QuotaExhausted
+from budbyte_api.llm.types import (
+    EmbeddingUnavailable,
+    LLMGateway,
+    QuotaExhausted,
+    RerankUnavailable,
+)
+from budbyte_api.memory.config import AMBIENT_CANDIDATES, AMBIENT_K
 from budbyte_api.memory.service import MemoryService
 from budbyte_api.memory.store import (
     InvalidMemory,
@@ -21,6 +28,7 @@ from budbyte_api.memory.store import (
     require_content,
 )
 from budbyte_api.memory.strength import FLOOR, half_life_days, strength
+from budbyte_api.memory.types import Recalled
 from budbyte_api.queue import Lane
 
 NOW = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
@@ -490,3 +498,112 @@ def test_light_reads_exclude_the_vector_column_but_report_whether_it_exists() ->
     assert "memories.embedding IS NOT NULL" in columns
     assert "memories.embedding," not in columns
     assert not columns.rstrip().endswith("memories.embedding")
+
+
+# --- ambient recall (ADR 0008) --------------------------------------------------------------
+
+
+def _hit(content: str) -> Recalled:
+    return Recalled(
+        id=uuid4(),
+        kind="preference",
+        content=content,
+        trust="trusted",
+        source_channel="web",
+        pinned=False,
+        created_at=NOW,
+        last_recalled_at=None,
+        strength=1.0,
+        score=0.1,
+        cos=0.6,
+    )
+
+
+class _RerankGateway:
+    def __init__(self, scores: list[float] | None = None, exc: Exception | None = None) -> None:
+        self.scores = scores or []
+        self.exc = exc
+        self.calls: list[tuple[str, list[str], str | None]] = []
+
+    async def rerank(self, query: str, texts: list[str], *, user_id: str | None) -> list[float]:
+        self.calls.append((query, texts, user_id))
+        if self.exc is not None:
+            raise self.exc
+        return self.scores[: len(texts)]
+
+
+class _AmbientService(MemoryService):
+    """Candidate search and touch stubbed out: these need Postgres (integration tests)."""
+
+    def __init__(self, gateway: object, hits: list[Recalled]) -> None:
+        super().__init__(
+            cast(object, None),  # pyright: ignore[reportArgumentType]
+            cast(LLMGateway, gateway),
+            True,
+            cast(object, None),  # pyright: ignore[reportArgumentType]
+            cast(object, None),  # pyright: ignore[reportArgumentType]
+            lambda: NOW,
+        )
+        self.hits = hits
+        self.recall_calls: list[dict[str, object]] = []
+        self.touched: list[list[UUID]] = []
+
+    async def recall(  # type: ignore[override]
+        self, user_id: UUID, query: str, **kw: object
+    ) -> list[Recalled]:
+        self.recall_calls.append(kw)
+        return self.hits
+
+    async def touch(self, user_id: UUID, ids: list[UUID]) -> None:
+        self.touched.append(ids)
+
+
+async def test_ambient_skips_small_talk_without_any_call() -> None:
+    gw = _RerankGateway([0.9])
+    svc = _AmbientService(gw, [_hit("Likes jasmine tea")])
+    assert await svc.ambient(uuid4(), "hi!") == []
+    assert svc.recall_calls == []
+    assert gw.calls == []
+
+
+async def test_ambient_keeps_only_relevant_hits_best_first_and_touches_them() -> None:
+    tea, mia, gym = _hit("Likes jasmine tea"), _hit("Sister is Mia"), _hit("Gym on Mondays")
+    gw = _RerankGateway([0.2, 0.0001, 0.6])
+    svc = _AmbientService(gw, [tea, mia, gym])
+    uid = uuid4()
+    kept = await svc.ambient(uid, "ugh I need tea before the gym")
+    assert kept == [gym, tea]
+    assert svc.recall_calls == [{"k": AMBIENT_CANDIDATES, "touch": False}]
+    assert gw.calls == [
+        ("ugh I need tea before the gym", [tea.content, mia.content, gym.content], str(uid))
+    ]
+    assert svc.touched == [[gym.id, tea.id]]
+
+
+async def test_ambient_caps_at_ambient_k() -> None:
+    hits = [_hit(f"memory {i}") for i in range(AMBIENT_K + 2)]
+    svc = _AmbientService(_RerankGateway([0.9] * len(hits)), hits)
+    assert len(await svc.ambient(uuid4(), "tell me about memory things")) == AMBIENT_K
+
+
+async def test_ambient_with_nothing_relevant_touches_nothing() -> None:
+    svc = _AmbientService(_RerankGateway([0.0001]), [_hit("Likes jasmine tea")])
+    assert await svc.ambient(uuid4(), "can you help me plan my week?") == []
+    assert svc.touched == []
+
+
+async def test_ambient_with_no_candidates_skips_the_reranker() -> None:
+    gw = _RerankGateway()
+    assert await _AmbientService(gw, []).ambient(uuid4(), "plan my week") == []
+    assert gw.calls == []
+
+
+@pytest.mark.parametrize("exc", [RerankUnavailable("down"), QuotaExhausted("no_llm")])
+async def test_ambient_fails_safe_to_nothing(exc: Exception) -> None:
+    svc = _AmbientService(_RerankGateway(exc=exc), [_hit("Likes jasmine tea")])
+    with structlog.testing.capture_logs() as logs:
+        assert await svc.ambient(uuid4(), "I need tea") == []
+    assert svc.touched == []
+    skipped = [e for e in logs if e["event"] == "memory.ambient_skipped"]
+    assert skipped
+    assert "tea" not in str(logs)  # never log message or memory text

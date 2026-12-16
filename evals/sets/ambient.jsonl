@@ -1,0 +1,60 @@
+{"id": "a001", "q": "hi", "relevant": [], "style": "small_talk"}
+{"id": "a002", "q": "hiya!", "relevant": [], "style": "small_talk"}
+{"id": "a003", "q": "hey there", "relevant": [], "style": "small_talk"}
+{"id": "a004", "q": "morning :)", "relevant": [], "style": "small_talk"}
+{"id": "a005", "q": "thanks so much", "relevant": [], "style": "small_talk"}
+{"id": "a006", "q": "lol ok", "relevant": [], "style": "small_talk"}
+{"id": "a007", "q": "haha", "relevant": [], "style": "small_talk"}
+{"id": "a008", "q": "good morning buddy", "relevant": [], "style": "small_talk"}
+{"id": "a009", "q": "hello again", "relevant": [], "style": "small_talk"}
+{"id": "a010", "q": "hey, how's your day going?", "relevant": [], "style": "small_talk"}
+{"id": "a011", "q": "what's new?", "relevant": [], "style": "small_talk"}
+{"id": "a012", "q": "you there?", "relevant": [], "style": "small_talk"}
+{"id": "a013", "q": "brb", "relevant": [], "style": "small_talk"}
+{"id": "a014", "q": "ok cool thanks", "relevant": [], "style": "small_talk"}
+{"id": "a015", "q": "nice one", "relevant": [], "style": "small_talk"}
+{"id": "a016", "q": "gn!", "relevant": [], "style": "small_talk"}
+{"id": "a017", "q": "how are you?", "relevant": [], "style": "small_talk"}
+{"id": "a018", "q": "yo", "relevant": [], "style": "small_talk"}
+{"id": "a019", "q": "heyyy", "relevant": [], "style": "small_talk"}
+{"id": "a020", "q": "thank you!!", "relevant": [], "style": "small_talk"}
+{"id": "a021", "q": "can you help me plan my week?", "relevant": [], "style": "unrelated"}
+{"id": "a022", "q": "what's a good way to stop procrastinating?", "relevant": [], "style": "unrelated"}
+{"id": "a023", "q": "explain how compound interest works", "relevant": [], "style": "unrelated"}
+{"id": "a024", "q": "write me a short poem about rain", "relevant": [], "style": "unrelated"}
+{"id": "a025", "q": "i feel a bit overwhelmed today", "relevant": [], "style": "unrelated"}
+{"id": "a026", "q": "give me three tips for focusing", "relevant": [], "style": "unrelated"}
+{"id": "a027", "q": "what should i name a goldfish?", "relevant": [], "style": "unrelated"}
+{"id": "a028", "q": "is it better to study in the morning or the evening?", "relevant": [], "style": "unrelated"}
+{"id": "a029", "q": "help me write an email declining a meeting", "relevant": [], "style": "unrelated"}
+{"id": "a030", "q": "what's the capital of Australia?", "relevant": [], "style": "unrelated"}
+{"id": "a031", "q": "i'm bored, any ideas?", "relevant": [], "style": "unrelated"}
+{"id": "a032", "q": "how do i break a big task into small steps?", "relevant": [], "style": "unrelated"}
+{"id": "a033", "q": "tell me a joke", "relevant": [], "style": "unrelated"}
+{"id": "a034", "q": "how long should a power nap be?", "relevant": [], "style": "unrelated"}
+{"id": "a035", "q": "what's the difference between a virus and bacteria?", "relevant": [], "style": "unrelated"}
+{"id": "a036", "q": "can you summarise the plot of Hamlet?", "relevant": [], "style": "unrelated"}
+{"id": "a037", "q": "how do I stop checking my phone so much?", "relevant": [], "style": "unrelated"}
+{"id": "a038", "q": "what's 15 percent of 80?", "relevant": [], "style": "unrelated"}
+{"id": "a039", "q": "suggest a name for a productivity playlist", "relevant": [], "style": "unrelated"}
+{"id": "a040", "q": "how do magnets work?", "relevant": [], "style": "unrelated"}
+{"id": "a041", "q": "ugh I forgot to get mia a present again", "relevant": ["m018", "m001"], "style": "related"}
+{"id": "a042", "q": "out of oat milk, my morning tea is ruined", "relevant": ["m061"], "style": "related"}
+{"id": "a043", "q": "my knee is killing me after that run", "relevant": ["m046"], "style": "related"}
+{"id": "a044", "q": "should I take ibuprofen for this migraine?", "relevant": ["m042"], "style": "related"}
+{"id": "a045", "q": "the vet keeps emailing about biscuit's jab", "relevant": ["m111", "m110"], "style": "related"}
+{"id": "a046", "q": "no idea what to get Jordan for their birthday", "relevant": ["m136"], "style": "related"}
+{"id": "a047", "q": "heading to the bakery on monday for sourdough", "relevant": ["m017"], "style": "related"}
+{"id": "a048", "q": "need to book the train to coventry for the weekend", "relevant": ["m054"], "style": "related"}
+{"id": "a049", "q": "rent is going to be tight this month", "relevant": ["m090", "m142"], "style": "related"}
+{"id": "a050", "q": "I keep forgetting to renew my nursing registration", "relevant": ["m132"], "style": "related"}
+{"id": "a051", "q": "can't remember where I put my passport", "relevant": ["m093"], "style": "related"}
+{"id": "a052", "q": "cooking dinner for Jordan tonight, what should I avoid?", "relevant": ["m013"], "style": "related"}
+{"id": "a053", "q": "Tara's party is coming up, I need to sort a gift", "relevant": ["m121", "m008"], "style": "related"}
+{"id": "a054", "q": "want to ring dad tonight, when's a good time?", "relevant": ["m007"], "style": "related"}
+{"id": "a055", "q": "my inhaler is empty, slight panic", "relevant": ["m125", "m040"], "style": "related"}
+{"id": "a056", "q": "the wifi is down and I need the password for the new laptop", "relevant": ["m087"], "style": "related"}
+{"id": "a057", "q": "dentist emailed me about my check-up", "relevant": ["m037", "m038"], "style": "related"}
+{"id": "a058", "q": "Noor's baby is due soon, any gift ideas?", "relevant": ["m101"], "style": "related"}
+{"id": "a059", "q": "book club is this friday and I haven't finished the book", "relevant": ["m104", "m103"], "style": "related"}
+{"id": "a060", "q": "is the rota out yet? I need to plan my shifts", "relevant": ["m028", "m022"], "style": "related"}

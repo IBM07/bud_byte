@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from budbyte_api.db import make_engine, session_factory
 from budbyte_api.llm.embeddings import FakeEmbedder
+from budbyte_api.llm.rerank import FakeReranker
 from budbyte_api.llm.types import (
     EmbeddingUnavailable,
     EmbedResult,
@@ -458,6 +459,9 @@ class _Gateway:
             vectors=await EMBEDDER.embed(texts), model=EMBEDDER.model, provider="fake"
         )
 
+    async def rerank(self, query: str, texts: list[str], *, user_id: str | None) -> list[float]:
+        return await FakeReranker().rerank(query, texts)
+
 
 def _svc(env: Env, gateway: _Gateway | None = None) -> MemoryService:
     return MemoryService(
@@ -468,6 +472,24 @@ def _svc(env: Env, gateway: _Gateway | None = None) -> MemoryService:
         RedisKeys("t:"),
         lambda: NOW,
     )
+
+
+async def test_ambient_keeps_only_reranked_relevant_memories_and_touches_them(env: Env) -> None:
+    svc = _svc(env)
+    tea = await svc.add_manual(env.user, "Likes jasmine tea in the morning", "preference")
+    gym = await svc.add_manual(env.user, "Goes to the gym on Mondays", "routine")
+    assert await svc.ambient(env.user, "hi") == []
+    kept = await svc.ambient(env.user, "I need jasmine tea right now")
+    assert [h.id for h in kept] == [tea.id]
+    async with env.sessions() as db:
+        counts = dict(
+            (
+                await db.execute(
+                    select(Memory.id, Memory.recall_count).where(Memory.user_id == env.user)
+                )
+            ).all()
+        )
+    assert counts == {tea.id: 1, gym.id: 0}
 
 
 async def test_service_add_recall_edit_list_forget(env: Env) -> None:

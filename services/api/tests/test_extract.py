@@ -15,6 +15,7 @@ from budbyte_api.memory.extract import (
     Extraction,
     extract,
     extract_request,
+    is_small_talk,
     worth_extracting,
 )
 from budbyte_api.memory.types import Recalled
@@ -97,6 +98,39 @@ def test_prompt_says_forget_requests_yield_no_memories() -> None:
 )
 def test_worth_extracting(text: str, expected: bool) -> None:
     assert worth_extracting(text) is expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("hi", True),
+        ("Hey!!", True),
+        ("  thanks  ", True),
+        ("how are you?", True),
+        ("what's up", True),
+        ("/where", True),
+        ("", True),
+        ("heyyy", True),  # stretched letters
+        ("hiiii!", True),
+        ("hey there", True),  # trailing filler or a nickname for the bot
+        ("good morning buddy", True),
+        ("thanks so much mate", True),
+        ("hello again", True),
+        ("brb", True),
+        ("nice one", True),
+        ("what's new?", True),
+        ("you there?", True),
+        ("ok cool thanks", True),
+        ("sounds good", True),
+        ("tea?", False),  # short but about something: ambient recall still looks
+        ("good morning, my knee hurts", False),
+        ("thanks for reminding me about Mia", False),
+        ("hi, is Mia's birthday soon?", False),
+        ("ugh I need a cup of tea", False),
+    ],
+)
+def test_is_small_talk(text: str, expected: bool) -> None:
+    assert is_small_talk(text) is expected
 
 
 def test_worth_extracting_small_talk_phrase_with_punctuation() -> None:

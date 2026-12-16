@@ -92,6 +92,14 @@ _Avoid_: Importance, weight
 Looking up the Memories relevant to a message (vector plus keyword search). Each Recall resets a Memory's age.
 _Avoid_: Retrieval, lookup
 
+**Ambient recall**:
+The Recall on an ordinary chat turn, gated so only Memories the message is about reach the buddy (small talk gets none). See ADR 0008.
+_Avoid_: Auto-recall, background memory
+
+**Rerank score**:
+How relevant one Memory is to one message, 0 to 1, from the cross-encoder. Ambient recall keeps Memories at or above `AMBIENT_MIN_SCORE`.
+_Avoid_: Similarity (that is the vector cosine)
+
 **Supersede**:
 Replace a Memory with a newer one that corrects it (the old row stays, marked, and is no longer found).
 _Avoid_: Overwrite, update

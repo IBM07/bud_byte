@@ -1,14 +1,14 @@
 # Current phase
 
-**Now: Phase 3 (memory), built on branch `feat/phase-3-memory`, not yet merged.** Tickets 01-10 are implemented; ticket 11 (docs, battle test, reviews, release, retro) is in progress. What still needs the owner before the merge: [next-up.md](next-up.md). How it works: [../memory/README.md](../memory/README.md). Phase 2 is live since 2026-12-12.
+**Now: Phase 4 (commitments and nudges), starting 2026-12-16.** Phase 3 (memory) is live: PR #19 (2026-12-16) and the ambient recall reranker, PR #20 ([ADR 0008](../adr/0008-ambient-recall-reranker.md)). Phase 3 follow-ups are parked (red injection eval gate, skipped reviews, smoke test, retro): ticket [12](../../.scratch/phase-3-memory/issues/12-ambient-followups.md). How memory works: [../memory/README.md](../memory/README.md).
 
 ## Phase map
 | # | Phase | Status |
 |---|---|---|
 | 1 | Foundations | **Done 2026-11-29**: [phase-1-audit.md](phase-1-audit.md) |
 | 2 | Auth, LLM gateway, chat | **Done 2026-12-12**: [deploy log](deploy-log-2026-12-12.md) |
-| 3 | Memory | **Built on `feat/phase-3-memory`** (draft PR #19); owner steps, battle test and release pending |
-| 4 | Commitments and nudges | Not started (after 3) |
+| 3 | Memory | **Live 2026-12-16** (PR #19, PR #20); follow-ups parked in ticket 12 |
+| 4 | Commitments and nudges | **Starting 2026-12-16** |
 | 5 | Design system and app UI | **Merged** (PR #4, 2026-11-28) on mock data. Open: ticket 14 quality pass |
 | 6 | Desktop daemon | Not started |
 | 7 | Self-improving loop and hardening | Not started |

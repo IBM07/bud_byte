@@ -1,7 +1,8 @@
 """Regenerate `evals/sets/recall_vectors.jsonl` with the REAL embedding model.
 
-`just eval-embed` (`python -m evals.embed_sets`) embeds every bank content and query through
-`Gateway.embed` (Cloudflare Workers AI bge-small, ADR 0007) and rewrites the file sorted by sha,
+`just eval-embed` (`python -m evals.embed_sets`) embeds every bank content and query (the recall
+and ambient sets) through `Gateway.embed` (Cloudflare Workers AI bge-small, ADR 0007) and
+rewrites the file sorted by sha,
 so the recall eval measures the production model without any network in CI. It uses real
 provider quota: run it only on purpose, after the sets change.
 """
@@ -50,6 +51,8 @@ def render(rows: Sequence[dict[str, Any]]) -> str:
 async def write_vectors(embed: Embed, sets_dir: Path) -> int:
     bank = load_set("recall_bank", sets_dir)
     queries = load_set("recall", sets_dir)
+    if (sets_dir / "ambient.jsonl").exists():  # ambient eval messages search the same bank
+        queries = [*queries, *load_set("ambient", sets_dir)]
     rows = await build_rows(collect_texts(bank, queries), embed)
     (sets_dir / "recall_vectors.jsonl").write_text(render(rows), encoding="utf-8", newline="\n")
     return len(rows)

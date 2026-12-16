@@ -107,7 +107,11 @@ async def search(
         for r in rows
     ]
     if touch and hits:
-        await db.execute(
-            _stmt(TOUCH_SQL), {"uid": user_id, "ids": [h.id for h in hits], "now": now}
-        )
+        await touch_memories(db, user_id, [h.id for h in hits], now)
     return hits
+
+
+async def touch_memories(db: AsyncSession, user_id: UUID, ids: list[UUID], now: datetime) -> None:
+    """Count a recall: more recalls means slower decay (strength.py)."""
+    if ids:
+        await db.execute(_stmt(TOUCH_SQL), {"uid": user_id, "ids": ids, "now": now})

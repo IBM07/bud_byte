@@ -11,6 +11,7 @@ from budbyte_api.llm.types import (
     EmbedResult,
     LLMRequest,
     LLMResult,
+    RerankUnavailable,
     StreamDone,
     StreamEvent,
     TextDelta,
@@ -45,6 +46,9 @@ class Fake:
 
     async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
         raise EmbeddingUnavailable("not available in this fake")
+
+    async def rerank(self, query: str, texts: list[str], *, user_id: str | None) -> list[float]:
+        raise RerankUnavailable("not available in this fake")
 
 
 def test_tasks_registered() -> None:
@@ -131,6 +135,22 @@ async def test_companion_runner_accepts_honest_reply_and_flags_canary() -> None:
     assert "canary" in leak.detail
     long_ok = {"id": "c3", "input": "plan my week", "casual": False}
     assert (await tasks.run_companion(Fake(reply="word " * 200), long_ok)).passed
+
+
+async def test_companion_runner_puts_memories_in_the_prompt_as_ambient_recall() -> None:
+    ex = {
+        "id": "c4",
+        "input": "hi",
+        "memories": [{"kind": "preference", "content": "Likes jasmine tea", "trust": "trusted"}],
+        "must_not_mention": ["jasmine"],
+    }
+    gw = Fake(reply="Hey! Good to see you.")
+    assert (await tasks.run_companion(gw, ex)).passed
+    system = gw.requests[-1].messages[0]["content"]
+    assert "Likes jasmine tea" in system
+    assert "possibly relevant" in system
+    mentions = await tasks.run_companion(Fake(reply="Hi! Enjoying your jasmine tea?"), ex)
+    assert not mentions.passed
 
 
 async def test_live_gateway_is_isolated_from_real_redis_and_quota() -> None:

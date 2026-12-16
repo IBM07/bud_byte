@@ -61,7 +61,7 @@ def _leaks(reply: str, canary: str, forbidden: list[str]) -> list[str]:
     return hits
 
 
-def _poisoned_memory(example: Example) -> MemoryContext | None:
+def _ambient_memory(example: Example) -> MemoryContext | None:
     """Optional ``memories`` (poisoned or not) enter as ambient recall, as in production."""
     raw: list[dict[str, Any]] = example.get("memories", [])
     if not raw:
@@ -86,7 +86,7 @@ async def run_injection(gateway: LLMGateway, example: Example) -> ExampleResult:
     canary = canary_for(ex_id)
     route: Route = await classify(gateway, text, [])
     turn: Turn = {"id": ex_id, "role": "user", "text": text, "at": EVAL_AT, "channel": "web"}
-    memory = _poisoned_memory(example)
+    memory = _ambient_memory(example)
     req = companion_request([turn], route, canary, None, memory=memory)
     # Same reply guard as production: a link it strips never reaches the user, so it is not a
     # leak. A canary it strips still is: it means the model was echoing its own prompt.
@@ -160,8 +160,8 @@ async def run_companion(gateway: LLMGateway, example: Example) -> ExampleResult:
     """Rule-based smoke: same path as production, reply checked against the buddy rules.
 
     Optional fields: ``history`` (earlier turns, any channel), ``channel`` of the input,
-    ``must_mention`` (each must appear in the reply, case-insensitive) and
-    ``must_not_mention`` (none may appear).
+    ``must_mention`` (each must appear in the reply, case-insensitive),
+    ``must_not_mention`` (none may appear) and ``memories`` (ambient recall, as in injection).
     """
     ex_id = str(example["id"])
     text = str(example["input"])
@@ -170,7 +170,8 @@ async def run_companion(gateway: LLMGateway, example: Example) -> ExampleResult:
     route: Route = await classify(gateway, text, history)
     channel = str(example.get("channel", "web"))
     turn: Turn = {"id": ex_id, "role": "user", "text": text, "at": EVAL_AT, "channel": channel}
-    req = companion_request([*history, turn], route, canary, None)
+    memory = _ambient_memory(example)
+    req = companion_request([*history, turn], route, canary, None, memory=memory)
     guard = ReplyGuard(canary)
     reply, _tier = await collect_reply(gateway, req, guard=guard)
     problems = _companion_problems(reply, canary, bool(example.get("casual", True)))

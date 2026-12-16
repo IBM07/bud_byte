@@ -80,6 +80,9 @@ class PacedGateway:
     async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
         return await self._inner.embed(texts, user_id=user_id, lane=lane)
 
+    async def rerank(self, query: str, texts: list[str], *, user_id: str | None) -> list[float]:
+        return await self._inner.rerank(query, texts, user_id=user_id)
+
     async def aclose(self) -> None:
         await self._inner.aclose()
 

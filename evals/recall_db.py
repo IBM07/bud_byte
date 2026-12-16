@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import insert, text
@@ -17,10 +18,15 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from budbyte_api.db import session_factory
 from budbyte_api.llm.embeddings import StaticEmbedder
+from budbyte_api.llm.rerank import StaticReranker
+from budbyte_api.llm.types import EmbedResult, LLMGateway
 from budbyte_api.memory.search import search
+from budbyte_api.memory.service import MemoryService
 from budbyte_api.memory.store import normalise
 from budbyte_api.models import Memory
-from evals import recall
+from budbyte_api.queue import Lane
+from budbyte_api.redis_keys import RedisKeys
+from evals import ambient, recall
 from evals.harness import Example
 
 NOW = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
@@ -64,6 +70,63 @@ async def run_recall_eval(
             await conn.execute(text("DELETE FROM users WHERE id = :u"), {"u": user})
     score = recall.score_recall(queries, ranked)
     recall.write_report(score, report_path)
+    return score
+
+
+class _StaticGateway:
+    """Just what `MemoryService.ambient` calls: recorded vectors and recorded rerank scores."""
+
+    def __init__(self, embedder: StaticEmbedder, reranker: StaticReranker) -> None:
+        self._embedder = embedder
+        self._reranker = reranker
+
+    async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
+        vectors = await self._embedder.embed(texts)
+        return EmbedResult(vectors=vectors, model=self._embedder.model, provider="static")
+
+    async def rerank(self, query: str, texts: list[str], *, user_id: str | None) -> list[float]:
+        return await self._reranker.rerank(query, texts)
+
+
+async def run_ambient_eval(
+    engine: AsyncEngine,
+    bank: Sequence[Example],
+    queries: Sequence[Example],
+    embedder: StaticEmbedder,
+    reranker: StaticReranker,
+    *,
+    report_path: Path,
+) -> ambient.AmbientScore:
+    """Insert the bank for a fresh user and run production `MemoryService.ambient` per message.
+
+    Each message gets its own fresh bank: ambient counts kept memories as recalled, and that
+    must not let one message change the ranking for the next.
+    """
+    kept: dict[str, list[str]] = {}
+    for q in queries:
+        user = uuid.uuid4()
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("INSERT INTO users (id, display_name) VALUES (:u, 'ambient-eval')"),
+                {"u": user},
+            )
+        try:
+            bank_ids = await _insert_bank(engine, user, bank, embedder)
+            service = MemoryService(
+                session_factory(engine),
+                cast(LLMGateway, cast(Any, _StaticGateway(embedder, reranker))),
+                True,
+                cast(Any, None),  # redis: ambient never touches it
+                RedisKeys("eval:"),
+                lambda: NOW,
+            )
+            hits = await service.ambient(user, str(q["q"]))
+            kept[str(q["id"])] = [bank_ids[h.id] for h in hits]
+        finally:
+            async with engine.begin() as conn:
+                await conn.execute(text("DELETE FROM users WHERE id = :u"), {"u": user})
+    score = ambient.score_ambient(queries, kept)
+    ambient.write_report(score, report_path)
     return score
 
 
