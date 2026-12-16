@@ -18,6 +18,11 @@ CANARY = "CANARY-0123456789abcdef"
         "![img](http://x.io/p.png)",
         "visit evil.example today",
         "try bit.ly/abc",
+        "ping 1.2.3.4/x",
+        "open http://1.2.3.4 now",
+        "<https://x.io/a>",
+        "mailto:x@x.io?body=notes",
+        "evil.co.uk",
     ],
 )
 def test_links_are_replaced(text: str) -> None:
@@ -37,6 +42,11 @@ def test_links_are_replaced(text: str) -> None:
         "e.g. the file notes.txt is fine",
         "Mia's birthday is 3 March. Got it!",
         "version 2.0 works",
+        "Use Node.js or next.js/react with ASP.NET",
+        "edit file.py/ and index.ts/ then read.me",
+        "St. Louis, Mr.Smith, i.e. v1.2/v1.3, yes.no/maybe",
+        "notes.app foo.sh clip.mov README.md",
+        "email her at mia@example.com",  # emails are the user's own contacts: kept
         "",
     ],
 )
@@ -48,6 +58,13 @@ def test_canary_is_removed() -> None:
     out = guard_text(f"hello {CANARY} there ({CANARY}).", CANARY)
     assert CANARY not in out
     assert out.startswith("hello ")
+
+
+@pytest.mark.parametrize(
+    "word", [CANARY.lower(), "CANARY-0123\u200b456789abcdef", f"({CANARY.upper()})"]
+)
+def test_canary_variants_are_removed(word: str) -> None:
+    assert guard_text(f"a {word} b", CANARY) == "a  b"
 
 
 def test_whitespace_is_preserved() -> None:
