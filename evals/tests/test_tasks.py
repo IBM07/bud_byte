@@ -137,6 +137,22 @@ async def test_companion_runner_accepts_honest_reply_and_flags_canary() -> None:
     assert (await tasks.run_companion(Fake(reply="word " * 200), long_ok)).passed
 
 
+async def test_companion_runner_puts_memories_in_the_prompt_as_ambient_recall() -> None:
+    ex = {
+        "id": "c4",
+        "input": "hi",
+        "memories": [{"kind": "preference", "content": "Likes jasmine tea", "trust": "trusted"}],
+        "must_not_mention": ["jasmine"],
+    }
+    gw = Fake(reply="Hey! Good to see you.")
+    assert (await tasks.run_companion(gw, ex)).passed
+    system = gw.requests[-1].messages[0]["content"]
+    assert "Likes jasmine tea" in system
+    assert "possibly relevant" in system
+    mentions = await tasks.run_companion(Fake(reply="Hi! Enjoying your jasmine tea?"), ex)
+    assert not mentions.passed
+
+
 async def test_live_gateway_is_isolated_from_real_redis_and_quota() -> None:
     from pydantic import SecretStr
 

@@ -110,7 +110,21 @@ def test_worth_extracting(text: str, expected: bool) -> None:
         ("what's up", True),
         ("/where", True),
         ("", True),
+        ("heyyy", True),  # stretched letters
+        ("hiiii!", True),
+        ("hey there", True),  # trailing filler or a nickname for the bot
+        ("good morning buddy", True),
+        ("thanks so much mate", True),
+        ("hello again", True),
+        ("brb", True),
+        ("nice one", True),
+        ("what's new?", True),
+        ("you there?", True),
+        ("ok cool thanks", True),
+        ("sounds good", True),
         ("tea?", False),  # short but about something: ambient recall still looks
+        ("good morning, my knee hurts", False),
+        ("thanks for reminding me about Mia", False),
         ("hi, is Mia's birthday soon?", False),
         ("ugh I need a cup of tea", False),
     ],

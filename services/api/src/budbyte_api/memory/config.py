@@ -8,11 +8,13 @@ RRF_K = 60
 MIN_COS = 0.55  # below this a vector-only hit is noise
 # Ambient recall (ADR 0008): an ordinary chat turn fetches AMBIENT_CANDIDATES by hybrid search,
 # the cross-encoder scores each against the message, and at most AMBIENT_K with a score of
-# AMBIENT_MIN_SCORE or more reach the buddy. Calibrated on evals/sets/ambient.jsonl (see the
-# ambient eval for the numbers); bge-reranker-base gives unrelated pairs ~0.0001-0.001.
+# AMBIENT_MIN_SCORE or more reach the buddy. bge-reranker-base gives unrelated pairs ~0.0001-0.001.
+# Calibrated 2026-12-16 on evals/sets/ambient.jsonl (60 messages, 144 memories), reranking each
+# message's 8 nearest memories with no cosine floor (stricter than search): 0.01 surfaces one on 5%
+# of small-talk/unrelated messages and finds 90% of related ones; 0.02 gives 5%/85%, 0.05 2.5%/70%.
 AMBIENT_CANDIDATES = 8
 AMBIENT_K = 3
-AMBIENT_MIN_SCORE = 0.05
+AMBIENT_MIN_SCORE = 0.01
 RECALL_K = 8  # memories returned for an explicit recall
 FORGET_K = 3
 FORGET_MIN_COS = 0.6
