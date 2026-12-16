@@ -13,7 +13,7 @@ Do these in order. Claude does the rest.
 1. Cloudflare: create a free account, copy the Account ID, create a token with **Workers AI Read + Edit**. Setup: [../services/cloudflare.md](../services/cloudflare.md). Put both in `.env` and `.env.prod` (`BUDBYTE_CLOUDFLARE_ACCOUNT_ID`, `BUDBYTE_CLOUDFLARE_API_TOKEN`). Tell Claude if anything asks for a card.
 2. Tell Claude to run `just eval-embed` (writes `recall_vectors.jsonl`; check p@5 >= 0.80) and `just eval-record` (new cassettes), then commit the results. Until then the Evals CI job is red.
 3. BotFather `/setcommands` for **both** bots (prod and dev) with the list in [../services/telegram.md](../services/telegram.md).
-4. GitGuardian: mark incident 43144550 as a false positive (synthetic password in test data, old commit `b621eed`).
+4. ~~GitGuardian: mark incident 43144550 as a false positive~~ Done 2026-12-16.
 5. Render: set `BUDBYTE_CLOUDFLARE_ACCOUNT_ID` and `BUDBYTE_CLOUDFLARE_API_TOKEN` **before** the merge, because autodeploy runs migration 0003 on production. Check `BUDBYTE_EMBED_PROVIDER` is `cloudflare`. Steps: [../runbooks/deploy.md](../runbooks/deploy.md).
 6. Boot the api locally against the Neon dev branch (print only the host and confirm it is dev), confirm `migrations.done` in the logs and `SELECT extversion FROM pg_extension WHERE extname='vector'` is 0.7 or higher, then run the battle test (spec §6.3).
 7. Push, watch CI and CodeRabbit (tick "Trigger review"), then squash-merge.
