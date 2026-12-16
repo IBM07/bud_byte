@@ -14,7 +14,7 @@ Sign-up uses an email address only. The free plan has a daily allowance and no p
 ## Sign up (free)
 1. Create a free account at dash.cloudflare.com (email verification). Skip adding a domain and any paid plan.
 2. Copy your **Account ID** (dashboard sidebar, or Workers & Pages overview).
-3. My Profile, API Tokens, Create Token. Use the **Workers AI** template, or a custom token with the single permission **Account, Workers AI, Read**. Nothing else.
+3. My Profile, API Tokens, Create Token. Use the **Workers AI** template, which grants **Account, Workers AI, Read** and **Edit** (Cloudflare requires both to run models). Nothing else. Include only your own account.
 4. Copy the token once.
 
 ## Env vars
@@ -36,4 +36,4 @@ Set them in `.env` (dev) and `.env.prod` plus the Render dashboard (production).
 Cloudflare states it does not train on customer prompts for Workers AI (check their current terms before relying on it).
 
 ## How Claude verifies
-Read-only `GET https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/models/search` with the token (HTTP 200). Token never printed. The recall eval vectors are made once with `just eval-embed` (needs these credentials).
+One tiny `POST https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/@cf/baai/bge-small-en-v1.5` with the token: HTTP 200 and shape `[1, 384]` (dev token checked 2026-12-16). A read-only call would not prove it can run models. Token never printed. The recall eval vectors are made once with `just eval-embed` (needs these credentials).

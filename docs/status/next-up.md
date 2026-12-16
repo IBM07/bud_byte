@@ -10,7 +10,7 @@ In order.
 
 ## Owner pre-merge checklist (Phase 3)
 Do these in order. Claude does the rest.
-1. Cloudflare: create a free account, copy the Account ID, create a token with only **Workers AI Read**. Setup: [../services/cloudflare.md](../services/cloudflare.md). Put both in `.env` and `.env.prod` (`BUDBYTE_CLOUDFLARE_ACCOUNT_ID`, `BUDBYTE_CLOUDFLARE_API_TOKEN`). Tell Claude if anything asks for a card.
+1. Cloudflare: create a free account, copy the Account ID, create a token with **Workers AI Read + Edit**. Setup: [../services/cloudflare.md](../services/cloudflare.md). Put both in `.env` and `.env.prod` (`BUDBYTE_CLOUDFLARE_ACCOUNT_ID`, `BUDBYTE_CLOUDFLARE_API_TOKEN`). Tell Claude if anything asks for a card.
 2. Tell Claude to run `just eval-embed` (writes `recall_vectors.jsonl`; check p@5 >= 0.80) and `just eval-record` (new cassettes), then commit the results. Until then the Evals CI job is red.
 3. BotFather `/setcommands` for **both** bots (prod and dev) with the list in [../services/telegram.md](../services/telegram.md).
 4. GitGuardian: mark incident 43144550 as a false positive (synthetic password in test data, old commit `b621eed`).
