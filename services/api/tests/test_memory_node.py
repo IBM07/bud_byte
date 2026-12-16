@@ -15,7 +15,7 @@ from budbyte_api.graphs.checkpointer import checkpoint_serde
 from budbyte_api.graphs.companion import memory_block, system_prompt
 from budbyte_api.graphs.state import EpisodeCard, MemoryContext
 from budbyte_api.llm.types import AllProvidersFailed
-from budbyte_api.memory.config import FORGET_K, FORGET_MIN_COS, RECALL_K, TURN_K
+from budbyte_api.memory.config import FORGET_K, FORGET_MIN_COS, RECALL_K
 from budbyte_api.memory.service import MemoryService, Saved
 from budbyte_api.memory.types import NewMemory, Recalled, StoreOutcome
 from budbyte_api.queue import Lane
@@ -70,6 +70,12 @@ class FakeMemory:
 
     async def recall(self, user_id: UUID, query: str, **kw: Any) -> list[Recalled]:
         self.calls.append({"op": "recall", "user_id": user_id, **kw})
+        if self.recall_error:
+            raise self.recall_error
+        return self.hits
+
+    async def ambient(self, user_id: UUID, text: str) -> list[Recalled]:
+        self.calls.append({"op": "ambient", "user_id": user_id, "text": text})
         if self.recall_error:
             raise self.recall_error
         return self.hits
@@ -161,14 +167,30 @@ async def test_recall_lists_memories_with_unverified_label_and_no_ids() -> None:
     assert mem.calls[-1]["k"] == RECALL_K
 
 
-async def test_ambient_recall_for_chat_uses_turn_k_and_profile() -> None:
+async def test_chat_turn_uses_ambient_recall_with_a_relevance_note_and_profile() -> None:
     gw, mem = FakeGateway(), FakeMemory(hits=[_hit("Likes oat milk")])
-    await _run(gw, mem, "chat")
+    await _run(gw, mem, "chat", "out of oat milk again")
     system = _system(gw)
     assert "<profile>\nlikes tea\n</profile>" in system
     assert "Likes oat milk" in system
-    assert mem.calls[-1]["k"] == TURN_K
+    assert mem.calls[-1]["op"] == "ambient"
+    assert mem.calls[-1]["text"] == "out of oat milk again"
+    assert '<memories note="possibly relevant' in system
     assert "never list what you remember" in system
+    assert "Never bring up a remembered thing on a greeting" in system
+
+
+async def test_chat_turn_with_nothing_relevant_adds_no_memories_list() -> None:
+    gw, mem = FakeGateway(), FakeMemory(hits=[])
+    await _run(gw, mem, "chat", "hi")
+    assert "<memories" not in _system(gw)
+
+
+async def test_explicit_recall_keeps_the_plain_memories_tag() -> None:
+    gw, mem = FakeGateway(), FakeMemory(hits=[_hit("Locker is 212")])
+    await _run(gw, mem, "memory_recall", "what's my locker?")
+    assert "<memories>\n" in _system(gw)
+    assert all(c["op"] != "ambient" for c in mem.calls)
 
 
 async def test_forget_yields_actions_on_done_and_history() -> None:

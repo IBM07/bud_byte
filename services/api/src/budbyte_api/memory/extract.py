@@ -34,6 +34,26 @@ _SMALL_TALK = frozenset(
         "good morning",
         "good night",
         "bye",
+        "hii",
+        "yo",
+        "sup",
+        "thx",
+        "ty",
+        "gm",
+        "gn",
+        "nice",
+        "great",
+        "yes",
+        "no",
+        "yep",
+        "nope",
+        "how are you",
+        "how r u",
+        "hows it going",
+        "how is it going",
+        "whats up",
+        "good afternoon",
+        "good evening",
     }
 )
 
@@ -49,12 +69,17 @@ class Extraction(BaseModel):
     memories: list[ExtractedMemory] = Field(default_factory=lambda: [], max_length=5)
 
 
+def is_small_talk(text: str) -> bool:
+    """A bare greeting, thanks or command: nothing to remember and nothing to recall."""
+    stripped = text.strip()
+    if not stripped or stripped.startswith("/"):
+        return True
+    return " ".join(_PUNCT.sub("", stripped.lower()).split()) in _SMALL_TALK
+
+
 def worth_extracting(text: str) -> bool:
     """Cheap pre-filter: skip commands, tiny messages and bare greetings (no LLM call)."""
-    stripped = text.strip()
-    if len(stripped) < MIN_CHARS or stripped.startswith("/"):
-        return False
-    return _PUNCT.sub("", stripped.lower()).strip() not in _SMALL_TALK
+    return len(text.strip()) >= MIN_CHARS and not is_small_talk(text)
 
 
 def extract_request(

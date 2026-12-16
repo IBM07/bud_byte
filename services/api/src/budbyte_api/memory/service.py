@@ -18,13 +18,24 @@ import structlog
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from budbyte_api.llm.types import EmbeddingUnavailable, EmbedResult, LLMGateway, QuotaExhausted
+from budbyte_api.llm.types import (
+    EmbeddingUnavailable,
+    EmbedResult,
+    LLMGateway,
+    QuotaExhausted,
+    RerankUnavailable,
+)
 from budbyte_api.memory import store as memory_store
-from budbyte_api.memory.config import MIN_COS
+from budbyte_api.memory.config import (
+    AMBIENT_CANDIDATES,
+    AMBIENT_K,
+    AMBIENT_MIN_SCORE,
+    MIN_COS,
+)
 from budbyte_api.memory.episodes import EpisodeTracker, HistoryLoader, PgEpisodeStore
-from budbyte_api.memory.extract import extract
+from budbyte_api.memory.extract import extract, is_small_talk
 from budbyte_api.memory.profile import PgProfileStore, ProfileService
-from budbyte_api.memory.search import search
+from budbyte_api.memory.search import search, touch_memories
 from budbyte_api.memory.types import (
     Channel,
     DuplicateMemory,
@@ -217,6 +228,38 @@ class MemoryService:
         hits = await self._search(user_id, query, embedded, k=k, min_cos=min_cos, touch=touch)
         log.info("memory.recalled", count=len(hits), keyword_only=embedded is None)
         return hits
+
+    async def ambient(self, user_id: UUID, text: str) -> list[Recalled]:
+        """Memories worth showing the buddy on an ordinary chat turn (ADR 0008).
+
+        Hybrid search finds candidates; the cross-encoder keeps only those that are about this
+        message. Fails safe: small talk, no candidates, or any reranker trouble returns nothing,
+        because a missing memory costs less than a wrong one ("hi" -> "how's your tea?").
+        Only the kept memories count as recalled.
+        """
+        if is_small_talk(text):
+            log.info("memory.ambient_skipped", reason="small_talk")
+            return []
+        hits = await self.recall(user_id, text, k=AMBIENT_CANDIDATES, touch=False)
+        if not hits:
+            return []
+        try:
+            scores = await self._gateway.rerank(
+                text, [h.content for h in hits], user_id=str(user_id)
+            )
+        except (RerankUnavailable, QuotaExhausted) as exc:
+            log.info("memory.ambient_skipped", reason=type(exc).__name__, candidates=len(hits))
+            return []
+        ranked = sorted(zip(scores, hits, strict=True), key=lambda pair: pair[0], reverse=True)
+        kept = [h for score, h in ranked if score >= AMBIENT_MIN_SCORE][:AMBIENT_K]
+        if kept:
+            await self.touch(user_id, [h.id for h in kept])
+        log.info("memory.ambient", candidates=len(hits), kept=len(kept))
+        return kept
+
+    async def touch(self, user_id: UUID, ids: list[UUID]) -> None:
+        async with self._sessions() as db, db.begin():
+            await touch_memories(db, user_id, ids, self._clock())
 
     async def _search(
         self,
