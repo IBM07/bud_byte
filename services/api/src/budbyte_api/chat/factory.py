@@ -6,6 +6,7 @@ import secrets
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import InMemorySaver
@@ -13,10 +14,13 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from budbyte_api.chat.service import ChatService
+from budbyte_api.db import session_factory
 from budbyte_api.graphs import build_graph
 from budbyte_api.graphs.checkpointer import open_checkpointer
+from budbyte_api.graphs.state import Turn
 from budbyte_api.llm.factory import build_gateway
 from budbyte_api.llm.types import LLMGateway
+from budbyte_api.memory.service import MemoryService
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings, secret
 
@@ -25,6 +29,13 @@ Closer = Callable[[], Awaitable[None]]
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _embedder_ready(settings: Settings) -> bool:
+    """Mirror of the gateway's choice: fake, or Cloudflare with both credentials set."""
+    if settings.embed_provider == "fake":
+        return True
+    return bool(secret(settings.cloudflare_api_token) and settings.cloudflare_account_id)
 
 
 async def build_chat_service(
@@ -53,10 +64,30 @@ async def build_chat_service(
         closers.append(pool.close)
     else:
         saver = InMemorySaver()
-    graph = build_graph(gw, saver, canary=f"CANARY-{secrets.token_hex(8)}", clock=_now)
 
     async def close() -> None:
         for fn in reversed(closers):
             await fn()
 
-    return ChatService(graph, redis, keys), close
+    async def load_history(user_id: UUID, limit: int) -> list[Turn]:
+        # Late-bound: ``chat`` exists by the time this runs, and the memory layer never imports
+        # ChatService. The memory layer uses UUIDs, the chat layer string ids.
+        return await chat.history(str(user_id), limit)
+
+    memory = None
+    if engine is not None and db_url:
+        memory = MemoryService(
+            session_factory(engine),
+            gw,
+            _embedder_ready(settings),
+            redis,
+            keys,
+            _now,
+            history_loader=load_history,
+            episode_gap_minutes=settings.episode_gap_minutes,
+        )
+    graph = build_graph(
+        gw, saver, canary=f"CANARY-{secrets.token_hex(8)}", clock=_now, memory=memory
+    )
+    chat = ChatService(graph, redis, keys, memory=memory)
+    return chat, close

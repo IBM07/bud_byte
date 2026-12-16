@@ -713,3 +713,140 @@ async def test_graceful_release_does_not_count_as_a_redelivery(
     await c.release_all()
     raw = await fake_redis.lrange(keys.queue("nudge"), 0, -1)  # type: ignore[misc]
     assert "_redeliveries" not in json.loads(raw[0])
+
+
+class _Episodes:
+    def __init__(self) -> None:
+        self.calls: list[tuple[object, object]] = []
+
+    async def summarize(self, user_id: object, episode_id: object) -> None:
+        self.calls.append((user_id, episode_id))
+
+
+async def test_episode_summarize_job_goes_to_the_tracker(keys: RedisKeys) -> None:
+    import uuid
+    from types import SimpleNamespace
+
+    eps = _Episodes()
+    chat = SimpleNamespace(memory=SimpleNamespace(episodes=eps))
+    uid, eid = uuid.uuid4(), uuid.uuid4()
+    async with TelegramClient("123:abc") as tg:
+        await handle_job(
+            {"type": "episode.summarize", "user_id": str(uid), "episode_id": str(eid)},
+            ctx=_ctx(tg, None, keys),
+            chat=chat,  # type: ignore[arg-type]
+        )
+    assert eps.calls == [(uid, eid)]
+
+
+@pytest.mark.parametrize("memory", [None, "no-chat"])
+async def test_episode_summarize_job_is_skipped_without_memory(
+    keys: RedisKeys, memory: str | None
+) -> None:
+    import uuid
+    from types import SimpleNamespace
+
+    chat = None if memory else SimpleNamespace(memory=None)
+    async with TelegramClient("123:abc") as tg:
+        await handle_job(
+            {"type": "episode.summarize", "user_id": str(uuid.uuid4()), "episode_id": "x"},
+            ctx=_ctx(tg, None, keys),
+            chat=chat,  # type: ignore[arg-type]
+        )
+
+
+class _Profiles:
+    def __init__(self) -> None:
+        self.calls: list[object] = []
+
+    async def propose(self, user_id: object) -> None:
+        self.calls.append(user_id)
+
+
+async def test_profile_propose_job_goes_to_the_service(keys: RedisKeys) -> None:
+    import uuid
+    from types import SimpleNamespace
+
+    profiles = _Profiles()
+    chat = SimpleNamespace(memory=SimpleNamespace(profiles=profiles))
+    uid = uuid.uuid4()
+    async with TelegramClient("123:abc") as tg:
+        await handle_job(
+            {"type": "profile.propose", "user_id": str(uid)},
+            ctx=_ctx(tg, None, keys),
+            chat=chat,  # type: ignore[arg-type]
+        )
+    assert profiles.calls == [uid]
+
+
+@pytest.mark.parametrize("memory", [None, "no-chat"])
+async def test_profile_propose_job_is_skipped_without_memory(
+    keys: RedisKeys, memory: str | None
+) -> None:
+    import uuid
+    from types import SimpleNamespace
+
+    chat = None if memory else SimpleNamespace(memory=None)
+    async with TelegramClient("123:abc") as tg:
+        await handle_job(
+            {"type": "profile.propose", "user_id": str(uuid.uuid4())},
+            ctx=_ctx(tg, None, keys),
+            chat=chat,  # type: ignore[arg-type]
+        )
+
+
+class _Ingest:
+    def __init__(self) -> None:
+        self.calls: list[tuple[object, str]] = []
+
+    async def backfill(self, user_id: object, limit: int = 20) -> int:
+        return 0
+
+    async def extract_and_store(self, user_id: object, text: str, **_kw: object) -> list[object]:
+        self.calls.append((user_id, text))
+        return []
+
+
+async def test_memory_ingest_job_goes_to_the_ingest_handler(keys: RedisKeys) -> None:
+    import uuid
+    from types import SimpleNamespace
+
+    mem = _Ingest()
+    chat = SimpleNamespace(memory=mem)
+    uid = uuid.uuid4()
+    async with TelegramClient("123:abc") as tg:
+        await handle_job(
+            {
+                "type": "memory.ingest",
+                "user_id": str(uid),
+                "message_id": "m1",
+                "text": "My sister Mia likes tea",
+                "channel": "web",
+                "trust": "trusted",
+                "skip_extract": False,
+            },
+            ctx=_ctx(tg, None, keys),
+            chat=chat,  # type: ignore[arg-type]
+        )
+    assert mem.calls == [(uid, "My sister Mia likes tea")]
+
+
+@pytest.mark.parametrize("memory", [None, "no-chat"])
+async def test_memory_ingest_job_is_skipped_without_memory(
+    keys: RedisKeys, memory: str | None
+) -> None:
+    import uuid
+    from types import SimpleNamespace
+
+    from structlog.testing import capture_logs
+
+    chat = None if memory else SimpleNamespace(memory=None)
+    async with TelegramClient("123:abc") as tg:
+        with capture_logs() as logs:
+            await handle_job(
+                {"type": "memory.ingest", "user_id": str(uuid.uuid4()), "text": "x"},
+                ctx=_ctx(tg, None, keys),
+                chat=chat,  # type: ignore[arg-type]
+            )
+    assert [e["event"] for e in logs] == ["worker.memory_unavailable"]
+    assert logs[0]["type"] == "memory.ingest"

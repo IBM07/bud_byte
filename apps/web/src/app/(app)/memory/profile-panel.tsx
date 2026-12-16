@@ -10,7 +10,7 @@ import { DiffView } from "@/components/ui/diff-view";
 import { Card } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { actions } from "@/lib/data/actions";
-import type { Profile, ProfileRevision } from "@/lib/data/types";
+import type { Profile } from "@/lib/data/types";
 import { formatRelative } from "@/lib/format";
 import { duration, spring } from "@/lib/motion";
 
@@ -36,53 +36,48 @@ export function ProfilePanel({
   const toast = useToast();
   const editorId = useId();
 
-  const fail = (before: Profile) => {
+  /** Rolls the screen back to `before` and says why. A conflict offers a reload. */
+  const fail = (before: Profile, error: string) => {
     setProfile(before);
     onProposalChange(before.proposal !== null);
-    toast({ title: "Couldn't save that change", description: "Check your connection and try again.", tone: "danger" });
+    toast({
+      title: "Couldn't save that change",
+      description: error,
+      tone: "danger",
+      ...(error.includes("Reload") ? { action: { label: "Reload", onClick: () => window.location.reload() } } : {}),
+    });
   };
 
-  const revision = (author: ProfileRevision["author"], summary: string, before: string, after: string): ProfileRevision => ({
-    id: `rev_${Date.now()}`,
-    at: new Date().toISOString(),
-    author,
-    summary,
-    before,
-    after,
-  });
+  /** Put the profile back to `markdown` (a new save on top of `current`, so history stays honest). */
+  const undoTo = async (markdown: string, current: Profile) => {
+    const res = await actions.saveProfile(markdown, current.version);
+    if (!res.ok) return fail(current, res.error);
+    setProfile(res.profile);
+    setDraft(res.profile.markdown);
+  };
 
   const decide = async (decision: "accept" | "reject") => {
     const proposal = profile.proposal;
     if (!proposal) return;
     const before = profile;
-    const next: Profile =
-      decision === "accept"
-        ? {
-            ...profile,
-            markdown: proposal.after,
-            updatedAt: new Date().toISOString(),
-            proposal: null,
-            revisions: [revision("budbyte", "Accepted BudByte's suggestion", profile.markdown, proposal.after), ...profile.revisions],
-          }
-        : { ...profile, proposal: null };
-    setProfile(next);
-    setDraft(next.markdown);
+    // Optimistic: the card closes now; the server's profile replaces this guess when it answers.
+    setProfile(decision === "accept" ? { ...profile, markdown: proposal.after, proposal: null } : { ...profile, proposal: null });
+    setDraft(decision === "accept" ? proposal.after : profile.markdown);
     onProposalChange(false);
     const res = await actions.decideProfileProposal(proposal.id, decision);
-    if (!res.ok) return fail(before);
+    if (!res.ok) {
+      setDraft(before.markdown);
+      return fail(before, res.error);
+    }
+    if (res.profile) {
+      setProfile(res.profile);
+      setDraft(res.profile.markdown);
+      onProposalChange(res.profile.proposal !== null);
+    }
+    const saved = res.profile;
     toast(
-      decision === "accept"
-        ? {
-            title: "Profile updated",
-            action: {
-              label: "Undo",
-              onClick: () => {
-                setProfile(before);
-                setDraft(before.markdown);
-                onProposalChange(true);
-              },
-            },
-          }
+      decision === "accept" && saved
+        ? { title: "Profile updated", action: { label: "Undo", onClick: () => void undoTo(before.markdown, saved) } }
         : { title: "Kept your profile as it was", description: "BudByte won't suggest this again." },
     );
   };
@@ -90,24 +85,20 @@ export function ProfilePanel({
   const saveDraft = async () => {
     const before = profile;
     const after = draft.trim();
-    setProfile({
-      ...profile,
-      markdown: after,
-      updatedAt: new Date().toISOString(),
-      revisions: [revision("you", "You edited your profile", profile.markdown, after), ...profile.revisions],
-    });
+    setProfile({ ...profile, markdown: after });
     setMode("view");
-    const res = await actions.saveProfile(after);
-    if (!res.ok) return fail(before);
+    const res = await actions.saveProfile(after, profile.version);
+    if (!res.ok) {
+      // Keep what they wrote so a conflict never costs them their edit.
+      setDraft(after);
+      setMode("edit");
+      return fail(before, res.error);
+    }
+    setProfile(res.profile);
+    setDraft(res.profile.markdown);
     toast({
       title: "Profile saved",
-      action: {
-        label: "Undo",
-        onClick: () => {
-          setProfile(before);
-          setDraft(before.markdown);
-        },
-      },
+      action: { label: "Undo", onClick: () => void undoTo(before.markdown, res.profile) },
     });
   };
 
@@ -167,7 +158,8 @@ export function ProfilePanel({
               Your profile
             </h2>
             <p className="text-[0.9375rem] text-fg-muted">
-              What BudByte reads before every reply. Updated {formatRelative(profile.updatedAt, now)}.
+              What BudByte reads before every reply.
+              {profile.updatedAt ? ` Updated ${formatRelative(profile.updatedAt, now)}.` : " Not written yet."}
             </p>
           </div>
           {mode === "view" && (
@@ -180,7 +172,13 @@ export function ProfilePanel({
 
         {mode === "view" && (
           <Card>
-            <ProfileDoc markdown={profile.markdown} />
+            {profile.markdown.trim() ? (
+              <ProfileDoc markdown={profile.markdown} />
+            ) : (
+              <p className="text-fg-muted">
+                Nothing here yet. BudByte suggests additions as it gets to know you, or you can write your own.
+              </p>
+            )}
           </Card>
         )}
 
@@ -235,6 +233,7 @@ export function ProfilePanel({
           <History className="size-5 text-fg-muted" aria-hidden="true" />
           History
         </h2>
+        {profile.revisions.length === 0 && <p className="text-fg-muted">No changes yet.</p>}
         <ul className="flex flex-col gap-2">
           <AnimatePresence initial={false}>
             {profile.revisions.map((r) => (

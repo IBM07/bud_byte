@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from budbyte_api.llm.providers import ProviderSpec
 from budbyte_api.llm.types import Task
@@ -57,12 +57,30 @@ class TaskChains(BaseModel):
         return value
 
 
+class EmbedConfig(BaseModel):
+    """The ``embeddings:`` block: one model, no chain (vectors from two models can't be mixed)."""
+
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
+
+    model: Step
+    dims: int = Field(gt=0)
+    max_batch: int = Field(gt=0)
+    daily_limit: int = Field(gt=0)  # provider calls per UTC day
+    per_user_daily_limit: int = Field(gt=0)  # provider calls per user per UTC day
+
+    @field_validator("model", mode="before")
+    @classmethod
+    def _parse_model(cls, value: Any) -> Any:
+        return Step.parse(value) if isinstance(value, str) else value
+
+
 class ChainConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
 
     providers: dict[str, ProviderSpec]
     chains: dict[Task, TaskChains]
     daily_limits: dict[str, int]
+    embeddings: EmbedConfig
 
     @model_validator(mode="after")
     def _validate(self) -> Self:
@@ -74,6 +92,8 @@ class ChainConfig(BaseModel):
                         raise ValueError(f"{task}/{tier}: unknown provider in {step.id!r}")
                     if step.id not in self.daily_limits:
                         raise ValueError(f"{task}/{tier}: no daily_limits entry for {step.id!r}")
+        if self.embeddings.model.provider not in self.providers:
+            raise ValueError(f"embeddings: unknown provider in {self.embeddings.model.id!r}")
         for task in ("route", "extract", "agent", "judge"):
             if task not in self.chains:
                 raise ValueError(f"missing chain for task {task!r}")

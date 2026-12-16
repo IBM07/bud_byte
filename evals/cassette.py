@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from budbyte_api.llm.types import (
+    EmbeddingUnavailable,
+    EmbedResult,
     LLMGateway,
     LLMRequest,
     LLMResult,
@@ -21,6 +23,7 @@ from budbyte_api.llm.types import (
     TextDelta,
     Usage,
 )
+from budbyte_api.queue import Lane
 
 
 class CassetteMiss(Exception):  # noqa: N818 - reads better as a domain name
@@ -126,6 +129,9 @@ class CassetteGateway:
     async def validate_key(self, provider: str, api_key: str) -> bool:
         raise NotImplementedError("CassetteGateway does not validate keys")
 
+    async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
+        raise EmbeddingUnavailable("CassetteGateway has no embeddings")
+
 
 class RecordingGateway:
     """Wraps a live gateway and writes every result to the cassette (stable key order).
@@ -182,3 +188,6 @@ class RecordingGateway:
 
     async def validate_key(self, provider: str, api_key: str) -> bool:
         raise NotImplementedError("RecordingGateway does not validate keys")
+
+    async def embed(self, texts: list[str], *, user_id: str | None, lane: Lane) -> EmbedResult:
+        return await self.inner.embed(texts, user_id=user_id, lane=lane)

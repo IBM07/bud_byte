@@ -7,13 +7,18 @@ import contextlib
 import secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID, uuid4
 
 import structlog
 from redis.asyncio import Redis
 from redis.exceptions import WatchError
 
-from budbyte_api.graphs import Graph, Turn, TurnEvent, history, run_turn
+from budbyte_api.graphs import Graph, Turn, TurnDone, TurnEvent, history, run_turn
+from budbyte_api.memory.service import MemoryService
+from budbyte_api.memory.types import Trust
+from budbyte_api.queue import Lane, enqueue
 from budbyte_api.redis_keys import RedisKeys
 
 log = structlog.get_logger()
@@ -21,6 +26,9 @@ log = structlog.get_logger()
 LOCK_TTL_MS = 60_000
 WAIT_FIRST_SECONDS = 0.05
 WAIT_MAX_SECONDS = 0.5
+# Telegram replies only after the post-turn work, so a slow database must not hold the reply.
+# Total bound; the ingest enqueue and the episode touch get half each.
+POST_TURN_TIMEOUT_S = 3.0
 
 Sleep = Callable[[float], Awaitable[None]]
 
@@ -50,7 +58,9 @@ class ChatService:
         sleep: Sleep = asyncio.sleep,
         heartbeat_sleep: Sleep = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
+        memory: MemoryService | None = None,
     ) -> None:
+        self.memory = memory  # also reached by the worker via ``chat``
         self._graph = graph
         self._redis = redis
         self._keys = keys
@@ -61,22 +71,120 @@ class ChatService:
         self._clock = clock
 
     async def turn(
-        self, user_id: str, channel: str, text: str, *, timezone: str = "UTC"
+        self,
+        user_id: str,
+        channel: str,
+        text: str,
+        *,
+        timezone: str = "UTC",
+        trust: Trust = "trusted",
     ) -> AsyncIterator[TurnEvent]:
-        """Run one turn under the user's lock. Raises ``TurnBusy`` before yielding anything."""
+        """Run one turn under the user's lock. Raises ``TurnBusy`` before yielding anything.
+
+        ``trust`` is "untrusted" for text the user did not write (a forwarded Telegram message)."""
         key = self._keys.turn_lock(user_id)
         token = await self._acquire(key)
         heartbeat = asyncio.create_task(self._heartbeat(key, token))
         try:
+            message_id = uuid4().hex  # the user turn's id: chat history and memory share it
             async for event in run_turn(
-                self._graph, user_id=user_id, channel=channel, text=text, timezone=timezone
+                self._graph,
+                user_id=user_id,
+                channel=channel,
+                text=text,
+                message_id=message_id,
+                timezone=timezone,
+                trust=trust,
             ):
                 yield event
+                if isinstance(event, TurnDone):
+                    # After the yield so the user is not kept waiting, and under the lock so
+                    # episodes are touched in turn order. Both consumers (web SSE, Telegram)
+                    # iterate to the end, so this always runs after a finished turn.
+                    await self._after_turn(
+                        user_id, channel, text, message_id, trust, timezone, event
+                    )
         finally:
             heartbeat.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await heartbeat
             await self._release(key, token)
+
+    async def _after_turn(
+        self,
+        user_id: str,
+        channel: str,
+        text: str,
+        message_id: str,
+        trust: Trust,
+        timezone: str,
+        done: TurnDone,
+    ) -> None:
+        """Queue extraction, then track the episode. Never fails the turn.
+
+        Extraction goes first and each step has its own try and half of the bound, so a slow
+        or failing episode touch can never drop it."""
+        if self.memory is None:
+            return
+        at = datetime.fromisoformat(done.user_at) if done.user_at else datetime.now(UTC)
+        step_bound = POST_TURN_TIMEOUT_S / 2
+        try:
+            async with asyncio.timeout(step_bound):
+                await self._enqueue_ingest(
+                    user_id, channel, text, message_id, trust, timezone, done, at
+                )
+        except Exception as exc:
+            log.warning("memory.post_turn_failed", step="ingest", error=type(exc).__name__)
+        try:
+            async with asyncio.timeout(step_bound):
+                await self._touch_episode(user_id, channel, message_id, at)
+        except Exception as exc:
+            log.warning("memory.post_turn_failed", step="touch", error=type(exc).__name__)
+
+    async def _enqueue_ingest(
+        self,
+        user_id: str,
+        channel: str,
+        text: str,
+        message_id: str,
+        trust: Trust,
+        timezone: str,
+        done: TurnDone,
+        at: datetime,
+    ) -> None:
+        await enqueue(
+            self._redis,
+            self._keys,
+            Lane.INGEST,
+            {
+                "type": "memory.ingest",
+                "user_id": user_id,
+                "message_id": message_id,
+                "text": text,
+                "channel": channel,
+                "trust": trust,
+                "timezone": timezone,
+                "at": at.isoformat(),
+                # Saved already, or a "forget ..." request that extraction would re-save.
+                "skip_extract": done.memory_saved or done.memory_mode == "forget",
+            },
+        )
+
+    async def _touch_episode(
+        self, user_id: str, channel: str, message_id: str, at: datetime
+    ) -> None:
+        if self.memory is None:
+            return
+        closed = await self.memory.episodes.touch(
+            UUID(user_id), at=at, channel=channel, message_id=message_id
+        )
+        if closed is not None:
+            await enqueue(
+                self._redis,
+                self._keys,
+                Lane.INGEST,
+                {"type": "episode.summarize", "user_id": user_id, "episode_id": str(closed)},
+            )
 
     async def history(self, user_id: str, limit: int = 50) -> list[Turn]:
         return await history(self._graph, user_id, limit)

@@ -58,6 +58,17 @@ chains:
       - "mistral/mistral-large-latest"  # unverified
       - "openrouter/meta-llama/llama-3.3-70b-instruct:free"  # unverified
 
+# Embeddings (ADR 0007): ONE model, no fallback chain, because vectors from different models can't
+# be compared. Native Workers AI endpoint (not the OpenAI-compatible base_url above).
+# daily_limit counts provider calls per UTC day, a conservative guess (free = 10k neurons/day).
+# per_user_daily_limit counts one user's provider calls per UTC day (abuse guard, ~10% of the cap).
+embeddings:
+  model: "cloudflare/@cf/baai/bge-small-en-v1.5"
+  dims: 384
+  max_batch: 50
+  daily_limit: 5000
+  per_user_daily_limit: 500  # one user can't burn the shared cap; over it, they get keyword search
+
 # Requests/day per (provider, model) on the free tier; the quota guard (ticket 07) computes
 # headroom from these. ALL VALUES ARE CONSERVATIVE GUESSES, to be tuned against the real
 # dashboards (ticket 14). Every step above must have an entry (validated on load).

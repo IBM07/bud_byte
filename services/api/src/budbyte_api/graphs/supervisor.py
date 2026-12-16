@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import datetime
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
 
 from langchain_core.runnables import RunnableConfig
@@ -13,10 +13,12 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from budbyte_api.graphs.companion import make_companion_node
+from budbyte_api.graphs.memory import make_memory_node
 from budbyte_api.graphs.prompts import load_prompt, prompt_version
 from budbyte_api.graphs.state import (
     AgentState,
     Failure,
+    MemoryContext,
     Route,
     Turn,
     TurnDelta,
@@ -31,6 +33,9 @@ from budbyte_api.llm.types import (
     QuotaExhausted,
     Tier,
 )
+
+if TYPE_CHECKING:  # type-only: a runtime import closes the graphs <-> memory cycle
+    from budbyte_api.memory.service import MemoryService
 
 ROUTE_TEMPERATURE = 0.0
 # Reasoning models (gpt-oss) spend hidden tokens before the JSON; 100 left Groq with an empty
@@ -116,6 +121,7 @@ def make_supervisor_node(gateway: LLMGateway, *, clock: Callable[[], datetime]) 
             "route": route,
             "failure": failure,
             "tier": tier,
+            "memory": None,  # the memory node refills it; never carry last turn's over
         }
 
     return supervisor
@@ -128,11 +134,15 @@ def build_graph(
     canary: str,
     clock: Callable[[], datetime],
     new_id: Callable[[], str] | None = None,
+    memory: MemoryService | None = None,
 ) -> Graph:
-    """supervisor -> companion. `clock` stamps turns; `new_id` makes buddy turn ids."""
+    """supervisor -> memory -> companion. `clock` stamps turns; `new_id` makes buddy turn ids."""
     builder = StateGraph(AgentState)
     builder.add_node(  # pyright: ignore[reportUnknownMemberType]
         "supervisor", make_supervisor_node(gateway, clock=clock)
+    )
+    builder.add_node(  # pyright: ignore[reportUnknownMemberType]
+        "memory", make_memory_node(memory, clock=clock)
     )
     builder.add_node(  # pyright: ignore[reportUnknownMemberType]
         "companion",
@@ -141,7 +151,8 @@ def build_graph(
         ),
     )
     builder.add_edge(START, "supervisor")
-    builder.add_edge("supervisor", "companion")
+    builder.add_edge("supervisor", "memory")
+    builder.add_edge("memory", "companion")
     builder.add_edge("companion", END)
     return builder.compile(checkpointer=checkpointer)  # pyright: ignore[reportUnknownMemberType]
 
@@ -158,14 +169,18 @@ async def run_turn(
     text: str,
     message_id: str | None = None,
     timezone: str = "UTC",
+    trust: str = "trusted",
 ) -> AsyncIterator[TurnEvent]:
     """Run one user turn. Yields TurnDelta(s), then exactly one TurnDone."""
-    state_in: AgentState = {
-        "incoming": {"id": message_id or uuid4().hex, "text": text, "channel": channel}
-    }
+    incoming_id = message_id or uuid4().hex
+    state_in: AgentState = {"incoming": {"id": incoming_id, "text": text, "channel": channel}}
     final: dict[str, Any] = {}
     config: RunnableConfig = {
-        "configurable": {**thread_config(user_id).get("configurable", {}), "timezone": timezone}
+        "configurable": {
+            **thread_config(user_id).get("configurable", {}),
+            "timezone": timezone,
+            "trust": trust,
+        }
     }
     stream: AsyncIterator[Any] = graph.astream(  # pyright: ignore[reportUnknownMemberType]
         state_in, config, stream_mode=["custom", "values"]
@@ -182,7 +197,21 @@ async def run_turn(
             final = chunk
     buddy: Turn = final["messages"][-1]
     tier: Tier = final.get("tier", "full")
-    yield TurnDone(message_id=buddy["id"], tier=tier, text=buddy["text"])
+    sent = next(
+        (t for t in reversed(final["messages"]) if t["role"] == "user" and t["id"] == incoming_id),
+        None,
+    )
+    mem: MemoryContext | None = final.get("memory")
+    yield TurnDone(
+        message_id=buddy["id"],
+        tier=tier,
+        text=buddy["text"],
+        actions=tuple(buddy.get("actions", ())),
+        # False when the node failed (mode unavailable): background ingest retries extraction.
+        memory_saved=mem is not None and mem.get("mode") == "saved",
+        user_at=sent["at"] if sent else "",
+        memory_mode=mem.get("mode") if mem is not None else None,
+    )
 
 
 async def history(graph: Graph, user_id: str, limit: int = 50) -> list[Turn]:

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Clock, ListChecks, Pencil, Sparkles, Trash2 } from "lucide-react";
+import { ArrowUp, Check, Clock, ListChecks, Pencil, Sparkles, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { Popover } from "radix-ui";
@@ -14,7 +14,8 @@ import { useToast } from "@/components/ui/toast";
 import { mergeHistory, useChatRefresh } from "@/lib/chat-refresh";
 import { cn } from "@/lib/cn";
 import { CHAT_ERROR_COPY, type ChatErrorCode, findDelivered, streamChat } from "@/lib/chat-stream";
-import type { ChatChip, ChatMessage, LlmTier } from "@/lib/data/types";
+import { actions as api } from "@/lib/data/actions";
+import type { ChatAction, ChatChip, ChatMessage, LlmTier } from "@/lib/data/types";
 import { formatDay, formatTime } from "@/lib/format";
 import { LLM_TIERS } from "@/lib/llm-tier";
 import { duration, spring } from "@/lib/motion";
@@ -149,7 +150,7 @@ export function ChatThread({
         onDone: (d) => {
           setTier(d.tier);
           if (started) {
-            setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, chips: d.chips } : x)));
+            setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, chips: d.chips, ...(d.actions.length > 0 ? { actions: d.actions } : {}) } : x)));
             setFreshIds((f) => new Set(f).add(replyId));
           }
         },
@@ -349,9 +350,56 @@ function Message({
             ))}
           </ul>
         )}
+        {msg.actions && msg.actions.length > 0 && (
+          <ul className="flex flex-col gap-2" aria-label="Actions for what BudByte saved">
+            {msg.actions.map((action) => (
+              <li key={action.memoryId}>
+                <ForgetAction action={action} />
+              </li>
+            ))}
+          </ul>
+        )}
         <span className="text-[0.75rem] text-fg-muted">{meta}</span>
       </div>
     </motion.div>
+  );
+}
+
+/**
+ * "Forget: {label}" under a reply that saved something. Optimistic: shows "Forgotten" at once and
+ * rolls back if the server says no. "Keep" just dismisses the buttons.
+ */
+function ForgetAction({ action }: { action: ChatAction }) {
+  const toast = useToast();
+  const [phase, setPhase] = useState<"idle" | "forgotten" | "kept">("idle");
+
+  const forget = async () => {
+    setPhase("forgotten");
+    const res = await api.forgetMemory(action.memoryId);
+    if (res.ok) return;
+    setPhase("idle");
+    toast({ title: "Couldn't forget that", description: res.error, tone: "danger" });
+  };
+
+  if (phase !== "idle") {
+    return (
+      <p role="status" className="inline-flex items-center gap-2 text-[0.875rem] text-fg-muted">
+        <Check className="size-4 text-primary" aria-hidden="true" />
+        {phase === "forgotten" ? `Forgotten: ${action.label}` : `Kept: ${action.label}`}
+      </p>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button type="button" variant="secondary" size="sm" onClick={() => void forget()} className="max-w-full">
+        <Trash2 aria-hidden="true" />
+        <span className="truncate">Forget: {action.label}</span>
+      </Button>
+      <Button type="button" variant="ghost" size="sm" onClick={() => setPhase("kept")}>
+        Keep
+      </Button>
+    </div>
   );
 }
 

@@ -17,11 +17,25 @@ KEYS = RedisKeys("t:")
 DAY1 = datetime(2026, 3, 1, 10, 0, tzinfo=UTC).timestamp()
 DAY2 = datetime(2026, 3, 2, 0, 0, 1, tzinfo=UTC).timestamp()
 
+EMBEDDINGS = {
+    "model": "cloudflare/@cf/baai/bge-small-en-v1.5",
+    "dims": 384,
+    "max_batch": 50,
+    "daily_limit": 5000,
+    "per_user_daily_limit": 500,
+}
+
 CHAINS = ChainConfig.model_validate(
     {
         "providers": {
             "groq": {"base_url": "https://g.test/v1", "key": "groq_api_key", "family": "oss"},
             "gemini": {"base_url": "https://m.test/v1", "key": "gemini_api_key", "family": "gem"},
+            "cloudflare": {
+                "base_url": "https://cf.test/{cloudflare_account_id}/v1",
+                "key": "cloudflare_api_token",
+                "family": "cf",
+                "own_keys": False,
+            },
         },
         "chains": {
             "route": {"full": ["groq/a"]},
@@ -29,6 +43,7 @@ CHAINS = ChainConfig.model_validate(
             "agent": {"full": ["groq/a", "gemini/b"]},
             "judge": {"full": ["gemini/b"]},
         },
+        "embeddings": EMBEDDINGS,
         "daily_limits": {"groq/a": 100, "gemini/b": 100},
     }
 )

@@ -1,0 +1,144 @@
+{"id":"m001","kind":"person","content":"Sister is called Mia; her birthday is 3 March","days_ago":200,"recall_count":4,"salience":0.9,"pinned":true}
+{"id":"m002","kind":"person","content":"Brother Dev lives in Pune and works as a structural engineer","days_ago":180,"recall_count":1,"salience":0.7,"pinned":false}
+{"id":"m003","kind":"person","content":"Dev's birthday is 19 July","days_ago":180,"recall_count":0,"salience":0.8,"pinned":false}
+{"id":"m004","kind":"person","content":"Mum is called Lakshmi and lives in Coventry","days_ago":300,"recall_count":2,"salience":0.9,"pinned":false}
+{"id":"m005","kind":"person","content":"Mum's birthday is 8 October; she likes marigolds","days_ago":300,"recall_count":1,"salience":0.8,"pinned":false}
+{"id":"m006","kind":"person","content":"Dad Ravi had hip surgery in February and is still doing physio","days_ago":90,"recall_count":3,"salience":0.8,"pinned":false}
+{"id":"m007","kind":"fact","content":"Dad only answers the phone after 6pm","days_ago":120,"recall_count":0,"salience":0.5,"pinned":false}
+{"id":"m008","kind":"person","content":"Niece Tara is seven and loves dinosaurs","days_ago":150,"recall_count":2,"salience":0.6,"pinned":false}
+{"id":"m009","kind":"fact","content":"Tara starts at a new school in September","days_ago":60,"recall_count":0,"salience":0.5,"pinned":false}
+{"id":"m010","kind":"person","content":"Partner is called Jordan; they met at a climbing gym in 2021","days_ago":400,"recall_count":1,"salience":0.9,"pinned":false}
+{"id":"m011","kind":"fact","content":"Anniversary with Jordan is 12 June","days_ago":400,"recall_count":2,"salience":0.9,"pinned":true}
+{"id":"m012","kind":"person","content":"Jordan works as a primary school teacher","days_ago":300,"recall_count":0,"salience":0.6,"pinned":false}
+{"id":"m013","kind":"preference","content":"Jordan is vegetarian and dislikes mushrooms","days_ago":250,"recall_count":3,"salience":0.7,"pinned":false}
+{"id":"m014","kind":"person","content":"Grandmother lives in a care home in Harrogate; visit her on the first Sunday of the month","days_ago":220,"recall_count":2,"salience":0.8,"pinned":false}
+{"id":"m015","kind":"person","content":"Cousin Anil is getting married in Goa in November","days_ago":100,"recall_count":1,"salience":0.6,"pinned":false}
+{"id":"m016","kind":"person","content":"Aunt Meera sends a card every Christmas and hates being called late","days_ago":260,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m017","kind":"place","content":"Mia's Bakery on Elm Road sells the best sourdough and shuts on Mondays","days_ago":70,"recall_count":2,"salience":0.4,"pinned":false}
+{"id":"m018","kind":"fact","content":"Gift idea for Mia this year: a ceramic bread proofing basket","days_ago":30,"recall_count":0,"salience":0.5,"pinned":false}
+{"id":"m019","kind":"person","content":"Mia lives in a flat in Bristol with two cats","days_ago":190,"recall_count":0,"salience":0.5,"pinned":false}
+{"id":"m020","kind":"fact","content":"Dev wants a pair of trail running shoes for his birthday","days_ago":40,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m021","kind":"fact","content":"Works nights as a nurse at Northwind Hospital on the cardiac ward","days_ago":500,"recall_count":5,"salience":0.9,"pinned":true}
+{"id":"m022","kind":"routine","content":"Night shifts run 7pm to 7am, usually three in a row","days_ago":450,"recall_count":3,"salience":0.7,"pinned":false}
+{"id":"m023","kind":"person","content":"Line manager is Priya Menon, who prefers messages over calls","days_ago":200,"recall_count":2,"salience":0.6,"pinned":false}
+{"id":"m024","kind":"person","content":"Colleague Sam covers swaps and always asks for Sunday nights off","days_ago":160,"recall_count":1,"salience":0.5,"pinned":false}
+{"id":"m025","kind":"fact","content":"Hospital staff badge number is 40317","days_ago":330,"recall_count":1,"salience":0.5,"pinned":false}
+{"id":"m026","kind":"place","content":"Staff car park pass is for level B2 at Northwind","days_ago":300,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m027","kind":"fact","content":"Mandatory resuscitation training renewal is due in April","days_ago":110,"recall_count":1,"salience":0.7,"pinned":false}
+{"id":"m028","kind":"routine","content":"Rota for the next month comes out on the 25th","days_ago":90,"recall_count":2,"salience":0.5,"pinned":false}
+{"id":"m029","kind":"fact","content":"Payday is the last working day of the month","days_ago":410,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m030","kind":"fact","content":"Freelance tutoring invoices go to Sam Whitfield at Brightpath Tuition","days_ago":130,"recall_count":1,"salience":0.4,"pinned":false}
+{"id":"m031","kind":"routine","content":"Tutors biology online on Tuesday afternoons for extra income","days_ago":140,"recall_count":2,"salience":0.5,"pinned":false}
+{"id":"m032","kind":"preference","content":"Skips the hospital canteen because the coffee is bad","days_ago":120,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m033","kind":"fact","content":"Union rep for the ward is Hassan","days_ago":210,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m034","kind":"fact","content":"Hospital ID lanyard is kept in the blue tray by the door","days_ago":35,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m035","kind":"fact","content":"Allergic to penicillin","days_ago":600,"recall_count":6,"salience":0.95,"pinned":true}
+{"id":"m036","kind":"fact","content":"GP is Dr Okafor at the Elm Road surgery","days_ago":400,"recall_count":2,"salience":0.7,"pinned":false}
+{"id":"m037","kind":"fact","content":"Dentist is Dr Rao, clinic opposite the bus stand","days_ago":380,"recall_count":3,"salience":0.6,"pinned":false}
+{"id":"m038","kind":"routine","content":"Dentist check-ups are booked every six months, always a Thursday","days_ago":350,"recall_count":0,"salience":0.5,"pinned":false}
+{"id":"m039","kind":"fact","content":"Blood type is O positive","days_ago":500,"recall_count":1,"salience":0.8,"pinned":false}
+{"id":"m040","kind":"fact","content":"Has mild asthma and keeps a blue inhaler in the work bag","days_ago":420,"recall_count":2,"salience":0.8,"pinned":false}
+{"id":"m041","kind":"routine","content":"Takes a vitamin D tablet with breakfast every day","days_ago":260,"recall_count":1,"salience":0.5,"pinned":false}
+{"id":"m042","kind":"fact","content":"Gets migraines when sleep is short; ibuprofen does not help but sumatriptan does","days_ago":230,"recall_count":1,"salience":0.7,"pinned":false}
+{"id":"m043","kind":"fact","content":"Glasses prescription was updated in May; next eye test is due next May","days_ago":200,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m044","kind":"fact","content":"Health insurance policy number starts with HX-77","days_ago":300,"recall_count":0,"salience":0.5,"pinned":false}
+{"id":"m045","kind":"routine","content":"Gets the flu jab at the pharmacy each October","days_ago":320,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m046","kind":"fact","content":"Old left knee injury from football flares up on long runs","days_ago":270,"recall_count":1,"salience":0.5,"pinned":false}
+{"id":"m047","kind":"routine","content":"Aims to be asleep by 9am after a night shift, with blackout curtains","days_ago":100,"recall_count":1,"salience":0.4,"pinned":false}
+{"id":"m048","kind":"place","content":"Moved to Leeds in September 2025 and rents a flat near the canal","days_ago":120,"recall_count":4,"salience":0.9,"pinned":true}
+{"id":"m049","kind":"place","content":"Grew up in Coventry and went to school there","days_ago":600,"recall_count":0,"salience":0.5,"pinned":false}
+{"id":"m050","kind":"place","content":"Climbing gym is The Depot in Kirkstall; membership renews on the 1st","days_ago":200,"recall_count":2,"salience":0.5,"pinned":false}
+{"id":"m051","kind":"place","content":"Favourite park for running is Roundhay, the lake loop is 5 km","days_ago":160,"recall_count":2,"salience":0.5,"pinned":false}
+{"id":"m052","kind":"place","content":"Favourite cafe is Grind and Grain on Call Lane, oat flat white","days_ago":90,"recall_count":1,"salience":0.4,"pinned":false}
+{"id":"m053","kind":"place","content":"Nearest pharmacy is Boots on Briggate, open until 8pm","days_ago":250,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m054","kind":"place","content":"Takes the 7:42 train from Leeds station for visits to Coventry","days_ago":180,"recall_count":1,"salience":0.4,"pinned":false}
+{"id":"m055","kind":"place","content":"Spent a week in Lisbon in 2024 and wants to go back for the tram 28","days_ago":360,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m056","kind":"place","content":"Booked the Hotel Albergo in Edinburgh for the March weekend away","days_ago":50,"recall_count":1,"salience":0.5,"pinned":false}
+{"id":"m057","kind":"place","content":"Winter coats are in the storage box under the bed","days_ago":75,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m058","kind":"place","content":"Spare key is under the blue pot by the back door","days_ago":85,"recall_count":3,"salience":0.6,"pinned":false}
+{"id":"m059","kind":"place","content":"Bike is locked in the shared shed behind the flats; the shed lock uses the same number as the flat door","days_ago":65,"recall_count":2,"salience":0.4,"pinned":false}
+{"id":"m060","kind":"place","content":"Post office on Otley Road closes at 5:30pm and is shut on Sundays","days_ago":44,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m061","kind":"preference","content":"Prefers tea over coffee, strong with a splash of oat milk","days_ago":300,"recall_count":4,"salience":0.6,"pinned":false}
+{"id":"m062","kind":"preference","content":"Drinks coffee only on Sunday mornings","days_ago":280,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m063","kind":"preference","content":"Listens to lo-fi playlists while studying and folk on long drives","days_ago":200,"recall_count":1,"salience":0.3,"pinned":false}
+{"id":"m064","kind":"preference","content":"Likes very spicy food but cannot eat raw onion","days_ago":330,"recall_count":1,"salience":0.5,"pinned":false}
+{"id":"m065","kind":"preference","content":"Favourite novel is The Remains of the Day; reads crime when stressed","days_ago":350,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m066","kind":"preference","content":"Dislikes horror films and prefers slow, quiet dramas","days_ago":260,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m067","kind":"preference","content":"Prefers email to phone calls for anything administrative","days_ago":190,"recall_count":1,"salience":0.4,"pinned":false}
+{"id":"m068","kind":"preference","content":"Always asks for a window seat on trains and planes","days_ago":240,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m069","kind":"preference","content":"Likes the flat cool, heating at 18 degrees","days_ago":110,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m070","kind":"preference","content":"Favourite colour is deep green","days_ago":410,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m071","kind":"preference","content":"Usual pizza order is margherita with extra basil, no olives","days_ago":80,"recall_count":2,"salience":0.3,"pinned":false}
+{"id":"m072","kind":"preference","content":"Likes handwritten cards more than expensive presents","days_ago":230,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m073","kind":"preference","content":"Listens to a true crime podcast on the commute home","days_ago":95,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m074","kind":"preference","content":"Wears size 7 shoes and prefers wide fits","days_ago":140,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m075","kind":"preference","content":"Does not want reminders between 9am and 5pm on weekdays because of sleeping","days_ago":30,"recall_count":3,"salience":0.7,"pinned":false}
+{"id":"m076","kind":"routine","content":"Runs three times a week: Monday, Wednesday and Saturday mornings","days_ago":110,"recall_count":3,"salience":0.5,"pinned":false}
+{"id":"m077","kind":"routine","content":"Bins go out on Thursday evening; recycling is every other week","days_ago":160,"recall_count":2,"salience":0.4,"pinned":false}
+{"id":"m078","kind":"routine","content":"Does the big grocery shop on Sunday afternoon at the Aldi on Kirkstall Road","days_ago":140,"recall_count":1,"salience":0.4,"pinned":false}
+{"id":"m079","kind":"routine","content":"Does laundry on Friday evening before the weekend","days_ago":100,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m080","kind":"routine","content":"Calls Mum every Sunday at 6pm","days_ago":260,"recall_count":3,"salience":0.7,"pinned":false}
+{"id":"m081","kind":"routine","content":"Takes magnesium before bed on non-shift days","days_ago":70,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m082","kind":"routine","content":"Meal preps lunches for the shift week on Sunday night","days_ago":120,"recall_count":1,"salience":0.4,"pinned":false}
+{"id":"m083","kind":"routine","content":"Waters the plants on Saturday morning; the fern needs it twice a week","days_ago":60,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m084","kind":"routine","content":"Climbs with Jordan on Tuesday evenings when off shift","days_ago":130,"recall_count":1,"salience":0.4,"pinned":false}
+{"id":"m085","kind":"routine","content":"Reviews the monthly budget on the first Sunday of the month","days_ago":200,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m086","kind":"routine","content":"Backs up the laptop to the external drive every Friday","days_ago":150,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m087","kind":"fact","content":"Home wifi password is on the sticker under the router","days_ago":90,"recall_count":3,"salience":0.5,"pinned":false}
+{"id":"m088","kind":"fact","content":"Hospital staff entrance gate opens with the shared code from the security desk","days_ago":70,"recall_count":2,"salience":0.5,"pinned":false}
+{"id":"m089","kind":"fact","content":"Main bank is Monzo and savings are with Nationwide","days_ago":320,"recall_count":0,"salience":0.5,"pinned":false}
+{"id":"m090","kind":"fact","content":"Rent is due on the 28th of each month and is 1150 pounds","days_ago":110,"recall_count":2,"salience":0.7,"pinned":false}
+{"id":"m091","kind":"person","content":"Landlord is Mr Deshpande; flat 4B","days_ago":115,"recall_count":1,"salience":0.5,"pinned":false}
+{"id":"m092","kind":"fact","content":"Self-assessment tax return deadline is 31 January","days_ago":200,"recall_count":1,"salience":0.7,"pinned":false}
+{"id":"m093","kind":"fact","content":"Passport expires in August 2027 and is kept in the red folder in the desk drawer","days_ago":250,"recall_count":3,"salience":0.7,"pinned":false}
+{"id":"m094","kind":"fact","content":"Driving licence renewal is due in 2029","days_ago":330,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m095","kind":"fact","content":"Council tax is paid by direct debit on the 15th","days_ago":190,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m096","kind":"fact","content":"Workplace pension is with NEST and the employer matches 5 percent","days_ago":290,"recall_count":0,"salience":0.5,"pinned":false}
+{"id":"m097","kind":"fact","content":"Contents insurance renews in November with Aviva","days_ago":170,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m098","kind":"fact","content":"Tenancy runs until 31 August next year","days_ago":100,"recall_count":1,"salience":0.6,"pinned":false}
+{"id":"m099","kind":"fact","content":"Broadband is with Zen, 36 month contract ends in March","days_ago":160,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m100","kind":"person","content":"Best friend is Noor; they talk every Wednesday evening","days_ago":420,"recall_count":2,"salience":0.8,"pinned":false}
+{"id":"m101","kind":"person","content":"Noor is expecting a baby in May","days_ago":70,"recall_count":2,"salience":0.7,"pinned":false}
+{"id":"m102","kind":"person","content":"Friend Chris is training for the Leeds half marathon in April","days_ago":85,"recall_count":1,"salience":0.5,"pinned":false}
+{"id":"m103","kind":"routine","content":"Book club meets on the last Friday of the month at the Brewery Tap","days_ago":150,"recall_count":1,"salience":0.5,"pinned":false}
+{"id":"m104","kind":"fact","content":"Book club's current read is Piranesi and the next meeting is in two weeks","days_ago":20,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m105","kind":"person","content":"Neighbour in 4A is called Mr Haddad and takes in parcels","days_ago":95,"recall_count":1,"salience":0.4,"pinned":false}
+{"id":"m106","kind":"person","content":"Ex-flatmate Bea still owes 60 pounds for the electricity bill","days_ago":160,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m107","kind":"person","content":"Mentor from nursing school is Dr Elena Rossi, who now works in Milan","days_ago":360,"recall_count":0,"salience":0.5,"pinned":false}
+{"id":"m108","kind":"place","content":"Usual pub for team nights out is The Fox and Newt","days_ago":110,"recall_count":0,"salience":0.2,"pinned":false}
+{"id":"m109","kind":"fact","content":"Friend Sofia's wedding is on 14 June in Lisbon","days_ago":50,"recall_count":1,"salience":0.6,"pinned":false}
+{"id":"m110","kind":"person","content":"Cat is called Biscuit; vet is Greenfields on Otley Road","days_ago":260,"recall_count":2,"salience":0.7,"pinned":false}
+{"id":"m111","kind":"fact","content":"Biscuit eats the salmon pouches only, and has a vaccination due in June","days_ago":100,"recall_count":1,"salience":0.5,"pinned":false}
+{"id":"m112","kind":"person","content":"Mia's cats are called Toast and Marmalade","days_ago":190,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m113","kind":"fact","content":"Has been learning acoustic guitar for a year and knows six songs","days_ago":210,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m114","kind":"fact","content":"Rents an allotment plot, number 14, and grows tomatoes","days_ago":200,"recall_count":1,"salience":0.4,"pinned":false}
+{"id":"m115","kind":"fact","content":"Owns a Fujifilm X100V camera, bought second hand","days_ago":270,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m116","kind":"routine","content":"Sings in a community choir on Monday evenings, rehearsals start at 7:30","days_ago":70,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m117","kind":"fact","content":"Chess rating on the website is about 1250","days_ago":300,"recall_count":0,"salience":0.2,"pinned":false}
+{"id":"m118","kind":"fact","content":"Learning Portuguese on an app, streak is 94 days","days_ago":50,"recall_count":1,"salience":0.3,"pinned":false}
+{"id":"m119","kind":"fact","content":"Plans to cycle the Way of the Roses route next summer","days_ago":65,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m120","kind":"fact","content":"Dentist for the cat is not needed, but the vet does dental checks in spring","days_ago":90,"recall_count":0,"salience":0.2,"pinned":false}
+{"id":"m121","kind":"fact","content":"Birthday party for Tara is at the trampoline park on 22 March","days_ago":40,"recall_count":1,"salience":0.5,"pinned":false}
+{"id":"m122","kind":"fact","content":"Weekend away in Edinburgh is the second weekend of March","days_ago":50,"recall_count":1,"salience":0.5,"pinned":false}
+{"id":"m123","kind":"fact","content":"Coffee machine at the flat is descaled on the first of each month","days_ago":60,"recall_count":0,"salience":0.2,"pinned":false}
+{"id":"m124","kind":"fact","content":"Mum worked as a seamstress for thirty years","days_ago":310,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m125","kind":"fact","content":"Spare blue inhaler is in the kitchen drawer next to the tea","days_ago":55,"recall_count":0,"salience":0.5,"pinned":false}
+{"id":"m126","kind":"person","content":"Sam from Northwind lives in Headingley and drives a green Fiat","days_ago":85,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m127","kind":"preference","content":"Audiobooks are better than podcasts for the night shift drive","days_ago":45,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m128","kind":"fact","content":"Phone is a Pixel 8 on the O2 network, contract ends in January","days_ago":130,"recall_count":0,"salience":0.4,"pinned":false}
+{"id":"m129","kind":"fact","content":"Laptop is a ThinkPad; warranty covers it until December next year","days_ago":150,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m130","kind":"preference","content":"Takes leftovers in a steel box for lunch at work","days_ago":75,"recall_count":0,"salience":0.2,"pinned":false}
+{"id":"m131","kind":"fact","content":"Biscuit's microchip number is on the card in the red folder","days_ago":160,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m132","kind":"fact","content":"Nursing registration renewal is due each November and costs 120 pounds","days_ago":270,"recall_count":1,"salience":0.6,"pinned":false}
+{"id":"m133","kind":"place","content":"Spare phone charger lives in the work bag side pocket","days_ago":30,"recall_count":0,"salience":0.2,"pinned":false}
+{"id":"m134","kind":"preference","content":"Tea at work comes from the ward kitchen; the green mug is hers","days_ago":50,"recall_count":0,"salience":0.2,"pinned":false}
+{"id":"m135","kind":"person","content":"Cousin Anil's son Kabir is allergic to nuts","days_ago":85,"recall_count":0,"salience":0.5,"pinned":false}
+{"id":"m136","kind":"person","content":"Jordan's birthday is 27 November and they want a climbing rope","days_ago":250,"recall_count":2,"salience":0.8,"pinned":false}
+{"id":"m137","kind":"fact","content":"Jordan keeps a toothbrush and spare clothes at the flat on Tuesdays","days_ago":140,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m138","kind":"person","content":"Mia works as a graphic designer and freelances from home","days_ago":180,"recall_count":0,"salience":0.5,"pinned":false}
+{"id":"m139","kind":"fact","content":"Guest wifi network is called Canal-Guest and has no password","days_ago":85,"recall_count":0,"salience":0.2,"pinned":false}
+{"id":"m140","kind":"fact","content":"Bike lights are charged by the shed door every Sunday","days_ago":60,"recall_count":0,"salience":0.2,"pinned":false}
+{"id":"m141","kind":"fact","content":"Has 12 days of annual leave left this year","days_ago":25,"recall_count":1,"salience":0.4,"pinned":false}
+{"id":"m142","kind":"fact","content":"Takes extra bank shifts at Northwind when rent is tight","days_ago":120,"recall_count":0,"salience":0.3,"pinned":false}
+{"id":"m143","kind":"place","content":"Lives in York","days_ago":150,"recall_count":0,"salience":0.7,"pinned":false}
+{"id":"m144","kind":"fact","content":"Works as a bus driver","days_ago":150,"recall_count":0,"salience":0.6,"pinned":false}

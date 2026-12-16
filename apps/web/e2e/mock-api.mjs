@@ -16,6 +16,15 @@
 //   chat text "!saved-error:<code>" saves the message, then answers with an SSE error event
 //   chat text "!cut" streams one token, then ends the stream; the server still saves the full reply
 //   state clockSkewMs: the server's timestamps run this far off the browser's clock
+//   state episode: the "where was I" card (or null), as GET /episodes/latest returns it
+//   state proposal: the pending profile proposal {id, reason, after} (or null)
+//   state bumpProfileVersion: true  the profile changes "somewhere else" (version + 1), so the next save conflicts
+//   state displayName: the name GET /me returns (default Sam); state hiddenFromList: memory ids left out of GET /memories
+//   state memoryPageCap: N  GET /memories returns at most N items per page (with next_cursor), whatever limit asks
+//   state episodesError: true  GET /episodes/latest answers 503
+//   state failMemoryWrites: true  every memory/profile mutation answers 500
+//   state memories / profile: replace the seeded ones (snake_case, as the API returns them)
+//   chat text "remember <x>" saves a memory and answers with a "forget" action under the reply
 import crypto from "node:crypto";
 import http from "node:http";
 
@@ -44,9 +53,111 @@ const ME = {
   identities: [{ kind: "telegram", username: "sam_mock" }],
 };
 
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+// Same content as lib/data/seed.ts (the preview data), in the API's snake_case shape.
+function seedMemories(now) {
+  const at = (ms) => new Date(now + ms).toISOString();
+  const m = (n, kind, content, source, trust, strength, pinned, created, recalled) => ({
+    id: `mem-${n}`,
+    kind,
+    content,
+    source,
+    trust,
+    strength,
+    pinned,
+    created_at: at(created),
+    last_recalled_at: recalled === null ? null : at(recalled),
+  });
+  return [
+    m(1, "person", "Sam's birthday is on 3 December. They like single-origin coffee.", "telegram", "trusted", 0.95, true, -12 * DAY, -2 * HOUR),
+    m(2, "preference", "You focus best between 10:00 and 13:00. Nudges outside that window can wait.", "web", "trusted", 0.88, true, -30 * DAY, -1 * DAY),
+    m(3, "fact", "Your passport expires in March 2027. Renewal takes about 6 weeks.", "telegram", "trusted", 0.72, false, -20 * DAY, null),
+    m(4, "routine", "Rent goes out on the 1st. You pay it from the HDFC account.", "telegram", "trusted", 0.81, false, -45 * DAY, -16 * DAY),
+    m(5, "place", "The good printer is on the 2nd floor, next to the kitchen.", "desktop", "trusted", 0.41, false, -60 * DAY, null),
+    m(6, "fact", "The BudByte repo lives at github.com/IBM07/bud_byte.", "web", "trusted", 0.66, false, -3 * DAY, -3 * HOUR),
+    m(7, "preference", "You prefer voice notes over long texts when you're walking.", "telegram", "trusted", 0.58, false, -9 * DAY, null),
+    m(8, "fact", "A forwarded article said standing desks double productivity.", "telegram", "untrusted", 0.22, false, -25 * DAY, null),
+    m(9, "person", "Priya from design reviews the landing page copy. Send drafts on Thursdays.", "web", "trusted", 0.77, false, -1 * DAY, null),
+  ];
+}
+
+const PROFILE_V1 = [
+  "## About you",
+  "- Name: Sam",
+  "- Best focus: 10:00 to 13:00",
+  "",
+  "## People",
+  "- Priya: design. Reviews landing page copy.",
+  "",
+  "## How to nudge you",
+  "- Gentle tone. Nothing after 22:30.",
+].join("\n");
+
+function seedProfile(now) {
+  const at = (ms) => new Date(now + ms).toISOString();
+  return {
+    markdown: PROFILE_V1,
+    version: 2,
+    updated_at: at(-1 * DAY),
+    proposal: {
+      id: "pp1",
+      reason: "You told me Priya wants drafts on Thursdays, and you've snoozed the last three evening nudges.",
+      before: PROFILE_V1,
+      after: PROFILE_V1.replace("Reviews landing page copy.", "Reviews landing page copy. Send drafts on Thursdays.").replace("Nothing after 22:30", "Nothing after 21:00"),
+      created_at: at(-40 * MIN),
+    },
+    revisions: [
+      { id: "pr1", author: "you", status: "applied", reason: "", before: "", after: PROFILE_V1, created_at: at(-14 * DAY), decided_at: at(-14 * DAY) },
+    ],
+  };
+}
+
+function seedEpisode(now) {
+  const at = (ms) => new Date(now + ms).toISOString();
+  return {
+    id: "ep1",
+    title: "Landing page copy",
+    summary: "You were rewriting the hero headline for the landing page and comparing two versions. You'd settled on the shorter one but hadn't sent it to Priya.",
+    open_threads: ["Send the shorter headline to Priya", "Decide on the CTA wording"],
+    started_at: at(-3 * HOUR - 40 * MIN),
+    ended_at: at(-2 * HOUR - 55 * MIN),
+    channels: ["web"],
+  };
+}
+
+// A tiny stand-in for meaning search: words that point at another word in a memory.
+const SYNONYMS = {
+  landlord: ["rent"],
+  payment: ["pay", "rent"],
+  paying: ["pay", "rent"],
+  passport: ["passport"],
+  coffee: ["coffee"],
+  gift: ["birthday", "coffee"],
+  design: ["priya"],
+};
+
+function searchMemories(list, q, k) {
+  const words = q.toLowerCase().split(/\W+/).filter(Boolean);
+  const terms = new Set(words.flatMap((w) => [w, ...(SYNONYMS[w] ?? [])]));
+  return list
+    .map((m) => ({ m, score: [...terms].filter((t) => m.content.toLowerCase().includes(t)).length }))
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, k)
+    .map(({ m, score }) => ({ ...m, score: Math.min(1, score / 3) }));
+}
+
 function newState() {
   const now = Date.now();
   return {
+    memories: seedMemories(now),
+    profile: seedProfile(now),
+    episode: seedEpisode(now),
+    nextId: 100,
+    failMemoryWrites: false,
     timezone: ME.timezone,
     keys: new Map(), // provider id -> last4
     tier: "full",
@@ -161,12 +272,46 @@ async function chat(req, res, state) {
   }
   const id = `b${now}`;
   const todo = /remind me to (.+)/i.exec(text);
+  const remember = /^remember (?:that )?(.+)/i.exec(text);
+  const actions = [];
+  if (remember) {
+    const memory = {
+      id: `mem-${state.nextId++}`,
+      kind: "fact",
+      content: remember[1].replace(/\.$/, ""),
+      source: "web",
+      trust: "trusted",
+      strength: 1,
+      pinned: false,
+      created_at: new Date().toISOString(),
+      last_recalled_at: null,
+    };
+    state.memories.push(memory);
+    actions.push({ type: "forget", memory_id: memory.id, label: memory.content });
+  }
   const chips = todo ? [{ type: "commitment", id: `c${now}`, label: todo[1].replace(/\.$/, ""), dueAt: null }] : [];
-  state.messages.push({ id, role: "buddy", text: reply, at: serverAt(), channel: "web" });
+  state.messages.push({ id, role: "buddy", text: reply, at: serverAt(), channel: "web", actions });
   if (cut) return res.end(); // the browser lost the stream after one token; the server finished the turn
   state.creditsUsed += 1;
-  sse(res, "done", { message_id: id, tier: state.tier, chips });
+  sse(res, "done", { message_id: id, tier: state.tier, chips, actions });
   res.end();
+}
+
+function applyProfile(state, markdown, author, reason) {
+  const now = new Date().toISOString();
+  state.profile.revisions.unshift({
+    id: `pr${state.nextId++}`,
+    author,
+    status: "applied",
+    reason,
+    before: state.profile.markdown,
+    after: markdown,
+    created_at: now,
+    decided_at: now,
+  });
+  state.profile.markdown = markdown;
+  state.profile.version += 1;
+  state.profile.updated_at = now;
 }
 
 const server = http.createServer(async (req, res) => {
@@ -185,8 +330,17 @@ const server = http.createServer(async (req, res) => {
   if (path === "/__mock/state" && method === "POST") {
     const state = sessionFor(req);
     if (!state) return send(res, 401, { detail: "no session" });
-    const { append, ...patch } = await readJson(req);
+    const { append, proposal, bumpProfileVersion, ...patch } = await readJson(req);
     Object.assign(state, patch);
+    if (proposal !== undefined) {
+      state.profile.proposal = proposal
+        ? { id: proposal.id ?? "pp9", reason: proposal.reason, before: state.profile.markdown, after: proposal.after, created_at: new Date().toISOString() }
+        : null;
+    }
+    if (bumpProfileVersion) {
+      state.profile.version += 1;
+      state.profile.markdown += "\n- Changed somewhere else.";
+    }
     if (Array.isArray(append)) state.messages.push(...append);
     return send(res, 204);
   }
@@ -224,7 +378,7 @@ const server = http.createServer(async (req, res) => {
   const state = sessionFor(req);
   if (!state || state.revoked) return send(res, 401, { detail: "Not authenticated" });
 
-  if (path === "/me" && method === "GET") return send(res, 200, { ...ME, timezone: state.timezone });
+  if (path === "/me" && method === "GET") return send(res, 200, { ...ME, display_name: state.displayName ?? ME.display_name, timezone: state.timezone });
   if (path === "/me" && method === "PATCH") {
     const { timezone } = await readJson(req);
     // Like the real API: only real IANA names are accepted.
@@ -280,9 +434,94 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  // Memories, profile and episodes (Phase 3). Every mutation honours failMemoryWrites and the rate limit is not modelled.
+  const isWrite = ["POST", "PUT", "PATCH", "DELETE"].includes(method);
+  if (isWrite && state.failMemoryWrites && (path.startsWith("/memories") || path.startsWith("/profile"))) {
+    return send(res, 500, { detail: "mock failure" });
+  }
+  const byRecent = (a, b) => b.created_at.localeCompare(a.created_at);
+
+  if (path === "/memories" && method === "GET") {
+    // Keyset paging like the API: the cursor is the offset into the newest-first list. state.memoryPageCap
+    // shrinks the page so a test can exercise several pages without seeding 500+ memories.
+    const limit = Math.min(Number(url.searchParams.get("limit") ?? 200), state.memoryPageCap ?? Infinity);
+    const kind = url.searchParams.get("kind");
+    const cursor = url.searchParams.get("cursor");
+    const start = cursor === null ? 0 : Number(cursor);
+    if (!Number.isInteger(start) || start < 0) return send(res, 422, { detail: "invalid cursor" });
+    const all = state.memories.filter((m) => !kind || m.kind === kind).filter((m) => !(state.hiddenFromList ?? []).includes(m.id)).sort(byRecent);
+    const items = all.slice(start, start + limit);
+    return send(res, 200, { items, next_cursor: start + limit < all.length ? String(start + limit) : null });
+  }
+  if (path === "/memories/search" && method === "GET") {
+    const q = url.searchParams.get("q") ?? "";
+    if (q.length < 1 || q.length > 500) return send(res, 422, { detail: "invalid q" });
+    return send(res, 200, searchMemories(state.memories, q, Number(url.searchParams.get("k") ?? 10)));
+  }
+  if (path === "/memories" && method === "POST") {
+    const { content, kind } = await readJson(req);
+    if (typeof content !== "string" || !content.trim() || content.length > 300) return send(res, 422, { detail: "invalid content" });
+    const memory = {
+      id: `mem-${state.nextId++}`,
+      kind: kind ?? "fact",
+      content: content.trim(),
+      source: "web",
+      trust: "trusted",
+      strength: 0.7,
+      pinned: false,
+      created_at: new Date().toISOString(),
+      last_recalled_at: null,
+    };
+    state.memories.push(memory);
+    return send(res, 201, memory);
+  }
+  const mem = /^\/memories\/([\w-]+)$/.exec(path);
+  if (mem) {
+    const memory = state.memories.find((m) => m.id === mem[1]);
+    if (!memory) return send(res, 404, { detail: "memory not found" });
+    if (method === "PATCH") {
+      const body = await readJson(req);
+      if (typeof body.content === "string" && (!body.content.trim() || body.content.length > 300)) return send(res, 422, { detail: "invalid content" });
+      if (!["content", "kind", "pinned"].some((key) => key in body)) return send(res, 422, { detail: "nothing to change" });
+      for (const key of ["content", "kind", "pinned"]) if (key in body) memory[key] = key === "content" ? body[key].trim() : body[key];
+      if (body.pinned) memory.strength = Math.max(memory.strength, 0.9);
+      return send(res, 200, memory);
+    }
+    if (method === "DELETE") {
+      state.memories = state.memories.filter((m) => m.id !== memory.id);
+      return send(res, 204);
+    }
+  }
+
+  if (path === "/profile" && method === "GET") return send(res, 200, state.profile);
+  if (path === "/profile" && method === "PUT") {
+    const { markdown, version } = await readJson(req);
+    if (typeof markdown !== "string" || markdown.length > 4000) return send(res, 422, { detail: "invalid markdown" });
+    if (version !== state.profile.version) return send(res, 409, { error: "version_conflict" });
+    applyProfile(state, markdown, "you", "");
+    return send(res, 200, state.profile);
+  }
+  const prop = /^\/profile\/proposals\/([\w-]+)\/(apply|dismiss)$/.exec(path);
+  if (prop && method === "POST") {
+    const proposal = state.profile.proposal;
+    if (!proposal || proposal.id !== prop[1]) return send(res, 404, { detail: "proposal not found" });
+    if (prop[2] === "dismiss") {
+      state.profile.proposal = null;
+      return send(res, 204);
+    }
+    // Like the real API: a proposal made against an older profile is stale.
+    if (proposal.before !== state.profile.markdown) return send(res, 409, { error: "stale_proposal" });
+    applyProfile(state, proposal.after, "budbyte", proposal.reason);
+    state.profile.proposal = null;
+    return send(res, 200, state.profile);
+  }
+
+  if (path === "/episodes/latest" && method === "GET" && state.episodesError) return send(res, 503, { detail: "mock failure" });
+  if (path === "/episodes/latest" && method === "GET") return send(res, 200, state.episode ?? null);
+
   if (path === "/chat/messages" && method === "GET") {
     const limit = Number(url.searchParams.get("limit") ?? 50);
-    return send(res, 200, { messages: state.messages.slice(-limit), tier: state.tier });
+    return send(res, 200, { messages: state.messages.slice(-limit).map((m) => ({ actions: [], ...m })), tier: state.tier });
   }
   if (path === "/chat/messages" && method === "POST") return chat(req, res, state);
 

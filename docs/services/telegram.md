@@ -13,5 +13,26 @@ Telegram is a first-class client: chat, nudges, approvals and remote desktop con
    While production is live, don't point the **dev** bot's webhook at a local api (shared Redis; see `upstash.md`).
 2. After Vercel: BotFather `/setdomain` with the Vercel domain (Telegram Login widget).
 
+## Commands (Phase 3)
+| Command | What it does |
+|---|---|
+| `/start` | Welcome, or confirm a web login |
+| `/ping` | Smoke test: replies `pong` with the database time |
+| `/where` | "Where was I?" card: title, summary and loose ends of your last conversation |
+| `/profile` | Shows your profile and any pending proposal, with Apply and Dismiss buttons |
+| `/forget` | Explains how to forget something. The real flow: say "forget my old address"; BudByte shows up to 3 matches as buttons and deletes only what you press |
+
+Forget buttons: after a press the reply text stays, a status line is added and only the pressed button is removed. "Keep everything" removes all buttons. Forwarded messages are saved as untrusted memories.
+
+### BotFather `/setcommands` (owner, once per bot)
+Run `/setcommands` in @BotFather for **both** the prod bot and the dev bot, and paste:
+```
+where - Where was I? Recap of my last conversation
+profile - Show my profile and proposed changes
+forget - Make BudByte forget something
+ping - Check the bot is alive
+```
+(`/start` needs no entry.) How memory works: [../memory/README.md](../memory/README.md).
+
 ## Rules
 Only the allowlisted Telegram user can control the desktop. Rotate a token with BotFather `/revoke` if it ever leaks.

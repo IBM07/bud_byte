@@ -14,13 +14,15 @@ log = structlog.get_logger()
 RATE_WINDOW_SECONDS = 600
 
 
-async def check_rate(request: Request, scope: str, ident: str, limit: int) -> None:
-    """Allow ``limit`` calls per ``ident`` per window, then 429."""
+async def check_rate(
+    request: Request, scope: str, ident: str, limit: int, *, window: int = RATE_WINDOW_SECONDS
+) -> None:
+    """Allow ``limit`` calls per ``ident`` per ``window`` seconds, then 429."""
     keys: RedisKeys = request.app.state.keys
     redis: Any = request.app.state.redis
     key = keys.auth_rate(scope, ident)
     async with redis.pipeline(transaction=True) as pipe:
-        pipe.set(key, 0, ex=RATE_WINDOW_SECONDS, nx=True)
+        pipe.set(key, 0, ex=window, nx=True)
         pipe.incr(key)
         _, count = await pipe.execute()
     if int(count) > limit:

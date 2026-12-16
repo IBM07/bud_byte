@@ -64,6 +64,10 @@ class Settings(BaseSettings):
     nvidia_nim_api_key: SecretStr | None = None
     cloudflare_account_id: str | None = None
     cloudflare_api_token: SecretStr | None = None
+    # Embeddings for memory (ADR 0007). "fake" is an offline hash embedder for dev/tests only.
+    embed_provider: Literal["cloudflare", "fake"] = "cloudflare"
+    # Idle minutes after which the next message starts a new episode (the "Where was I?" unit).
+    episode_gap_minutes: int = Field(default=120, ge=15, le=1440)
     llm_timeout_seconds: float = Field(default=30.0, gt=0, le=120)
     # Per-user daily credits on the shared (non-BYOK) budget. 1 credit ~ one LLM call.
     user_daily_credits: int = Field(default=150, ge=0)
@@ -129,6 +133,12 @@ class Settings(BaseSettings):
     def _prod_never_uses_the_dev_prefix(self) -> Self:
         if self.environment == "production" and self.redis_key_prefix == "dev:":
             raise ValueError("production must set BUDBYTE_REDIS_KEY_PREFIX (e.g. prod:)")
+        return self
+
+    @model_validator(mode="after")
+    def _prod_never_uses_the_fake_embedder(self) -> Self:
+        if self.environment == "production" and self.embed_provider == "fake":
+            raise ValueError("embed_provider=fake is not allowed in production")
         return self
 
     @model_validator(mode="after")

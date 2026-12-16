@@ -16,6 +16,8 @@ def test_every_key_carries_the_prefix() -> None:
         k.model_usage("2026-11-29", "groq", "m"),
         k.user_credits("2026-11-29", "u1"),
         k.llm_cache("d"),
+        k.embed_calls("2026-12-13"),
+        k.profile_propose_lock("u1"),
     ]
     assert all(key.startswith("prod:") for key in keys)
     assert k.queue("interactive") == "prod:queue:interactive"
@@ -23,3 +25,9 @@ def test_every_key_carries_the_prefix() -> None:
 
 def test_prefixes_keep_dev_and_prod_apart() -> None:
     assert RedisKeys("dev:").tg_update(1) != RedisKeys("prod:").tg_update(1)
+
+
+def test_memory_keys() -> None:
+    k = RedisKeys("prod:")
+    assert k.embed_calls("2026-12-13") == "prod:llm:embed_calls:2026-12-13"
+    assert k.profile_propose_lock("u1") == "prod:memory:profile_propose_lock:u1"

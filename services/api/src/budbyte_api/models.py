@@ -5,22 +5,29 @@ alembic compare them. Every per-user table carries ``user_id ... ON DELETE CASCA
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
+    Index,
     Integer,
     Text,
     UniqueConstraint,
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from budbyte_api.db_types import Vector
 
 _UUID_DEFAULT = text("gen_random_uuid()")
 
@@ -126,3 +133,125 @@ class UsageDaily(Base):
     completion_tokens: Mapped[int] = mapped_column(
         BigInteger, nullable=False, server_default=text("0")
     )
+
+
+class Memory(Base):
+    """One remembered fact. ``tsv`` (generated, GIN-indexed) is read only in raw SQL, so it
+    is deliberately not mapped."""
+
+    __tablename__ = "memories"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('fact', 'preference', 'person', 'place', 'routine')", name="ck_memories_kind"
+        ),
+        CheckConstraint("char_length(content) BETWEEN 1 AND 500", name="ck_memories_content_len"),
+        CheckConstraint(
+            "source_channel IN ('telegram', 'web', 'desktop')", name="ck_memories_source_channel"
+        ),
+        CheckConstraint("trust IN ('trusted', 'untrusted')", name="ck_memories_trust"),
+        CheckConstraint("salience BETWEEN 0 AND 1", name="ck_memories_salience"),
+        Index(
+            "uq_memories_user_hash",
+            "user_id",
+            "content_hash",
+            unique=True,
+            postgresql_where=text("superseded_by IS NULL"),
+        ),
+        Index(
+            "ix_memories_user_active",
+            "user_id",
+            text("created_at DESC"),
+            postgresql_where=text("superseded_by IS NULL"),
+        ),
+    )
+
+    id: Mapped[UUID] = _uuid_pk()
+    user_id: Mapped[UUID] = _user_fk()
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    source_channel: Mapped[str] = mapped_column(Text, nullable=False)
+    source_message_id: Mapped[str | None] = mapped_column(Text)
+    trust: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'trusted'"))
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(384))
+    embed_model: Mapped[str | None] = mapped_column(Text)
+    salience: Mapped[float] = mapped_column(Float, nullable=False, server_default=text("0.5"))
+    pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    recall_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    last_recalled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    superseded_by: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("memories.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _now_col()
+    updated_at: Mapped[datetime] = _now_col()
+
+
+class Profile(Base):
+    __tablename__ = "profiles"
+    __table_args__ = (
+        CheckConstraint("char_length(markdown) <= 4000", name="ck_profiles_markdown_len"),
+    )
+
+    user_id: Mapped[UUID] = _user_fk(primary_key=True)
+    markdown: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    updated_at: Mapped[datetime] = _now_col()
+
+
+class ProfileRevision(Base):
+    __tablename__ = "profile_revisions"
+    __table_args__ = (
+        CheckConstraint("author IN ('you', 'budbyte')", name="ck_profile_revisions_author"),
+        CheckConstraint(
+            "status IN ('proposed', 'applied', 'dismissed')", name="ck_profile_revisions_status"
+        ),
+        Index("ix_profile_revisions_user", "user_id", text("created_at DESC")),
+        Index(
+            "uq_profile_one_proposal",
+            "user_id",
+            unique=True,
+            postgresql_where=text("status = 'proposed'"),
+        ),
+    )
+
+    id: Mapped[UUID] = _uuid_pk()
+    user_id: Mapped[UUID] = _user_fk()
+    author: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    before: Mapped[str] = mapped_column(Text, nullable=False)
+    after: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = _now_col()
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Episode(Base):
+    __tablename__ = "episodes"
+    __table_args__ = (
+        CheckConstraint("status IN ('open', 'closed')", name="ck_episodes_status"),
+        Index("ix_episodes_user_ended", "user_id", text("ended_at DESC")),
+        Index(
+            "uq_episodes_one_open",
+            "user_id",
+            unique=True,
+            postgresql_where=text("status = 'open'"),
+        ),
+    )
+
+    id: Mapped[UUID] = _uuid_pk()
+    user_id: Mapped[UUID] = _user_fk()
+    status: Mapped[str] = mapped_column(Text, nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    turn_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    channels: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default=text("'{}'")
+    )
+    last_message_id: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str | None] = mapped_column(Text)
+    summary: Mapped[str | None] = mapped_column(Text)
+    open_threads: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
+    summarized_for: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _now_col()

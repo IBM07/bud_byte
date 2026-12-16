@@ -46,23 +46,35 @@ class TelegramClient:
             raise TelegramError(f"{method} failed: {data.get('description', resp.status_code)}")
         return data.get("result")
 
+    @staticmethod
+    def _keyboard(buttons: list[list[tuple[str, str]]]) -> dict[str, Any]:
+        return {
+            "inline_keyboard": [
+                [{"text": label, "callback_data": data} for label, data in row] for row in buttons
+            ]
+        }
+
     async def send_message(
         self, chat_id: int, text: str, *, buttons: list[list[tuple[str, str]]] | None = None
     ) -> Any:
         """``buttons`` are inline keyboard rows of (label, callback data)."""
         payload: dict[str, Any] = {"chat_id": chat_id, "text": text}
         if buttons is not None:
-            payload["reply_markup"] = {
-                "inline_keyboard": [
-                    [{"text": label, "callback_data": data} for label, data in row]
-                    for row in buttons
-                ]
-            }
+            payload["reply_markup"] = self._keyboard(buttons)
         return await self.call("sendMessage", payload)
 
-    async def edit_message_text(self, chat_id: int, message_id: int, text: str) -> Any:
-        """Replace a message; its inline keyboard goes away."""
-        payload = {"chat_id": chat_id, "message_id": message_id, "text": text}
+    async def edit_message_text(
+        self,
+        chat_id: int,
+        message_id: int,
+        text: str,
+        *,
+        buttons: list[list[tuple[str, str]]] | None = None,
+    ) -> Any:
+        """Replace a message. Without ``buttons`` its inline keyboard goes away."""
+        payload: dict[str, Any] = {"chat_id": chat_id, "message_id": message_id, "text": text}
+        if buttons:
+            payload["reply_markup"] = self._keyboard(buttons)
         return await self.call("editMessageText", payload)
 
     async def answer_callback_query(self, callback_id: str) -> Any:

@@ -16,6 +16,7 @@ from budbyte_api.llm.gateway import Gateway
 from budbyte_api.llm.providers import AuthError, BadResponse, ConnectFailed, ProviderError
 from budbyte_api.llm.types import (
     AllProvidersFailed,
+    EmbeddingUnavailable,
     LLMRequest,
     LLMResult,
     QuotaDecision,
@@ -38,6 +39,14 @@ GEMINI_KEY = "gem-SECRET-gemini-key"
 USER_KEY = "user-SECRET-byok-key"
 PROMPT_TEXT = "my-private-prompt-text-xyz"
 
+EMBEDDINGS = {
+    "model": "cloudflare/@cf/baai/bge-small-en-v1.5",
+    "dims": 384,
+    "max_batch": 50,
+    "daily_limit": 5000,
+    "per_user_daily_limit": 500,
+}
+
 CHAINS = ChainConfig.model_validate(
     {
         "providers": {
@@ -52,6 +61,12 @@ CHAINS = ChainConfig.model_validate(
                 "key": "mistral_api_key",
                 "family": "mistral",
             },
+            "cloudflare": {
+                "base_url": "https://cf.test/{cloudflare_account_id}/v1",
+                "key": "cloudflare_api_token",
+                "family": "cf",
+                "own_keys": False,
+            },
         },
         "chains": {
             "route": {"full": ["groq/m-a", "gemini/m-b"], "small": ["groq/m-small"]},
@@ -59,6 +74,7 @@ CHAINS = ChainConfig.model_validate(
             "agent": {"full": ["groq/m-a", "groq/m-a2", "mistral/m-c", "gemini/m-b"]},
             "judge": {"full": ["gemini/m-b"]},
         },
+        "embeddings": EMBEDDINGS,
         "daily_limits": {
             "groq/m-a": 1,
             "groq/m-a2": 1,
@@ -790,3 +806,244 @@ async def test_shared_fallback_after_an_own_key_uses_the_shared_tier(
     assert (result.tier, result.model) == ("small", "m-small")
     assert json.loads(groq.calls.last.request.content)["model"] == "m-small"
     assert quota.records == [("groq", "m-small", False)]
+
+
+# --- embed ----------------------------------------------------------------------------------
+
+CF_EMBED = "https://api.cloudflare.com/client/v4/accounts/acc1/ai/run/@cf/baai/bge-small-en-v1.5"
+
+
+def cf_settings(**kw: Any) -> Settings:
+    return make_settings(
+        cloudflare_account_id="acc1", cloudflare_api_token=SecretStr("cf-SECRET"), **kw
+    )
+
+
+def embed_chains(**overrides: Any) -> ChainConfig:
+    return CHAINS.model_copy(update={"embeddings": CHAINS.embeddings.model_copy(update=overrides)})
+
+
+def cf_reply(request: httpx.Request) -> httpx.Response:
+    texts = json.loads(request.content)["text"]
+    return httpx.Response(
+        200,
+        json={
+            "success": True,
+            "result": {"shape": [len(texts), 384], "data": [[0.5] * 384 for _ in texts]},
+        },
+    )
+
+
+@respx.mock
+async def test_embed_batches_by_max_batch_and_records_usage(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    route = respx.post(CF_EMBED).mock(side_effect=cf_reply)
+    quota = RecordingQuota()
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings(), quota=quota)
+    result = await gw.embed([f"text {i}" for i in range(120)], user_id="u1", lane=Lane.INGEST)
+    assert route.call_count == 3  # 50 + 50 + 20
+    calls: list[Any] = list(route.calls)
+    assert [len(json.loads(c.request.content)["text"]) for c in calls] == [50, 50, 20]
+    assert len(result.vectors) == 120
+    assert (result.provider, result.model) == ("cloudflare", "@cf/baai/bge-small-en-v1.5")
+    assert quota.records == [("cloudflare", "@cf/baai/bge-small-en-v1.5", False)] * 3
+    assert await fake_redis.get(rkeys.embed_calls("1970-01-01")) == "3"
+
+
+async def test_embed_empty_input_makes_no_call(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings())
+    result = await gw.embed([], user_id=None, lane=Lane.INTERACTIVE)
+    assert result.vectors == []
+
+
+@respx.mock
+async def test_embed_daily_limit_raises_quota_exhausted(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    route = respx.post(CF_EMBED).mock(side_effect=cf_reply)
+    gw = gateway(
+        http, clock, rkeys, fake_redis, settings=cf_settings(), chains=embed_chains(daily_limit=2)
+    )
+    await gw.embed(["a"], user_id=None, lane=Lane.INTERACTIVE)
+    await gw.embed(["b"], user_id=None, lane=Lane.INTERACTIVE)
+    with pytest.raises(QuotaExhausted) as info:
+        await gw.embed(["c"], user_id=None, lane=Lane.INTERACTIVE)
+    assert info.value.tier == "no_llm"
+    assert info.value.retry_at is not None
+    assert info.value.retry_at.day == 2  # next UTC midnight
+    assert route.call_count == 2  # the third call never reached the provider
+    assert await fake_redis.ttl(rkeys.embed_calls("1970-01-01")) > 0
+
+
+@respx.mock
+async def test_embed_per_user_daily_cap_degrades_one_user_without_touching_others(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    route = respx.post(CF_EMBED).mock(side_effect=cf_reply)
+    gw = gateway(
+        http,
+        clock,
+        rkeys,
+        fake_redis,
+        settings=cf_settings(),
+        chains=embed_chains(per_user_daily_limit=2),
+    )
+    await gw.embed(["a"], user_id="u1", lane=Lane.INTERACTIVE)
+    await gw.embed(["b"], user_id="u1", lane=Lane.INTERACTIVE)
+    with pytest.raises(EmbeddingUnavailable):
+        await gw.embed(["c"], user_id="u1", lane=Lane.INTERACTIVE)
+    assert route.call_count == 2  # the third call never reached the provider
+    await gw.embed(["d"], user_id="u2", lane=Lane.INTERACTIVE)  # another user is unaffected
+    await gw.embed(["e"], user_id=None, lane=Lane.INTERACTIVE)  # system calls have no user cap
+    await gw.embed(["f"], user_id=None, lane=Lane.INTERACTIVE)
+    await gw.embed(["g"], user_id=None, lane=Lane.INTERACTIVE)
+    assert await fake_redis.ttl(rkeys.embed_user_calls("1970-01-01", "u1")) > 0
+
+
+@respx.mock
+async def test_embed_per_user_counter_resets_on_the_next_utc_day(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(CF_EMBED).mock(side_effect=cf_reply)
+    gw = gateway(
+        http,
+        clock,
+        rkeys,
+        fake_redis,
+        settings=cf_settings(),
+        chains=embed_chains(per_user_daily_limit=1),
+    )
+    await gw.embed(["a"], user_id="u1", lane=Lane.INTERACTIVE)
+    with pytest.raises(EmbeddingUnavailable):
+        await gw.embed(["b"], user_id="u1", lane=Lane.INTERACTIVE)
+    clock.now += 86400
+    await gw.embed(["c"], user_id="u1", lane=Lane.INTERACTIVE)
+
+
+@respx.mock
+async def test_embed_429_sets_cooldown_and_next_call_skips_the_provider(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    route = respx.post(CF_EMBED).mock(
+        return_value=httpx.Response(429, headers={"retry-after": "30"})
+    )
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings())
+    with pytest.raises(EmbeddingUnavailable):
+        await gw.embed(["a"], user_id=None, lane=Lane.INTERACTIVE)
+    assert await gw._cooling("cloudflare", "@cf/baai/bge-small-en-v1.5")  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(EmbeddingUnavailable):
+        await gw.embed(["a"], user_id=None, lane=Lane.INTERACTIVE)
+    assert route.call_count == 1  # cooling: no second request
+    clock.now += 31
+    route.mock(side_effect=cf_reply)
+    assert len((await gw.embed(["a"], user_id=None, lane=Lane.INTERACTIVE)).vectors) == 1
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(500),
+        httpx.Response(401),
+        httpx.Response(
+            200, json={"success": True, "result": {"shape": [1, 3], "data": [[1, 2, 3]]}}
+        ),
+    ],
+)
+async def test_embed_failures_become_embedding_unavailable(
+    http: httpx.AsyncClient,
+    clock: Clock,
+    rkeys: RedisKeys,
+    fake_redis: fakeredis.FakeAsyncRedis,
+    response: httpx.Response,
+) -> None:
+    respx.post(CF_EMBED).mock(return_value=response)
+    quota = RecordingQuota()
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings(), quota=quota)
+    with pytest.raises(EmbeddingUnavailable):
+        await gw.embed(["a"], user_id=None, lane=Lane.INTERACTIVE)
+    assert quota.records == []
+
+
+@respx.mock
+async def test_embed_transport_error_becomes_embedding_unavailable(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(CF_EMBED).mock(side_effect=httpx.ConnectError("boom"))
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings())
+    with pytest.raises(EmbeddingUnavailable):
+        await gw.embed(["a"], user_id=None, lane=Lane.INTERACTIVE)
+
+
+async def test_embed_without_credentials_is_unavailable_and_logs_once(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    with structlog.testing.capture_logs() as logs:
+        gw = gateway(http, clock, rkeys, fake_redis)  # no cloudflare credentials
+        for _ in range(2):
+            with pytest.raises(EmbeddingUnavailable):
+                await gw.embed(["a"], user_id=None, lane=Lane.INTERACTIVE)
+    assert [e["event"] for e in logs].count("memory.embeddings_disabled") == 1
+
+
+async def test_embed_fake_provider_is_offline(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    gw = gateway(http, clock, rkeys, fake_redis, settings=make_settings(embed_provider="fake"))
+    a = await gw.embed(["Mia birthday"], user_id=None, lane=Lane.INTERACTIVE)
+    b = await gw.embed(["Mia birthday"], user_id=None, lane=Lane.INTERACTIVE)
+    assert a.vectors == b.vectors
+    assert len(a.vectors[0]) == 384
+    assert a.provider == "fake"
+
+
+@respx.mock
+async def test_embed_usage_is_recorded_without_the_user(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(CF_EMBED).mock(side_effect=cf_reply)
+    seen: list[str | None] = []
+
+    class Spy(RecordingQuota):
+        async def record(
+            self, *, user_id: str | None, provider: str, model: str, usage: Usage, byok: bool
+        ) -> None:
+            seen.append(user_id)
+
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings(), quota=Spy())
+    await gw.embed(["a"], user_id="u1", lane=Lane.INTERACTIVE)
+    assert seen == [None]  # embeddings must not spend the user's daily LLM credits
+
+
+@respx.mock
+async def test_embed_calls_rejected_by_cooldown_do_not_count_against_the_user(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(CF_EMBED).mock(return_value=httpx.Response(429, headers={"retry-after": "30"}))
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings())
+    with pytest.raises(EmbeddingUnavailable):
+        await gw.embed(["a"], user_id="u1", lane=Lane.INTERACTIVE)  # reaches the provider
+    for _ in range(3):
+        with pytest.raises(EmbeddingUnavailable):
+            await gw.embed(["b"], user_id="u1", lane=Lane.INTERACTIVE)  # cooling: rejected
+    used = await fake_redis.get(rkeys.embed_user_calls("1970-01-01", "u1"))
+    assert used is not None
+    assert int(used) == 1
+
+
+@respx.mock
+async def test_embed_calls_rejected_by_the_global_limit_do_not_count_against_the_user(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    respx.post(CF_EMBED).mock(side_effect=cf_reply)
+    gw = gateway(
+        http, clock, rkeys, fake_redis, settings=cf_settings(), chains=embed_chains(daily_limit=1)
+    )
+    await gw.embed(["a"], user_id="u2", lane=Lane.INTERACTIVE)  # uses the only global call
+    for _ in range(3):
+        with pytest.raises(QuotaExhausted):
+            await gw.embed(["b"], user_id="u1", lane=Lane.INTERACTIVE)
+    assert await fake_redis.get(rkeys.embed_user_calls("1970-01-01", "u1")) is None

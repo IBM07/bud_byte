@@ -48,6 +48,21 @@ async def test_valid_message_is_enqueued(
     assert jobs[0]["text"] == "ping"
 
 
+async def test_forwarded_message_is_marked_forwarded(
+    client: httpx.AsyncClient, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    plain = tg_update(update_id=8, text="mine")
+    fwd = tg_update(update_id=9, text="theirs")
+    fwd["message"]["forward_origin"] = {"type": "user", "date": 1_700_000_000}
+    for update in (plain, fwd):
+        r = await client.post(
+            f"/tg/webhook/{PATH_SECRET}", json=update, headers={HDR: HEADER_SECRET}
+        )
+        assert r.status_code == 200
+    jobs = await _queued(fake_redis)
+    assert [j["forwarded"] for j in jobs] == [False, True]
+
+
 async def test_duplicate_update_is_ignored(
     client: httpx.AsyncClient, fake_redis: fakeredis.FakeAsyncRedis
 ) -> None:

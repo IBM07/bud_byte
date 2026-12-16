@@ -1,4 +1,5 @@
 import ssl
+from typing import Any
 
 import pytest
 from pydantic import SecretStr, ValidationError
@@ -151,3 +152,45 @@ def test_provider_keys_blank_means_unset() -> None:
     s = Settings(groq_api_key=SecretStr(""), cloudflare_account_id="  ")
     assert s.groq_api_key is None
     assert s.cloudflare_account_id is None
+
+
+_PROD: dict[str, Any] = {
+    "environment": "production",
+    "database_url": SecretStr("postgresql://u:p@h/db"),
+    "telegram_bot_token": SecretStr("1:a"),
+    "telegram_webhook_secret": SecretStr("w"),
+    "telegram_path_secret": SecretStr("p"),
+    "telegram_bot_username": "bot",
+    "session_secret": SecretStr("s"),
+    "encryption_key": SecretStr("e"),
+    "redis_key_prefix": "prod:",
+}
+
+
+def test_embed_provider_defaults_to_cloudflare() -> None:
+    assert Settings(environment="test").embed_provider == "cloudflare"
+
+
+def test_fake_embedder_is_allowed_outside_production() -> None:
+    assert Settings(environment="development", embed_provider="fake").embed_provider == "fake"
+
+
+def test_fake_embedder_is_forbidden_in_production() -> None:
+    with pytest.raises(ValidationError, match="embed_provider"):
+        Settings.model_validate({**_PROD, "embed_provider": "fake"})
+    assert Settings.model_validate(_PROD).embed_provider == "cloudflare"  # missing creds still boot
+
+
+def test_unknown_embed_provider_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        Settings(environment="test", embed_provider="gemini")  # pyright: ignore[reportArgumentType]
+
+
+@pytest.mark.parametrize("minutes", [14, 1441])
+def test_episode_gap_is_bounded(minutes: int) -> None:
+    with pytest.raises(ValidationError):
+        Settings(environment="test", episode_gap_minutes=minutes)
+
+
+def test_episode_gap_defaults_to_two_hours() -> None:
+    assert Settings(environment="test").episode_gap_minutes == 120

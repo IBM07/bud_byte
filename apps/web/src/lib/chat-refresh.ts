@@ -6,6 +6,7 @@
  */
 import { useEffect, useLayoutEffect, useRef } from "react";
 
+import { type ApiChatMessage, mapChatMessage } from "@/lib/data/map";
 import type { ChatMessage, LlmTier } from "@/lib/data/types";
 
 export interface ChatHistory {
@@ -24,7 +25,8 @@ export async function fetchHistory(signal?: AbortSignal): Promise<ChatHistory | 
     const res = await fetch("/api/chat/messages?limit=50", { cache: "no-store", signal });
     if (res.status === 401) return "unauthorized";
     if (!res.ok) return null;
-    return (await res.json()) as ChatHistory;
+    const body = (await res.json()) as { messages: ApiChatMessage[]; tier: LlmTier };
+    return { messages: body.messages.map(mapChatMessage), tier: body.tier };
   } catch {
     return null;
   }

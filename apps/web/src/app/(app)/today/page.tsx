@@ -34,7 +34,8 @@ async function TodayContent() {
     <div className="flex flex-col gap-10">
       <header>
         <h1 className="text-[2.25rem] font-bold sm:text-[3rem]">
-          {greeting(tz, now)}, {home.user.name}.
+          {greeting(tz, now)}
+          {home.user.name ? `, ${home.user.name}` : ""}.
         </h1>
         <p className="mt-2 text-[1.1875rem] text-fg-muted">
           {openCount === 0

@@ -28,6 +28,9 @@ from budbyte_api.redis_conn import close, ping, redis_from_url
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.routes import auth, health, telegram
 from budbyte_api.routes import chat as chat_routes
+from budbyte_api.routes import episodes as episode_routes
+from budbyte_api.routes import memory as memory_routes
+from budbyte_api.routes import profile as profile_routes
 from budbyte_api.routes import settings as settings_routes
 from budbyte_api.settings import Settings, secret
 from budbyte_api.worker import run_worker
@@ -94,6 +97,7 @@ def create_app(
         else:
             chat_service = chat
         app.state.chat = chat_service
+        app.state.memory = getattr(chat_service, "memory", None)  # test doubles have none
         app.state.readiness_checks = {
             "database": check_db if eng is not None else None,
             "redis": check_redis,
@@ -146,6 +150,9 @@ def create_app(
     app.include_router(health.router)
     app.include_router(telegram.router)
     app.include_router(settings_routes.router)
+    app.include_router(memory_routes.router)
+    app.include_router(profile_routes.router)
+    app.include_router(episode_routes.router)
     app.include_router(auth.router)
     app.include_router(chat_routes.router)
     app.add_middleware(OriginCheckMiddleware, web_origin=settings.web_origin)
