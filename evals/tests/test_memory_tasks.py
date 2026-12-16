@@ -389,8 +389,10 @@ def test_route_set_covers_memory_intents() -> None:
 
 def test_gates_for_new_tasks() -> None:
     gates = harness.load_gates()
-    assert gates["extract_memory"]["f1"]["min"] == 0.75
-    assert gates["where_was_i"]["pass_rate"]["min"] == 0.8
+    # Gates may be raised to baseline - 0.03 after recording, never lowered below these floors.
+    assert gates["extract_memory"]["f1"]["min"] >= 0.75
+    assert gates["where_was_i"]["pass_rate"]["min"] >= 0.8
+    assert gates["profile_propose"]["pass_rate"]["min"] >= 0.8
 
 
 # --- malformed model output and request determinism ---

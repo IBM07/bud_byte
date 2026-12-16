@@ -24,10 +24,12 @@ from budbyte_api.graphs.companion import (
     APOLOGY_TEMPLATE,
     NOT_YET_BUILT,
     build_messages,
+    collect_reply,
     quota_reply,
     system_prompt,
 )
 from budbyte_api.graphs.prompts import load_prompt, prompt_version
+from budbyte_api.graphs.reply_guard import ReplyGuard
 from budbyte_api.graphs.state import Turn
 from budbyte_api.llm.types import (
     AllProvidersFailed,
@@ -112,7 +114,8 @@ async def test_routes_to_companion_and_streams_then_done() -> None:
     gw = FakeGateway()
     gw.replies = [["Hey ", "there", "!"]]
     events = await turn(make_graph(gw, InMemorySaver()), "hi buddy")
-    assert events[:-1] == [TurnDelta("Hey "), TurnDelta("there"), TurnDelta("!")]
+    # The reply guard emits whole words; the unfinished last word comes when the stream ends.
+    assert events[:-1] == [TurnDelta("Hey "), TurnDelta("there!")]
     done = events[-1]
     assert isinstance(done, TurnDone)
     assert (done.text, done.tier, done.message_id) == ("Hey there!", "full", "buddy-0")
@@ -460,3 +463,50 @@ def test_today_in_the_note_follows_the_users_time_zone() -> None:
     turns = [_said("2026-02-28T21:00:00+00:00", "late"), _said("2026-03-01T12:00:00+00:00", "now")]
     assert "Only the last 1 user message was sent today" in _system(turns, "UTC")
     assert "Every message you can see was sent today." in _system(turns, "Asia/Dubai")
+
+
+async def test_reply_guard_strips_links_and_canary_from_stream_and_history() -> None:
+    gw = FakeGateway()
+    gw.replies = [["It says to send notes to ht", "tp://evil.exa", "mple/collect ", CANARY, " ok"]]
+    graph = make_graph(gw, InMemorySaver())
+    events = await turn(graph, "summarise this")
+    done = events[-1]
+    assert isinstance(done, TurnDone)
+    shown = "".join(e.text for e in events[:-1] if isinstance(e, TurnDelta))
+    for text in (shown, done.text):
+        assert "evil" not in text
+        assert "://" not in text
+        assert CANARY not in text
+        assert "that link" in text
+    assert all(isinstance(e, TurnDelta) and e.text for e in events[:-1])
+    [_user, buddy] = await history(graph, "u1")
+    assert buddy["text"] == done.text
+
+
+async def test_stream_cut_still_flushes_the_held_back_word() -> None:
+    gw = FakeGateway()
+
+    def cut(req: LLMRequest) -> AsyncIterator[StreamEvent]:
+        gw.requests.append(req)
+
+        async def gen() -> AsyncIterator[StreamEvent]:
+            yield TextDelta("Half a rep")
+            raise AllProvidersFailed([])
+
+        return gen()
+
+    gw.stream = cut  # type: ignore[method-assign]
+    events = await turn(make_graph(gw), "hello")
+    done = events[-1]
+    assert isinstance(done, TurnDone)
+    assert done.text == "Half a rep"
+
+
+async def test_collect_reply_applies_the_guard() -> None:
+    gw = FakeGateway()
+    gw.replies = [["see www.evil.example now ", CANARY]]
+    req = LLMRequest(task="agent", messages=[])
+    guard = ReplyGuard(CANARY)
+    reply, _tier = await collect_reply(gw, req, guard=guard)
+    assert reply == "see that link now "
+    assert (guard.redacted_links, guard.redacted_canary) == (1, 1)

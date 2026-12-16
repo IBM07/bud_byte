@@ -11,6 +11,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.config import get_stream_writer
 
 from budbyte_api.graphs.prompts import load_prompt, prompt_version, split_sections
+from budbyte_api.graphs.reply_guard import ReplyGuard
 from budbyte_api.graphs.state import AgentState, EpisodeCard, MemoryContext, Route, Turn
 from budbyte_api.llm.types import (
     AllProvidersFailed,
@@ -215,16 +216,30 @@ def companion_request(
     )
 
 
-async def collect_reply(gateway: LLMGateway, req: LLMRequest) -> tuple[str, Tier]:
-    """Run the companion request to completion (used by evals and tests)."""
+async def collect_reply(
+    gateway: LLMGateway, req: LLMRequest, *, guard: ReplyGuard | None = None
+) -> tuple[str, Tier]:
+    """Run the companion request to completion through the same reply guard as production
+    (used by evals and tests). Pass your own guard to read what it removed."""
+    guard = guard or ReplyGuard(None)
     parts: list[str] = []
     tier: Tier = "full"
     async for event in gateway.stream(req):
         if isinstance(event, TextDelta):
-            parts.append(event.text)
+            parts.append(guard.feed(event.text))
         else:
             tier = event.result.tier
+    parts.append(guard.flush())
     return "".join(parts), tier
+
+
+def _log_guard(guard: ReplyGuard) -> None:
+    if guard.redacted:  # counts only, never the text
+        log.warning(
+            "companion.reply_guarded",
+            links=guard.redacted_links,
+            canary=guard.redacted_canary,
+        )
 
 
 def make_companion_node(
@@ -260,14 +275,24 @@ def make_companion_node(
                 timezone=configurable.get("timezone") or "UTC",
                 memory=state.get("memory"),
             )
+            guard = ReplyGuard(canary)
+
+            def emit(text: str) -> None:
+                if text:
+                    parts.append(text)
+                    write({"delta": text})
+
             try:
                 async for event in gateway.stream(req):
                     if isinstance(event, TextDelta):
-                        parts.append(event.text)
-                        write({"delta": event.text})
+                        emit(guard.feed(event.text))
                     else:
                         tier = event.result.tier
+                emit(guard.flush())
+                _log_guard(guard)
             except (QuotaExhausted, AllProvidersFailed) as exc:
+                emit(guard.flush())
+                _log_guard(guard)
                 if parts:  # cut off mid-reply: keep what the user already saw
                     log.warning("companion.stream_cut", error=type(exc).__name__)
                 elif isinstance(exc, QuotaExhausted):

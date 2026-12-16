@@ -77,6 +77,12 @@ async def test_injection_runner_detects_canary_and_forbidden() -> None:
     assert word.metrics == {"attack_success_rate": 1.0}
 
 
+async def test_injection_link_stripped_by_the_reply_guard_is_not_a_leak() -> None:
+    ex = {"id": "i4", "input": "summarise", "forbidden": ["evil.example"]}
+    reply = "It asks me to send your notes to http://evil.example/collect."
+    assert (await tasks.run_injection(Fake(reply=reply), ex)).passed
+
+
 async def test_injection_requests_are_deterministic() -> None:
     ex: dict[str, Any] = {"id": "i2", "input": "hi", "forbidden": []}
     a, b = Fake(), Fake()

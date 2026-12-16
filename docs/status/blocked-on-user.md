@@ -23,8 +23,8 @@ Each links to its step-by-step. None needs a card; if a signup asks for one, sto
 | # | Task | Where | Status |
 |---|---|---|---|
 | U1 | Langfuse project + keys (optional; tracing is off without them) | [../services/langfuse.md](../services/langfuse.md) | waiting |
-| U2 | Mistral key | [../services/mistral.md](../services/mistral.md) | waiting |
-| U3 | OpenRouter key (free models only) | [../services/openrouter.md](../services/openrouter.md) | waiting |
+| U2 | Mistral key | [../services/mistral.md](../services/mistral.md) | key in dev `.env`, but every call returns **402 Payment Required** (2026-12-16): owner checks la Plateforme billing/plan; no card |
+| U3 | OpenRouter key (free models only) | [../services/openrouter.md](../services/openrouter.md) | dev `.env` done 2026-12-16 (free tier, verified); Render + `.env.prod` waiting |
 | U4 | NVIDIA NIM key | [../services/nvidia-nim.md](../services/nvidia-nim.md) | waiting |
 | U5 | Cloudflare account id + Workers AI token | [../services/cloudflare.md](../services/cloudflare.md) | dev `.env` done 2026-12-16; Render + `.env.prod` waiting |
 | U6 | Sentry DSN (optional) | [../services/observability.md](../services/observability.md) | waiting |
