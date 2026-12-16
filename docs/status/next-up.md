@@ -2,8 +2,8 @@
 
 In order.
 
-1. **Phase 3 (memory): finish and merge.** Remaining: the owner checklist below, battle test on the dev bot, code and security reviews, release, retro.
-2. **Phase 4 (commitments and nudges)** after Phase 3 merges.
+1. **Phase 4 (commitments and nudges)**: starting now (owner, 2026-12-16).
+2. **Phase 3 follow-ups, parked:** injection eval gate red (1 of 38, recorded on the last-resort model while Groq/Gemini were rate-limited), skipped code/security reviews for the ambient recall change, prod smoke test, Phase 3 retro and close. Ticket: [../../.scratch/phase-3-memory/issues/12-ambient-followups.md](../../.scratch/phase-3-memory/issues/12-ambient-followups.md).
 3. **Phase 2 leftovers**, any time: optional provider and Langfuse keys (ticket 14, U1-U5); re-check mobile and dark mode.
 4. **Phase 5 ticket 14** quality pass (if the owner wants it before Phase 8).
 5. **Landing polish**, optional: re-run Lighthouse on the live page, measure on a real phone and a discrete GPU, sharper 3D on phones, the leftovers in [known-issues.md](known-issues.md).
