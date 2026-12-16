@@ -21,6 +21,7 @@ from budbyte_api.llm.types import (
     LLMResult,
     QuotaDecision,
     QuotaExhausted,
+    RerankUnavailable,
     StreamDone,
     StreamEvent,
     TextDelta,
@@ -43,6 +44,13 @@ EMBEDDINGS = {
     "model": "cloudflare/@cf/baai/bge-small-en-v1.5",
     "dims": 384,
     "max_batch": 50,
+    "daily_limit": 5000,
+    "per_user_daily_limit": 500,
+}
+
+RERANK = {
+    "model": "cloudflare/@cf/baai/bge-reranker-base",
+    "max_contexts": 10,
     "daily_limit": 5000,
     "per_user_daily_limit": 500,
 }
@@ -75,6 +83,7 @@ CHAINS = ChainConfig.model_validate(
             "judge": {"full": ["gemini/m-b"]},
         },
         "embeddings": EMBEDDINGS,
+        "rerank": RERANK,
         "daily_limits": {
             "groq/m-a": 1,
             "groq/m-a2": 1,
@@ -1047,3 +1056,139 @@ async def test_embed_calls_rejected_by_the_global_limit_do_not_count_against_the
         with pytest.raises(QuotaExhausted):
             await gw.embed(["b"], user_id="u1", lane=Lane.INTERACTIVE)
     assert await fake_redis.get(rkeys.embed_user_calls("1970-01-01", "u1")) is None
+
+
+# --- rerank ---------------------------------------------------------------------------------
+
+CF_RERANK = "https://api.cloudflare.com/client/v4/accounts/acc1/ai/run/@cf/baai/bge-reranker-base"
+
+
+def rerank_chains(**overrides: Any) -> ChainConfig:
+    return CHAINS.model_copy(update={"rerank": CHAINS.rerank.model_copy(update=overrides)})
+
+
+def cf_rerank_reply(request: httpx.Request) -> httpx.Response:
+    n = len(json.loads(request.content)["contexts"])
+    rows = [{"id": i, "score": round(0.9 - 0.1 * i, 2)} for i in range(n)]
+    return httpx.Response(200, json={"success": True, "result": {"response": rows[::-1]}})
+
+
+@respx.mock
+async def test_rerank_scores_in_input_order_and_records_usage(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    route = respx.post(CF_RERANK).mock(side_effect=cf_rerank_reply)
+    quota = RecordingQuota()
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings(), quota=quota)
+    assert await gw.rerank("q", ["a", "b", "c"], user_id="u1") == [0.9, 0.8, 0.7]
+    assert route.call_count == 1
+    assert quota.records == [("cloudflare", "@cf/baai/bge-reranker-base", False)]
+    assert await fake_redis.get(rkeys.rerank_calls("1970-01-01")) == "1"
+    assert await fake_redis.get(rkeys.rerank_user_calls("1970-01-01", "u1")) == "1"
+    assert await fake_redis.get(rkeys.embed_calls("1970-01-01")) is None  # separate counters
+
+
+async def test_rerank_empty_input_makes_no_call(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings())
+    assert await gw.rerank("q", [], user_id=None) == []
+
+
+async def test_rerank_refuses_more_than_max_contexts(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    gw = gateway(
+        http, clock, rkeys, fake_redis, settings=cf_settings(), chains=rerank_chains(max_contexts=2)
+    )
+    with pytest.raises(ValueError, match="at most 2"):
+        await gw.rerank("q", ["a", "b", "c"], user_id=None)
+
+
+@respx.mock
+async def test_rerank_daily_limit_raises_quota_exhausted(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    route = respx.post(CF_RERANK).mock(side_effect=cf_rerank_reply)
+    gw = gateway(
+        http, clock, rkeys, fake_redis, settings=cf_settings(), chains=rerank_chains(daily_limit=1)
+    )
+    await gw.rerank("q", ["a"], user_id=None)
+    with pytest.raises(QuotaExhausted):
+        await gw.rerank("q", ["a"], user_id=None)
+    assert route.call_count == 1
+
+
+@respx.mock
+async def test_rerank_per_user_cap_is_rerank_unavailable(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    route = respx.post(CF_RERANK).mock(side_effect=cf_rerank_reply)
+    gw = gateway(
+        http,
+        clock,
+        rkeys,
+        fake_redis,
+        settings=cf_settings(),
+        chains=rerank_chains(per_user_daily_limit=1),
+    )
+    await gw.rerank("q", ["a"], user_id="u1")
+    with pytest.raises(RerankUnavailable):
+        await gw.rerank("q", ["a"], user_id="u1")
+    await gw.rerank("q", ["a"], user_id="u2")
+    assert route.call_count == 2
+
+
+@respx.mock
+async def test_rerank_429_cools_the_reranker_only(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    route = respx.post(CF_RERANK).mock(
+        return_value=httpx.Response(429, headers={"retry-after": "30"})
+    )
+    embed = respx.post(CF_EMBED).mock(side_effect=cf_reply)
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings())
+    with pytest.raises(RerankUnavailable):
+        await gw.rerank("q", ["a"], user_id=None)
+    with pytest.raises(RerankUnavailable):
+        await gw.rerank("q", ["a"], user_id=None)
+    assert route.call_count == 1  # cooling: no second request
+    await gw.embed(["a"], user_id=None, lane=Lane.INTERACTIVE)  # embeddings keep working
+    assert embed.call_count == 1
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "response",
+    [httpx.Response(500), httpx.Response(401), httpx.Response(200, json={"success": True})],
+)
+async def test_rerank_failures_become_rerank_unavailable(
+    http: httpx.AsyncClient,
+    clock: Clock,
+    rkeys: RedisKeys,
+    fake_redis: fakeredis.FakeAsyncRedis,
+    response: httpx.Response,
+) -> None:
+    respx.post(CF_RERANK).mock(return_value=response)
+    quota = RecordingQuota()
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings(), quota=quota)
+    with pytest.raises(RerankUnavailable):
+        await gw.rerank("q", ["a"], user_id=None)
+    assert quota.records == []
+
+
+async def test_rerank_without_credentials_is_unavailable(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    gw = gateway(http, clock, rkeys, fake_redis)
+    with pytest.raises(RerankUnavailable):
+        await gw.rerank("q", ["a"], user_id=None)
+
+
+async def test_rerank_fake_provider_is_offline(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    gw = gateway(http, clock, rkeys, fake_redis, settings=make_settings(embed_provider="fake"))
+    scores = await gw.rerank("jasmine tea", ["Likes jasmine tea", "Sister Mia"], user_id="u1")
+    assert scores[0] > scores[1]
+    assert await fake_redis.get(rkeys.rerank_calls("1970-01-01")) is None

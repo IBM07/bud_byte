@@ -69,6 +69,16 @@ embeddings:
   daily_limit: 5000
   per_user_daily_limit: 500  # one user can't burn the shared cap; over it, they get keyword search
 
+# Reranker (ADR 0008): a cross-encoder that decides which recalled memories are relevant enough
+# to show the buddy on an ordinary chat turn (ambient recall). One model, no fallback: when it is
+# down, ambient recall shows nothing. Free tier: ~0.01 neuron per call (measured 2026-12-16), so
+# these call limits are guards, not budget-driven.
+rerank:
+  model: "cloudflare/@cf/baai/bge-reranker-base"
+  max_contexts: 10
+  daily_limit: 5000
+  per_user_daily_limit: 500
+
 # Requests/day per (provider, model) on the free tier; the quota guard (ticket 07) computes
 # headroom from these. ALL VALUES ARE CONSERVATIVE GUESSES, to be tuned against the real
 # dashboards (ticket 14). Every step above must have an entry (validated on load).

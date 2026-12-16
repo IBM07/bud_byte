@@ -34,6 +34,7 @@ from budbyte_api.llm.providers import (
     raise_for_status,
 )
 from budbyte_api.llm.quota import next_utc_midnight
+from budbyte_api.llm.rerank import CloudflareReranker, FakeReranker, Reranker
 from budbyte_api.llm.tracing import GenerationTrace, Tracer, build_tracer
 from budbyte_api.llm.types import (
     AllProvidersFailed,
@@ -48,6 +49,7 @@ from budbyte_api.llm.types import (
     NoKeys,
     QuotaExhausted,
     QuotaGuard,
+    RerankUnavailable,
     ResponseCache,
     StreamDone,
     StreamEvent,
@@ -68,6 +70,16 @@ AUTH_COOLDOWN_SECONDS = 3600.0
 ALL_MODELS = "*"
 
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
+
+
+@dataclass(frozen=True, slots=True)
+class _Meter:
+    """Daily call counters and the "unavailable" error for one metered model (embed, rerank)."""
+
+    name: str
+    global_key: Callable[[str], str]
+    user_key: Callable[[str, str], str]
+    unavailable: type[Exception]
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +153,13 @@ class Gateway:
         self._tracer: Tracer = tracer or build_tracer(settings)
         self._clock = clock
         self._embedder = self._build_embedder()
+        self._reranker = self._build_reranker()
+        self._embed_meter = _Meter(
+            "embed", keys.embed_calls, keys.embed_user_calls, EmbeddingUnavailable
+        )
+        self._rerank_meter = _Meter(
+            "rerank", keys.rerank_calls, keys.rerank_user_calls, RerankUnavailable
+        )
 
     def _build_embedder(self) -> Embedder | None:
         cfg = self._chains.embeddings
@@ -153,6 +172,15 @@ class Gateway:
             log.warning("memory.embeddings_disabled", reason="missing_cloudflare_credentials")
             return None
         return CloudflareEmbedder(self._http, account, token, cfg.model.model, cfg.dims)
+
+    def _build_reranker(self) -> Reranker | None:
+        if self._settings.embed_provider == "fake":
+            return FakeReranker()
+        token = secret(self._settings.cloudflare_api_token)
+        account = self._settings.cloudflare_account_id
+        if not token or not account:
+            return None  # memory.embeddings_disabled already says why; ambient recall shows nothing
+        return CloudflareReranker(self._http, account, token, self._chains.rerank.model.model)
 
     @property
     def chains(self) -> ChainConfig:
@@ -285,65 +313,103 @@ class Gateway:
             if offline:
                 vectors.extend(await embedder.embed(batch))
                 continue
-            # The daily counters are bumped before the call on purpose: they count provider
-            # attempts. The user's own cap goes first so an abuser never spends the shared one.
-            # Rejected calls (cooling provider, exhausted global limit) never reach the user's
-            # counter: they must not eat the user's own cap.
-            await self._embed_precheck(cfg.model, cfg.daily_limit)
-            if user_id is not None:
-                await self._embed_user_gate(user_id, cfg.per_user_daily_limit)
-            await self._embed_gate(cfg.model, cfg.daily_limit)
+            meter = self._embed_meter
+            await self._metered_gates(
+                meter, cfg.model, user_id, cfg.daily_limit, cfg.per_user_daily_limit
+            )
             try:
                 vectors.extend(await embedder.embed(batch))
             except ProviderError as exc:
-                await self._embed_failed(cfg.model, exc)
+                await self._metered_failed(meter, cfg.model, exc)
                 raise EmbeddingUnavailable(f"embedding failed ({exc.reason})") from exc
-            await self._embed_recorded(cfg.model, batch)
+            await self._metered_recorded(cfg.model, batch)
         return EmbedResult(vectors=vectors, model=embedder.model, provider=embedder.provider)
 
-    async def _embed_precheck(self, step: Step, daily_limit: int) -> None:
+    async def rerank(self, query: str, texts: list[str], *, user_id: str | None) -> list[float]:
+        """Relevance of each text to ``query`` in [0, 1], in input order (ADR 0008). At most
+        ``max_contexts`` texts per call. Any provider failure, a missing reranker or the per-user
+        cap raises ``RerankUnavailable``; the global daily limit raises ``QuotaExhausted``."""
+        cfg = self._chains.rerank
+        reranker = self._reranker
+        if reranker is None:
+            raise RerankUnavailable("reranker is not configured")
+        if len(texts) > cfg.max_contexts:
+            raise ValueError(f"rerank takes at most {cfg.max_contexts} texts")
+        if not texts:
+            return []
+        if reranker.provider == "fake":
+            return await reranker.rerank(query, texts)
+        meter = self._rerank_meter
+        await self._metered_gates(
+            meter, cfg.model, user_id, cfg.daily_limit, cfg.per_user_daily_limit
+        )
+        try:
+            scores = await reranker.rerank(query, texts)
+        except ProviderError as exc:
+            await self._metered_failed(meter, cfg.model, exc)
+            raise RerankUnavailable(f"rerank failed ({exc.reason})") from exc
+        await self._metered_recorded(cfg.model, [query, *texts])
+        return scores
+
+    async def _metered_gates(
+        self, meter: _Meter, step: Step, user_id: str | None, daily_limit: int, user_limit: int
+    ) -> None:
+        # The daily counters are bumped before the call on purpose: they count provider
+        # attempts. The user's own cap goes first so an abuser never spends the shared one.
+        # Rejected calls (cooling provider, exhausted global limit) never reach the user's
+        # counter: they must not eat the user's own cap.
+        await self._metered_precheck(meter, step, daily_limit)
+        if user_id is not None:
+            await self._metered_user_gate(meter, user_id, user_limit)
+        await self._metered_gate(meter, step, daily_limit)
+
+    def _today(self) -> str:
+        return datetime.fromtimestamp(self._clock(), UTC).strftime("%Y-%m-%d")
+
+    async def _metered_precheck(self, meter: _Meter, step: Step, daily_limit: int) -> None:
         """Cooldown and a read-only look at the global counter, before the per-user bump."""
         if await self._cooling(step.provider, step.model):
-            raise EmbeddingUnavailable("embedding provider is cooling down")
-        now = self._clock()
-        key = self._keys.embed_calls(datetime.fromtimestamp(now, UTC).strftime("%Y-%m-%d"))
+            raise meter.unavailable(f"{meter.name} provider is cooling down")
         try:
-            used = int(await self._redis.get(key) or 0)
+            used = int(await self._redis.get(meter.global_key(self._today())) or 0)
         except Exception:
             return  # fail open, like the counter itself
         if used >= daily_limit:
-            raise QuotaExhausted("no_llm", next_utc_midnight(now))
+            raise QuotaExhausted("no_llm", next_utc_midnight(self._clock()))
 
-    async def _embed_user_gate(self, user_id: str, limit: int) -> None:
-        day = datetime.fromtimestamp(self._clock(), UTC).strftime("%Y-%m-%d")
-        key = self._keys.embed_user_calls(day, user_id)
+    async def _metered_user_gate(self, meter: _Meter, user_id: str, limit: int) -> None:
+        key = meter.user_key(self._today(), user_id)
         try:
             used = int(await self._redis.incr(key))
             await self._redis.expire(key, 2 * 86400)
         except Exception:
-            log.warning("llm_embed_user_counter_failed")  # fail open, like the global counter
+            log.warning(f"llm_{meter.name}_user_counter_failed")  # fail open, like the global one
             return
         if used > limit:
-            # Callers degrade to keyword search; no QuotaExhausted, which means "no LLM at all".
-            log.info("llm_embed_user_capped")
-            raise EmbeddingUnavailable("per-user daily embedding limit reached")
+            # Callers degrade (keyword search / no ambient memories); no QuotaExhausted, which
+            # means "no LLM at all".
+            log.info(f"llm_{meter.name}_user_capped")
+            raise meter.unavailable(f"per-user daily {meter.name} limit reached")
 
-    async def _embed_gate(self, step: Step, daily_limit: int) -> None:
+    async def _metered_gate(self, meter: _Meter, step: Step, daily_limit: int) -> None:
         if await self._cooling(step.provider, step.model):
-            raise EmbeddingUnavailable("embedding provider is cooling down")
-        now = self._clock()
-        key = self._keys.embed_calls(datetime.fromtimestamp(now, UTC).strftime("%Y-%m-%d"))
+            raise meter.unavailable(f"{meter.name} provider is cooling down")
+        key = meter.global_key(self._today())
         try:
             used = int(await self._redis.incr(key))
             await self._redis.expire(key, 2 * 86400)
         except Exception:
-            log.warning("llm_embed_counter_failed")  # fail open: a Redis blip must not stop memory
+            log.warning(
+                f"llm_{meter.name}_counter_failed"
+            )  # fail open: a Redis blip must not stop memory
             return
         if used > daily_limit:
-            raise QuotaExhausted("no_llm", next_utc_midnight(now))
+            raise QuotaExhausted("no_llm", next_utc_midnight(self._clock()))
 
-    async def _embed_failed(self, step: Step, exc: ProviderError) -> None:
-        log.info("llm_embed_failed", provider=step.provider, model=step.model, reason=exc.reason)
+    async def _metered_failed(self, meter: _Meter, step: Step, exc: ProviderError) -> None:
+        log.info(
+            f"llm_{meter.name}_failed", provider=step.provider, model=step.model, reason=exc.reason
+        )
         if isinstance(exc, RateLimited):
             await self._set_cooldown(
                 step.provider, step.model, exc.retry_after or DEFAULT_COOLDOWN_SECONDS
@@ -351,15 +417,15 @@ class Gateway:
         elif isinstance(exc, AuthError):
             await self._set_cooldown(step.provider, ALL_MODELS, AUTH_COOLDOWN_SECONDS)
 
-    async def _embed_recorded(self, step: Step, batch: list[str]) -> None:
+    async def _metered_recorded(self, step: Step, texts: list[str]) -> None:
         try:
             await self._quota.record(
-                # No user_id: embeddings have their own global daily limit and must not spend the
-                # user's LLM credits (recall embeds on every turn).
+                # No user_id: embeddings and reranks have their own global daily limits and must
+                # not spend the user's LLM credits (both run on every chat turn).
                 user_id=None,
                 provider=step.provider,
                 model=step.model,
-                usage=Usage(prompt_tokens=sum(len(t) // 4 for t in batch)),
+                usage=Usage(prompt_tokens=sum(len(t) // 4 for t in texts)),
                 byok=False,
             )
         except Exception:

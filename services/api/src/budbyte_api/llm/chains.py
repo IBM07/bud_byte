@@ -74,6 +74,22 @@ class EmbedConfig(BaseModel):
         return Step.parse(value) if isinstance(value, str) else value
 
 
+class RerankConfig(BaseModel):
+    """The ``rerank:`` block (ADR 0008): one cross-encoder that gates ambient recall."""
+
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
+
+    model: Step
+    max_contexts: int = Field(gt=0)  # candidates scored in one call
+    daily_limit: int = Field(gt=0)  # provider calls per UTC day
+    per_user_daily_limit: int = Field(gt=0)  # provider calls per user per UTC day
+
+    @field_validator("model", mode="before")
+    @classmethod
+    def _parse_model(cls, value: Any) -> Any:
+        return Step.parse(value) if isinstance(value, str) else value
+
+
 class ChainConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
 
@@ -81,6 +97,7 @@ class ChainConfig(BaseModel):
     chains: dict[Task, TaskChains]
     daily_limits: dict[str, int]
     embeddings: EmbedConfig
+    rerank: RerankConfig
 
     @model_validator(mode="after")
     def _validate(self) -> Self:
@@ -94,6 +111,8 @@ class ChainConfig(BaseModel):
                         raise ValueError(f"{task}/{tier}: no daily_limits entry for {step.id!r}")
         if self.embeddings.model.provider not in self.providers:
             raise ValueError(f"embeddings: unknown provider in {self.embeddings.model.id!r}")
+        if self.rerank.model.provider not in self.providers:
+            raise ValueError(f"rerank: unknown provider in {self.rerank.model.id!r}")
         for task in ("route", "extract", "agent", "judge"):
             if task not in self.chains:
                 raise ValueError(f"missing chain for task {task!r}")

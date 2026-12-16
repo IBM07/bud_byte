@@ -217,3 +217,40 @@ def test_embeddings_provider_must_exist() -> None:
     raw["embeddings"]["model"] = "ghost/some-model"
     with pytest.raises(ValidationError, match="embeddings"):
         ChainConfig.model_validate(raw)
+
+
+def test_packaged_rerank_block() -> None:
+    rr = load_chains().rerank
+    assert rr.model.id == "cloudflare/@cf/baai/bge-reranker-base"
+    assert (rr.max_contexts, rr.daily_limit, rr.per_user_daily_limit) == (10, 5000, 500)
+
+
+def test_missing_rerank_block_is_rejected() -> None:
+    raw = deepcopy(_raw())
+    del raw["rerank"]
+    with pytest.raises(ValidationError, match="rerank"):
+        ChainConfig.model_validate(raw)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("model", "no-slash"),
+        ("max_contexts", 0),
+        ("daily_limit", 0),
+        ("per_user_daily_limit", -1),
+        ("extra", 1),
+    ],
+)
+def test_invalid_rerank_block_is_rejected(field: str, value: Any) -> None:
+    raw = deepcopy(_raw())
+    raw["rerank"][field] = value
+    with pytest.raises(ValidationError):
+        ChainConfig.model_validate(raw)
+
+
+def test_rerank_provider_must_exist() -> None:
+    raw = deepcopy(_raw())
+    raw["rerank"]["model"] = "ghost/some-model"
+    with pytest.raises(ValidationError, match="rerank"):
+        ChainConfig.model_validate(raw)

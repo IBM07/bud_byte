@@ -71,6 +71,14 @@ class RedisKeys:
         """One user's embed provider calls today (UTC); checked against the per-user cap."""
         return self._k("llm", "embed_user_calls", day, user_id)
 
+    def rerank_calls(self, day: str) -> str:
+        """Provider calls today (UTC) by ``Gateway.rerank``; checked against the daily limit."""
+        return self._k("llm", "rerank_calls", day)
+
+    def rerank_user_calls(self, day: str, user_id: str) -> str:
+        """One user's rerank provider calls today (UTC); checked against the per-user cap."""
+        return self._k("llm", "rerank_user_calls", day, user_id)
+
     # --- memory ---
     def profile_propose_lock(self, user_id: str) -> str:
         """One profile-proposal job at a time per user."""
