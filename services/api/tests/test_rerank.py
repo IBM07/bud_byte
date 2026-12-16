@@ -82,6 +82,7 @@ async def test_rate_limit_maps_to_rate_limited() -> None:
             b'[{"id": 0, "score": NaN}, {"id": 1, "score": 0.2}]}}',
         ),
         reply([(0, 1.5), (1, 0.2)]),  # outside [0, 1]
+        reply([(0, 10**400), (1, 0.2)]),  # too big for a float
         reply([(0, True), (1, 0.2)]),
         reply([(0, "0.5"), (1, 0.2)]),
     ],

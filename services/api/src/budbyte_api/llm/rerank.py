@@ -84,7 +84,8 @@ def _aligned(payload: Any, expected: int) -> list[float]:
             raise BadResponse("rerank: duplicate id")
         if isinstance(score, bool) or not isinstance(score, (int, float)):
             raise BadResponse("rerank: bad score")
-        if not math.isfinite(score) or not 0.0 <= score <= 1.0:
+        # Range first: it rejects NaN and huge ints without converting them to float.
+        if not 0.0 <= score <= 1.0 or not math.isfinite(score):
             raise BadResponse("rerank: score out of range")
         scores[idx] = float(score)
     if len(scores) != expected:
