@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from budbyte_api.commitments.recurrence import next_occurrence
+from budbyte_api.commitments.recurrence import local_start, next_occurrence
 from budbyte_api.commitments.types import (
     MAX_TEXT,
     MAX_TITLE,
@@ -27,6 +27,7 @@ from budbyte_api.commitments.types import (
     RepeatRule,
 )
 from budbyte_api.models import Commitment
+from budbyte_api.timezones import zone_of
 
 QUIET_AFTER = timedelta(days=7)
 
@@ -331,4 +332,31 @@ async def mark_nudged(
             row.next_nudge_at = None
         if row.status == "snoozed" and row.snoozed_until and row.snoozed_until <= now:
             row.status, row.snoozed_until = "open", None
+    await db.flush()
+
+
+def rebased(due_at: datetime, old_tz: str, new_tz: str) -> datetime:
+    """The same calendar date's midnight in another zone."""
+    return local_start(due_at.astimezone(zone_of(old_tz)).date(), new_tz)
+
+
+async def rebase_dates(
+    db: AsyncSession, user_id: UUID, *, old_tz: str, new_tz: str, now: datetime
+) -> None:
+    """After a time-zone change, keep date-only to-dos on the same calendar date. Timed ones
+    are moments and stay put."""
+    rows = await db.scalars(
+        select(Commitment)
+        .where(
+            Commitment.user_id == user_id,
+            Commitment.status != "done",
+            Commitment.due_kind == "date",
+        )
+        .with_for_update()
+    )
+    for row in rows.all():
+        assert row.due_at is not None
+        row.due_at = rebased(row.due_at, old_tz, new_tz)
+        row.dedupe_key = dedupe_key(row.title, row.due_at)
+        row.updated_at = now
     await db.flush()

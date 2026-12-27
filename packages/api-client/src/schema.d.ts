@@ -253,6 +253,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/nudges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Nudges */
+        get: operations["get_nudges_settings_nudges_get"];
+        /**
+         * Put Nudges
+         * @description Replace all nudge settings; a field left out goes back to its default.
+         */
+        put: operations["put_nudges_settings_nudges_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings/providers": {
         parameters: {
             query?: never;
@@ -395,6 +416,8 @@ export interface components {
             is_admin: boolean;
             /** Timezone */
             timezone: string;
+            /** Timezone Confirmed */
+            timezone_confirmed: boolean;
         };
         /** MeUpdate */
         MeUpdate: {
@@ -488,6 +511,51 @@ export interface components {
             strength: number;
             /** Trust */
             trust: string;
+        };
+        /**
+         * NudgePrefs
+         * @description Clock fields are "HH:MM" in the user's local time. Equal quiet times mean no quiet hours.
+         */
+        NudgePrefs: {
+            /**
+             * Channel
+             * @default telegram
+             * @enum {string}
+             */
+            channel: "telegram" | "web";
+            /**
+             * Checkin Enabled
+             * @default true
+             */
+            checkin_enabled: boolean;
+            /**
+             * Checkin Time
+             * @default 08:30
+             */
+            checkin_time: string;
+            /**
+             * Max Per Day
+             * @default 8
+             */
+            max_per_day: number;
+            /** Paused Until */
+            paused_until?: string | null;
+            /**
+             * Quiet End
+             * @default 08:00
+             */
+            quiet_end: string;
+            /**
+             * Quiet Start
+             * @default 22:00
+             */
+            quiet_start: string;
+            /**
+             * Tone
+             * @default gentle
+             * @enum {string}
+             */
+            tone: "gentle" | "direct" | "playful";
         };
         /** ProfileIn */
         ProfileIn: {
@@ -1232,6 +1300,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Readiness"];
+                };
+            };
+        };
+    };
+    get_nudges_settings_nudges_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NudgePrefs"];
+                };
+            };
+        };
+    };
+    put_nudges_settings_nudges_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NudgePrefs"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NudgePrefs"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

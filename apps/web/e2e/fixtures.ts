@@ -54,6 +54,7 @@ export interface MockControls {
     memoryPageCap?: number;
     /** GET /episodes/latest answers 503. */
     episodesError?: boolean;
+  timezoneConfirmed?: boolean;
   }): Promise<void>;
   /** What GET /me returns for this session right now. */
   me(): Promise<{ timezone: string }>;

@@ -49,6 +49,7 @@ const ME = {
   id: "u_mock",
   display_name: "Sam",
   timezone: "Europe/London",
+  timezone_confirmed: true,
   is_admin: false,
   identities: [{ kind: "telegram", username: "sam_mock" }],
 };
@@ -378,7 +379,7 @@ const server = http.createServer(async (req, res) => {
   const state = sessionFor(req);
   if (!state || state.revoked) return send(res, 401, { detail: "Not authenticated" });
 
-  if (path === "/me" && method === "GET") return send(res, 200, { ...ME, display_name: state.displayName ?? ME.display_name, timezone: state.timezone });
+  if (path === "/me" && method === "GET") return send(res, 200, { ...ME, display_name: state.displayName ?? ME.display_name, timezone: state.timezone, timezone_confirmed: state.timezoneConfirmed ?? true });
   if (path === "/me" && method === "PATCH") {
     const { timezone } = await readJson(req);
     // Like the real API: only real IANA names are accepted.
@@ -390,6 +391,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (!valid) return send(res, 422, { detail: "unknown time zone" });
     state.timezone = timezone;
+    state.timezoneConfirmed = true;
     return send(res, 200, { ...ME, timezone });
   }
 

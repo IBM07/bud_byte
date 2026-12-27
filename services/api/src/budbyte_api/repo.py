@@ -31,7 +31,10 @@ async def get_user(db: AsyncSession, user_id: UUID) -> User | None:
 
 
 async def set_timezone(db: AsyncSession, *, user_id: UUID, timezone: str) -> None:
-    await db.execute(update(User).where(User.id == user_id).values(timezone=timezone))
+    """Saving a zone also confirms it: until then times are read as UTC by default."""
+    await db.execute(
+        update(User).where(User.id == user_id).values(timezone=timezone, timezone_confirmed=True)
+    )
 
 
 async def _user_by_identity(db: AsyncSession, kind: str, subject: str) -> User | None:

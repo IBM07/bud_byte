@@ -106,7 +106,7 @@ test("mapChatMessage reads actions and defaults to none", () => {
   assert.equal(mapChatMessage({ ...base, actions: [] }).actions, undefined);
 });
 
-const me = { id: "u1", display_name: "Sam", timezone: "Asia/Tokyo", is_admin: false, identities: [] };
+const me = { id: "u1", display_name: "Sam", timezone: "Asia/Tokyo", timezone_confirmed: true, is_admin: false, identities: [] };
 
 test("mapUser takes the name and time zone from /me", () => {
   const u = mapUser(me);

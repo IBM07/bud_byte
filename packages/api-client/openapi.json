@@ -225,12 +225,17 @@
           "timezone": {
             "title": "Timezone",
             "type": "string"
+          },
+          "timezone_confirmed": {
+            "title": "Timezone Confirmed",
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "display_name",
           "timezone",
+          "timezone_confirmed",
           "is_admin",
           "identities"
         ],
@@ -497,6 +502,75 @@
           "score"
         ],
         "title": "MemorySearchOut",
+        "type": "object"
+      },
+      "NudgePrefs": {
+        "additionalProperties": false,
+        "description": "Clock fields are \"HH:MM\" in the user's local time. Equal quiet times mean no quiet hours.",
+        "properties": {
+          "channel": {
+            "default": "telegram",
+            "enum": [
+              "telegram",
+              "web"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "checkin_enabled": {
+            "default": true,
+            "title": "Checkin Enabled",
+            "type": "boolean"
+          },
+          "checkin_time": {
+            "default": "08:30",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Checkin Time",
+            "type": "string"
+          },
+          "max_per_day": {
+            "default": 8,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Max Per Day",
+            "type": "integer"
+          },
+          "paused_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused Until"
+          },
+          "quiet_end": {
+            "default": "08:00",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Quiet End",
+            "type": "string"
+          },
+          "quiet_start": {
+            "default": "22:00",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Quiet Start",
+            "type": "string"
+          },
+          "tone": {
+            "default": "gentle",
+            "enum": [
+              "gentle",
+              "direct",
+              "playful"
+            ],
+            "title": "Tone",
+            "type": "string"
+          }
+        },
+        "title": "NudgePrefs",
         "type": "object"
       },
       "ProfileIn": {
@@ -1721,6 +1795,67 @@
         "summary": "Readyz",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/settings/nudges": {
+      "get": {
+        "operationId": "get_nudges_settings_nudges_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NudgePrefs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Nudges",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "description": "Replace all nudge settings; a field left out goes back to its default.",
+        "operationId": "put_nudges_settings_nudges_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NudgePrefs"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NudgePrefs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Nudges",
+        "tags": [
+          "settings"
         ]
       }
     },

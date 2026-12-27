@@ -128,6 +128,8 @@ export interface Me {
   id: string;
   display_name: string;
   timezone: string;
+  /** False until a browser or Telegram set the zone; times are read as UTC until then. */
+  timezone_confirmed: boolean;
   is_admin: boolean;
   identities: Identity[];
 }

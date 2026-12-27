@@ -51,6 +51,7 @@ class FakeDb:
     identities: list[Identity] = field(default_factory=list[Identity])
     sessions: dict[str, SessionRow] = field(default_factory=dict[str, SessionRow])
     touched: list[str] = field(default_factory=list[str])
+    moves: list[Any] = field(default_factory=list[Any])
 
     def install(self, mp: pytest.MonkeyPatch) -> None:
         async def get_or_create(
@@ -128,6 +129,16 @@ class FakeDb:
 
         async def set_timezone(_db: Any, *, user_id: UUID, timezone: str) -> None:
             self.users[user_id].timezone = timezone
+            self.users[user_id].timezone_confirmed = True
+
+        async def rebase(_db: Any, _uid: UUID, *, old_tz: str, new_tz: str, **_kw: Any) -> None:
+            self.moves.append((old_tz, new_tz))
+
+        async def reschedule(_db: Any, _uid: UUID, *, tz: str, **_kw: Any) -> None:
+            self.moves.append(tz)
+
+        mp.setattr("budbyte_api.routes.auth.rebase_dates", rebase)
+        mp.setattr("budbyte_api.nudges.prefs.reschedule_checkin", reschedule)
 
         for name, fn in {
             "set_timezone": set_timezone,
@@ -412,6 +423,16 @@ async def test_patch_me_saves_the_browser_time_zone(env: Env) -> None:
     assert r.status_code == 200, r.text
     assert r.json()["timezone"] == "Asia/Dubai"
     assert (await env.client.get("/me")).json()["timezone"] == "Asia/Dubai"
+    assert env.db.moves == [("UTC", "Asia/Dubai"), "Asia/Dubai"]
+
+
+async def test_a_user_really_on_utc_can_confirm_it(env: Env) -> None:
+    await env.sign_in()
+    assert (await env.client.get("/me")).json()["timezone_confirmed"] is False
+    r = await env.client.patch("/me", json={"timezone": "UTC"})
+    assert r.json()["timezone_confirmed"] is True
+    assert (await env.client.get("/me")).json()["timezone_confirmed"] is True
+    assert env.db.moves == []  # same zone: no to-do or check-in moves
 
 
 @pytest.mark.parametrize("bad", ["Mars/Base", "", "../etc/passwd", "Europe", "x" * 200])

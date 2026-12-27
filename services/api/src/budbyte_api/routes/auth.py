@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -16,8 +16,10 @@ from budbyte_api.auth import codes, sessions
 from budbyte_api.auth.deps import current_user, optional_user
 from budbyte_api.auth.net import client_ip
 from budbyte_api.auth.rate import check_rate
+from budbyte_api.commitments.store import rebase_dates
 from budbyte_api.deps import Db
 from budbyte_api.models import User
+from budbyte_api.nudges import prefs
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
 from budbyte_api.timezones import is_timezone
@@ -53,6 +55,7 @@ class Me(BaseModel):
     id: str
     display_name: str
     timezone: str
+    timezone_confirmed: bool  # False: nobody has set it yet, so times are read as UTC
     is_admin: bool
     identities: list[IdentityOut]
 
@@ -79,6 +82,7 @@ async def _build_me(db: AsyncSession, user: User) -> Me:
         id=str(user.id),
         display_name=user.display_name,
         timezone=user.timezone,
+        timezone_confirmed=bool(user.timezone_confirmed),
         is_admin=user.is_admin,
         identities=[IdentityOut(kind=i.kind, username=i.username) for i in identities],
     )
@@ -173,9 +177,13 @@ async def update_me(
     user: Annotated[User, Depends(current_user)],
     db: Db,
 ) -> Me:
+    if body.timezone != user.timezone:
+        now = datetime.now(UTC)
+        await rebase_dates(db, user.id, old_tz=user.timezone, new_tz=body.timezone, now=now)
+        await prefs.reschedule_checkin(db, user.id, tz=body.timezone, now=now)
     await repo.set_timezone(db, user_id=user.id, timezone=body.timezone)
     updated = await _build_me(db, user)
-    return updated.model_copy(update={"timezone": body.timezone})
+    return updated.model_copy(update={"timezone": body.timezone, "timezone_confirmed": True})
 
 
 @router.post("/auth/logout", status_code=204)

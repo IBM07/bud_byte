@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 import structlog
@@ -24,10 +25,13 @@ from budbyte_api.llm.gateway import Gateway
 from budbyte_api.llm.providers import ProviderError
 from budbyte_api.llm.quota import RedisQuotaGuard
 from budbyte_api.models import User
+from budbyte_api.nudges import prefs as nudge_prefs
+from budbyte_api.nudges.prefs import NudgePrefs
 from budbyte_api.settings import Settings
 
 router = APIRouter(tags=["settings"])
 KEY_SAVE_LIMIT = 20  # per user per window: each save makes a provider call
+NUDGE_SAVE_LIMIT = 60  # per user per window
 log = structlog.get_logger()
 
 LABELS = {
@@ -150,3 +154,16 @@ async def usage_today(request: Request, user: CurrentUser, db: Db) -> UsageOut:
     return UsageOut(
         tier="full", credits_used=0, credits_limit=_settings(request).user_daily_credits, byok=byok
     )
+
+
+@router.get("/settings/nudges", response_model=NudgePrefs)
+async def get_nudges(user: CurrentUser, db: Db) -> NudgePrefs:
+    return await nudge_prefs.load(db, user.id)
+
+
+@router.put("/settings/nudges", response_model=NudgePrefs)
+async def put_nudges(body: NudgePrefs, request: Request, user: CurrentUser, db: Db) -> NudgePrefs:
+    """Replace all nudge settings; a field left out goes back to its default."""
+    await check_rate(request, "nudges", str(user.id), NUDGE_SAVE_LIMIT)
+    await nudge_prefs.save(db, user.id, body, tz=user.timezone, now=datetime.now(UTC))
+    return body
