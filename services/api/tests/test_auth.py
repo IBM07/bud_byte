@@ -141,7 +141,7 @@ class FakeDb:
         async def reschedule(_db: Any, _uid: UUID, *, tz: str, **_kw: Any) -> None:
             self.moves.append(tz)
 
-        mp.setattr("budbyte_api.routes.auth.rebase_dates", rebase)
+        mp.setattr("budbyte_api.commitments.store.rebase_dates", rebase)
         mp.setattr("budbyte_api.nudges.prefs.reschedule_checkin", reschedule)
 
         for name, fn in {

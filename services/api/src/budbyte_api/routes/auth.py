@@ -16,10 +16,9 @@ from budbyte_api.auth import codes, sessions
 from budbyte_api.auth.deps import current_user, optional_user
 from budbyte_api.auth.net import client_ip
 from budbyte_api.auth.rate import check_rate
-from budbyte_api.commitments.store import rebase_dates
 from budbyte_api.deps import Db
 from budbyte_api.models import User
-from budbyte_api.nudges import index, prefs
+from budbyte_api.nudges import changes
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
 from budbyte_api.timezones import is_timezone
@@ -179,17 +178,12 @@ async def update_me(
     user: Annotated[User, Depends(current_user)],
     db: Db,
 ) -> Me:
-    old = user.timezone
-    if body.timezone != old:
-        old = await repo.lock_timezone(db, user.id)
-    if body.timezone != old:
-        now = datetime.now(UTC)
-        await rebase_dates(db, user.id, old_tz=old, new_tz=body.timezone, now=now)
-        at = await prefs.reschedule_checkin(db, user.id, tz=body.timezone, now=now)
-        if at is not None:  # runs after the commit
-            state = request.app.state
-            background.add_task(index.set_checkin, state.redis, state.keys, user.id, at)
-    await repo.set_timezone(db, user_id=user.id, timezone=body.timezone)
+    change = await changes.change_timezone(
+        db, user.id, seen=user.timezone, new=body.timezone, now=datetime.now(UTC)
+    )
+    if change is not None:  # runs after the commit
+        state = request.app.state
+        background.add_task(changes.apply, state.redis, state.keys, user.id, change)
     updated = await _build_me(db, user)
     return updated.model_copy(update={"timezone": body.timezone, "timezone_confirmed": True})
 

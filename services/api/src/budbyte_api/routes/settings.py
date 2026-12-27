@@ -13,8 +13,6 @@ from pydantic import BaseModel, Field
 from budbyte_api import repo
 from budbyte_api.auth.deps import current_user
 from budbyte_api.auth.rate import check_rate
-from budbyte_api.commitments import store
-from budbyte_api.commitments.types import NudgeEntry
 from budbyte_api.deps import Db
 from budbyte_api.llm.byok import (
     EncryptionNotConfiguredError,
@@ -27,7 +25,7 @@ from budbyte_api.llm.gateway import Gateway
 from budbyte_api.llm.providers import ProviderError
 from budbyte_api.llm.quota import RedisQuotaGuard
 from budbyte_api.models import User
-from budbyte_api.nudges import index
+from budbyte_api.nudges import changes
 from budbyte_api.nudges import prefs as nudge_prefs
 from budbyte_api.nudges.prefs import NudgePrefs
 from budbyte_api.settings import Settings
@@ -171,13 +169,8 @@ async def put_nudges(
     """Replace all nudge settings; a field left out goes back to its default."""
     await check_rate(request, "nudges", str(user.id), NUDGE_SAVE_LIMIT)
     now = datetime.now(UTC)
-    held = (await nudge_prefs.load(db, user.id)).paused_until
-    at = await nudge_prefs.save(db, user.id, body, tz=user.timezone, now=now)
-    released: list[NudgeEntry] = []
-    if held is not None and held > now and (body.paused_until is None or body.paused_until < held):
-        released = await store.release_paused(db, user.id, held, now=now)
-    # Background tasks run after the response, so after ``Db`` has committed.
+    change = await changes.save_prefs(db, user.id, body, tz=user.timezone, now=now)
+    # A background task runs after the response, so after ``Db`` has committed.
     state = request.app.state
-    background.add_task(index.set_checkin, state.redis, state.keys, user.id, at)
-    background.add_task(index.sync, state.redis, state.keys, user.id, released)
+    background.add_task(changes.apply, state.redis, state.keys, user.id, change)
     return body

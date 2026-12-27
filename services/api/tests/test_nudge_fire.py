@@ -29,7 +29,9 @@ from budbyte_api.nudges import index, prefs
 from budbyte_api.nudges.fire import FireContext, fire_checkin, fire_nudge
 from budbyte_api.nudges.prefs import NudgePrefs
 from budbyte_api.redis_keys import RedisKeys
+from budbyte_api.settings import Settings
 from budbyte_api.telegram.client import TelegramError, TelegramRefusedError
+from budbyte_api.telegram.commands import CommandContext, handle_callback, handle_command
 from budbyte_api.telegram.todo_buttons import answer_press, checkin_buttons, nudge_buttons
 
 DB_URL = os.environ.get("BUDBYTE_TEST_DATABASE_URL")
@@ -337,3 +339,106 @@ async def test_buttons(w: World) -> None:
     assert (await w.activity())[-1].outcome == "done"
     await w.tick(DUE + timedelta(days=2))
     assert len(w.sent) == 3
+
+
+async def test_quick_time_buttons(w: World) -> None:
+    cid = await w.add()
+    assert await w.press("h", cid) == "Moved to today 3:00 pm: Call Sam"
+    assert await w.press("n", cid) == "Moved to today 8:00 pm: Call Sam"
+    assert await w.press("m", cid) == "Moved to tomorrow 9:00 am: Call Sam"
+    assert await w.press("z", cid) == "No time set: Call Sam"
+    assert await w.redis.zrange(w.keys.nudge_due(), 0, -1) == [f"k:{w.user}"]
+    assert await w.press("u", cid) == "Undone: Call Sam"
+    assert await w.row(cid) is None
+
+
+async def test_a_repeat_keeps_repeating_after_a_quick_time(w: World) -> None:
+    due = NOW.replace(hour=0)
+    cid = await w.add(due=due, kind="date", recurrence=RepeatRule(freq="daily"))
+    await w.press("n", cid)
+    row = await w.row(cid)
+    assert row is not None
+    assert row.recurrence == {"freq": "daily", "time": "20:00"}
+
+
+class Phone:
+    """The Telegram side of the commands."""
+
+    def __init__(self, w: World) -> None:
+        self.w, self.shown = w, list[tuple[str, Any]]()
+        self.ctx = CommandContext(
+            tg=self,  # type: ignore[arg-type]
+            redis=w.redis,
+            keys=w.keys,
+            settings=Settings(environment="test", database_url=None),
+            session_scope=w.scope,
+        )
+
+    async def send_message(self, _chat: int, text: str, *, buttons: Any = None) -> None:
+        self.shown.append((text, buttons))
+
+    async def edit_message_text(
+        self, _chat: int, _msg: int, text: str, *, buttons: Any = None
+    ) -> None:
+        self.shown.append((text, buttons))
+
+    async def answer_callback_query(self, _id: str) -> None: ...
+
+    async def say(self, text: str) -> tuple[str, Any]:
+        job: Any = {"text": text, "chat_id": 1, "from_id": self.w.tg_id}
+        assert await handle_command(self.ctx, job)
+        return self.shown[-1]
+
+    async def tap(self, data: str, from_id: int | None = None) -> tuple[str, Any]:
+        job: Any = {"data": data, "chat_id": 1, "message_id": 5, "message_text": "old"}
+        await handle_callback(self.ctx, {**job, "from_id": from_id or self.w.tg_id})
+        return self.shown[-1]
+
+
+async def test_the_todos_command_lists_only_my_own(w: World) -> None:
+    phone = Phone(w)
+    assert (await phone.say("/todos"))[1] is None
+    cid = await w.add("Buy milk", None)
+    async with w.scope() as db:
+        await store.create(db, w.other, NewCommitment("Secret", "web", "manual"), now=NOW)
+    text_, buttons = await phone.say("/todos@some_bot")
+    assert text_ == "Any time\n• Buy milk"
+    assert buttons == [[("✅ Buy milk", f"todo:d:{cid}")]]
+
+
+async def test_the_nudges_command_pauses_resumes_and_changes_tone(w: World) -> None:
+    phone = Phone(w)
+    text_, buttons = await phone.say("/nudges")
+    assert text_.startswith("Nudges: on\nTone: gentle\nQuiet hours: 10:00 pm to 8:00 am")
+    assert [b for row in buttons for _, b in row] == ["nudge:pause", "nudge:tone:direct"]
+    paused, buttons = await phone.tap("nudge:pause")
+    assert paused.startswith("Nudges: paused until tomorrow 12:00 am")
+    assert buttons[0] == [("Resume", "nudge:resume")]
+    await phone.tap("nudge:tone:direct")
+    assert (await phone.tap("nudge:resume"))[0].startswith("Nudges: on\nTone: direct")
+    before = len(phone.shown)
+    await phone.tap("nudge:pause", from_id=w.tg_id + 5)  # nobody we know
+    await phone.tap("nudge:tone:rude")
+    assert len(phone.shown) == before
+    async with w.scope() as db:
+        assert (await prefs.load(db, w.user)).tone == "direct"
+        assert (await prefs.load(db, w.other)).tone == "gentle"
+
+
+async def test_the_timezone_command_moves_dates_and_checkins(w: World) -> None:
+    phone = Phone(w)
+    cid = await w.add(due=NOW.replace(hour=0), kind="date")
+    assert (await phone.say("/timezone"))[0].startswith("I don't know your time zone yet")
+    assert "don't know that place" in (await phone.say("/timezone Atlantis"))[0]
+    assert (await phone.say("/timezone  new   delhi"))[0].startswith(
+        "Time zone set to Asia/Kolkata"
+    )
+    row = await w.row(cid)
+    assert row is not None
+    assert row.due_at == datetime(2026, 12, 27, 18, 30, tzinfo=UTC)
+    async with w.scope() as db:
+        at = await prefs.next_checkin_at(db, w.user)
+    assert at is not None
+    assert (at.hour, at.minute) == (3, 0)
+    assert await w.redis.zscore(w.keys.nudge_due(), f"k:{w.user}") == at.timestamp()
+    assert (await phone.say("/timezone"))[0].startswith("Your time zone is Asia/Kolkata")
