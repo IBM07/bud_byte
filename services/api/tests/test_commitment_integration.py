@@ -8,9 +8,10 @@ import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
+import fakeredis
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -25,6 +26,9 @@ from budbyte_api.commitments.types import (
 from budbyte_api.db import make_engine, session_factory
 from budbyte_api.migrate import run_migrations
 from budbyte_api.models import Commitment
+from budbyte_api.nudges import index, prefs
+from budbyte_api.nudges.prefs import NudgePrefs
+from budbyte_api.redis_keys import RedisKeys
 
 DB_URL = os.environ.get("BUDBYTE_TEST_DATABASE_URL")
 pytestmark = [
@@ -211,3 +215,47 @@ async def test_checkin_queries(env: Env) -> None:
         found = await store.quiet_undated(db, env.user, now=NOW + timedelta(days=8))
         assert found is not None
         assert found.id == quiet.id
+
+
+async def test_prefs_roundtrip_ensure_and_timezone_move(env: Env) -> None:
+    async with env.sessions() as db, db.begin():
+        assert await prefs.load(db, env.user) == NudgePrefs()
+        first = await prefs.ensure(db, env.user, tz="UTC", now=NOW)
+        assert first == datetime(2026, 12, 29, 8, 30, tzinfo=UTC)
+        assert await prefs.ensure(db, env.user, tz="UTC", now=NOW) is None
+        mine = NudgePrefs(tone="direct", checkin_time="10:00", paused_until=DUE)
+        await prefs.save(db, env.user, mine, tz="UTC", now=NOW)
+        assert await prefs.load(db, env.user) == mine
+        moved = await prefs.reschedule_checkin(db, env.user, tz="Asia/Dubai", now=NOW)
+        assert moved == datetime(2026, 12, 29, 6, 0, tzinfo=UTC)
+        assert await prefs.reschedule_checkin(db, env.other, tz="UTC", now=NOW) is None
+
+
+async def test_a_zone_change_keeps_dates_and_moments(env: Env) -> None:
+    dated, _ = await env.add("dated", due_at=datetime(2026, 12, 30, tzinfo=UTC), due_kind="date")
+    timed, _ = await env.add("timed", due_at=DUE, due_kind="datetime")
+    async with env.sessions() as db, db.begin():
+        await store.rebase_dates(db, env.user, old_tz="UTC", new_tz="America/New_York", now=NOW)
+    a, b = await env.fetch(dated.id), await env.fetch(timed.id)
+    assert a is not None
+    assert b is not None
+    assert a.due_at == datetime(2026, 12, 30, 5, 0, tzinfo=UTC)
+    assert b.due_at == DUE
+
+
+async def test_reconcile_repairs_the_index(env: Env) -> None:
+    redis, keys = fakeredis.FakeAsyncRedis(decode_responses=True), RedisKeys("t:")
+    row, _ = await env.add(due_at=DUE, due_kind="datetime")
+    await env.add("undated")
+    async with env.sessions() as db, db.begin():
+        checkin = await prefs.ensure(db, env.user, tz="UTC", now=NOW)
+    assert checkin is not None
+    await redis.zadd(keys.nudge_due(), {f"c:{env.user}:{uuid.uuid4()}": 1})  # stale
+    async with env.sessions() as db:
+        await index.reconcile(db, redis, keys)
+    held: list[Any] = await cast(Any, redis).zrange(keys.nudge_due(), 0, -1, withscores=True)
+    mine = {m: s for m, s in held if str(env.user) in m}
+    assert mine == {
+        f"c:{env.user}:{row.id}": index.score(DUE),
+        f"k:{env.user}": index.score(checkin),
+    }

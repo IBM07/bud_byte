@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 import fakeredis
@@ -17,6 +17,7 @@ from budbyte_api.deps import get_db
 from budbyte_api.main import create_app
 from budbyte_api.nudges import prefs as np
 from budbyte_api.nudges.prefs import NudgePrefs, next_checkin
+from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
 from budbyte_api.timezones import find_timezone
 
@@ -32,9 +33,12 @@ async def client(
     async def load(_db: Any, user_id: UUID) -> NudgePrefs:
         return saved.get(user_id, NudgePrefs())
 
-    async def save(_db: Any, user_id: UUID, prefs: NudgePrefs, *, tz: str, now: datetime) -> None:
+    async def save(
+        _db: Any, user_id: UUID, prefs: NudgePrefs, *, tz: str, now: datetime
+    ) -> datetime | None:
         assert tz == "Asia/Dubai"
         saved[user_id] = prefs
+        return next_checkin(prefs, now, tz)
 
     monkeypatch.setattr(np, "load", load)
     monkeypatch.setattr(np, "save", save)
@@ -49,6 +53,15 @@ async def client(
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
             yield c
+
+
+async def test_saving_schedules_the_checkin_and_turning_it_off_removes_it(
+    client: httpx.AsyncClient, fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys
+) -> None:
+    await client.put("/settings/nudges", json={})
+    assert await cast(Any, fake_redis).zrange(keys.nudge_due(), 0, -1) == [f"k:{USER.id}"]
+    await client.put("/settings/nudges", json={"checkin_enabled": False})
+    assert await cast(Any, fake_redis).zrange(keys.nudge_due(), 0, -1) == []
 
 
 async def test_defaults_then_save(client: httpx.AsyncClient) -> None:

@@ -32,6 +32,11 @@ class RedisKeys:
         """ZSET of worker_id -> last heartbeat (unix seconds); the reaper reads it."""
         return self._k("workers")
 
+    # --- nudges (ADR 0009) ---
+    def nudge_due(self) -> str:
+        """ZSET of nudges and check-ins -> due time (unix seconds). Rebuildable from Postgres."""
+        return self._k("nudge", "due")
+
     # --- telegram webhook ---
     def tg_update(self, update_id: int) -> str:
         return self._k("tg", "update", update_id)

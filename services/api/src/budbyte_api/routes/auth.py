@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +19,7 @@ from budbyte_api.auth.rate import check_rate
 from budbyte_api.commitments.store import rebase_dates
 from budbyte_api.deps import Db
 from budbyte_api.models import User
-from budbyte_api.nudges import prefs
+from budbyte_api.nudges import index, prefs
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
 from budbyte_api.timezones import is_timezone
@@ -174,13 +174,18 @@ async def me(user: Annotated[User, Depends(current_user)], db: Db) -> Me:
 @router.patch("/me", response_model=Me)
 async def update_me(
     body: MeUpdate,
+    request: Request,
+    background: BackgroundTasks,
     user: Annotated[User, Depends(current_user)],
     db: Db,
 ) -> Me:
     if body.timezone != user.timezone:
         now = datetime.now(UTC)
         await rebase_dates(db, user.id, old_tz=user.timezone, new_tz=body.timezone, now=now)
-        await prefs.reschedule_checkin(db, user.id, tz=body.timezone, now=now)
+        at = await prefs.reschedule_checkin(db, user.id, tz=body.timezone, now=now)
+        if at is not None:  # runs after the commit
+            state = request.app.state
+            background.add_task(index.set_checkin, state.redis, state.keys, user.id, at)
     await repo.set_timezone(db, user_id=user.id, timezone=body.timezone)
     updated = await _build_me(db, user)
     return updated.model_copy(update={"timezone": body.timezone, "timezone_confirmed": True})

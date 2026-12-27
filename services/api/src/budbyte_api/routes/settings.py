@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -25,6 +25,7 @@ from budbyte_api.llm.gateway import Gateway
 from budbyte_api.llm.providers import ProviderError
 from budbyte_api.llm.quota import RedisQuotaGuard
 from budbyte_api.models import User
+from budbyte_api.nudges import index
 from budbyte_api.nudges import prefs as nudge_prefs
 from budbyte_api.nudges.prefs import NudgePrefs
 from budbyte_api.settings import Settings
@@ -162,8 +163,13 @@ async def get_nudges(user: CurrentUser, db: Db) -> NudgePrefs:
 
 
 @router.put("/settings/nudges", response_model=NudgePrefs)
-async def put_nudges(body: NudgePrefs, request: Request, user: CurrentUser, db: Db) -> NudgePrefs:
+async def put_nudges(
+    body: NudgePrefs, request: Request, background: BackgroundTasks, user: CurrentUser, db: Db
+) -> NudgePrefs:
     """Replace all nudge settings; a field left out goes back to its default."""
     await check_rate(request, "nudges", str(user.id), NUDGE_SAVE_LIMIT)
-    await nudge_prefs.save(db, user.id, body, tz=user.timezone, now=datetime.now(UTC))
+    at = await nudge_prefs.save(db, user.id, body, tz=user.timezone, now=datetime.now(UTC))
+    # Background tasks run after the response, so after ``Db`` has committed.
+    state = request.app.state
+    background.add_task(index.set_checkin, state.redis, state.keys, user.id, at)
     return body

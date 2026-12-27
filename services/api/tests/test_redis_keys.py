@@ -8,6 +8,7 @@ def test_every_key_carries_the_prefix() -> None:
         k.queue_wake(),
         k.processing("w1"),
         k.workers(),
+        k.nudge_due(),
         k.tg_update(5),
         k.tg_chat_rate(7),
         k.login_code("h"),

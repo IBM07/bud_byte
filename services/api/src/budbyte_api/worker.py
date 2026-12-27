@@ -24,6 +24,7 @@ from budbyte_api.db import db_now as engine_now
 from budbyte_api.db import make_engine, session_factory
 from budbyte_api.logging import configure_logging
 from budbyte_api.memory.jobs import handle_ingest
+from budbyte_api.nudges.ticker import run_ticker
 from budbyte_api.observability import init_sentry
 from budbyte_api.queue import (
     Claimed,
@@ -222,6 +223,7 @@ async def run_worker(
     worker_id = uuid.uuid4().hex
     consumer = Consumer(redis, keys, worker_id)
     close_chat: Callable[[], Awaitable[None]] | None = None
+    ticker: asyncio.Task[None] | None = None
 
     log.info("worker.started", block_seconds=block_seconds, worker_id=worker_id)
     try:
@@ -242,9 +244,13 @@ async def run_worker(
             async def handler(job: Job) -> None:
                 await handle_job(job, ctx=ctx, chat=chat)
 
+            ticker = asyncio.create_task(run_ticker(redis, keys, session_scope, stop))
             while not stop.is_set():
                 await process_one(consumer, handler=handler, block_seconds=block_seconds, stop=stop)
     finally:
+        if ticker is not None:
+            ticker.cancel()  # before the connections it uses are closed
+            await asyncio.wait({ticker})
         if close_chat is not None:
             try:
                 await close_chat()
