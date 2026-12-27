@@ -1,6 +1,6 @@
 "use client";
 
-import { Minus, Plus } from "lucide-react";
+import { Minus, Pause, Play, Plus } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
 
@@ -10,12 +10,14 @@ import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
 import { actions } from "@/lib/data/actions";
 import type { NudgePrefs } from "@/lib/data/types";
+import { formatDay, formatTime } from "@/lib/format";
 import { CHANNELS, radioCard, TONES } from "@/lib/nudge-options";
 import { spring } from "@/lib/motion";
+import { addDays, dayOf, momentOf } from "@/lib/zoned";
 
 import { SettingsSection } from "./section";
 
-export function NudgesSection({ initial }: { initial: NudgePrefs }) {
+export function NudgesSection({ initial, timeZone, now }: { initial: NudgePrefs; timeZone: string; now: number }) {
   const [saved, setSaved] = useState(initial);
   const [prefs, setPrefs] = useState(initial);
   const [saving, setSaving] = useState(false);
@@ -25,26 +27,48 @@ export function NudgesSection({ initial }: { initial: NudgePrefs }) {
 
   const set = <K extends keyof NudgePrefs>(key: K, value: NudgePrefs[K]) => setPrefs((p) => ({ ...p, [key]: value }));
 
-  const save = async () => {
+  const complete = [prefs.quietHours.start, prefs.quietHours.end, prefs.checkin.time].every(Boolean);
+
+  const store = async (next: NudgePrefs, title: string) => {
     setSaving(true);
-    const res = await actions.saveNudgePrefs(prefs);
+    const res = await actions.saveNudgePrefs(next);
     setSaving(false);
-    if (!res.ok) {
-      toast({ title: "Couldn't save nudge settings", description: "Check your connection and try again.", tone: "danger" });
-      return;
-    }
-    setSaved(prefs);
-    toast({ title: "Nudge settings saved" });
+    if (res.ok) {
+      setSaved(next);
+      toast({ title });
+    } else toast({ title: "Couldn't save nudge settings", description: res.error, tone: "danger" });
+    return res.ok;
   };
+
+  // Pausing takes effect at once and leaves unsaved edits alone.
+  const paused = saved.pausedUntil !== null && Date.parse(saved.pausedUntil) > now;
+  const setPause = async (pausedUntil: string | null) => {
+    if (await store({ ...saved, pausedUntil }, pausedUntil ? "Nudges paused until tomorrow" : "Nudges are back on")) set("pausedUntil", pausedUntil);
+  };
+  const tomorrow = () => new Date(momentOf(addDays(dayOf(Date.now(), timeZone), 1), "00:00", timeZone)).toISOString();
 
   return (
     <SettingsSection
       id="nudges"
-      preview
       title="Nudges"
-      description="How and when BudByte reminds you. It also learns which timing works for you and adjusts within these limits."
+      description="How and when BudByte reminds you about your to-dos."
     >
       <Card className="flex flex-col gap-7">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-semibold">{paused ? "Nudges are paused" : "Nudges are on"}</p>
+            <p className="text-[0.9375rem] text-fg-muted">
+              {paused && saved.pausedUntil
+                ? `They start again ${formatDay(saved.pausedUntil, timeZone, now).replace(/^To/, "to")}, ${formatTime(saved.pausedUntil, timeZone)}.`
+                : "Need a quiet day? Pause them and they come back tomorrow."}
+            </p>
+          </div>
+          <Button variant="secondary" disabled={saving} onClick={() => void setPause(paused ? null : tomorrow())}>
+            {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+            {paused ? "Resume nudges" : "Pause until tomorrow"}
+          </Button>
+        </div>
+
         <fieldset>
           <legend className="font-semibold">Tone</legend>
           <div className="mt-2 grid gap-2 sm:grid-cols-3">
@@ -69,7 +93,7 @@ export function NudgesSection({ initial }: { initial: NudgePrefs }) {
 
         <fieldset>
           <legend className="font-semibold">Quiet hours</legend>
-          <p className="text-[0.9375rem] text-fg-muted">No nudges between these times. Urgent approvals still come through.</p>
+          <p className="text-[0.9375rem] text-fg-muted">Nudges wait until these hours are over. Set both to the same time for none.</p>
           <div className="mt-2 flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2">
               <span>From</span>
@@ -89,6 +113,34 @@ export function NudgesSection({ initial }: { initial: NudgePrefs }) {
                 className="min-h-11 rounded-md border border-border bg-bg px-3 tabular-nums outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/25"
               />
             </label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend className="font-semibold">Morning check-in</legend>
+          <p className="text-[0.9375rem] text-fg-muted">One message with what&apos;s due today. Nothing due, no message.</p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-3">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5">
+              <input
+                type="checkbox"
+                checked={prefs.checkin.enabled}
+                onChange={(e) => set("checkin", { ...prefs.checkin, enabled: e.target.checked })}
+                className="size-4 accent-(--primary)"
+              />
+              Send me a check-in
+            </label>
+            {prefs.checkin.enabled && (
+              <label className="flex items-center gap-2">
+                <span>at</span>
+                <input
+                  type="time"
+                  aria-label="Check-in time"
+                  value={prefs.checkin.time}
+                  onChange={(e) => set("checkin", { ...prefs.checkin, time: e.target.value })}
+                  className="min-h-11 rounded-md border border-border bg-bg px-3 tabular-nums outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/25"
+                />
+              </label>
+            )}
           </div>
         </fieldset>
 
@@ -149,11 +201,11 @@ export function NudgesSection({ initial }: { initial: NudgePrefs }) {
               transition={spring.snappy}
               className="flex flex-wrap items-center gap-2 border-t border-border pt-5"
             >
-              <p className="mr-auto text-[0.9375rem] text-fg-muted">You have unsaved changes.</p>
+              <p className="mr-auto text-[0.9375rem] text-fg-muted">{complete ? "You have unsaved changes." : "Fill in every time to save."}</p>
               <Button variant="ghost" onClick={() => setPrefs(saved)}>
                 Discard
               </Button>
-              <Button onClick={() => void save()} disabled={saving}>
+              <Button onClick={() => void store(prefs, "Nudge settings saved")} disabled={saving || !complete}>
                 {saving ? "Saving…" : "Save nudge settings"}
               </Button>
             </motion.div>

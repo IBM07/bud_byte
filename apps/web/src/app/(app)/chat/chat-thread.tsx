@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowUp, Check, Clock, ListChecks, Pencil, Sparkles, Trash2 } from "lucide-react";
+import { ArrowUp, Check, Clock, ListChecks, Pencil, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { Popover } from "radix-ui";
 import { Fragment, useEffect, useRef, useState } from "react";
 
 import { LogoMark } from "@/components/shell/logo";
+import { type TodoEdit, TodoForm } from "@/components/todos/todo-form";
 import { Button } from "@/components/ui/button";
 import { Highlight } from "@/components/ui/highlight";
 import { LlmTierBadge } from "@/components/ui/llm-tier-badge";
@@ -19,6 +20,7 @@ import type { ChatAction, ChatChip, ChatMessage, LlmTier } from "@/lib/data/type
 import { formatDay, formatTime } from "@/lib/format";
 import { LLM_TIERS } from "@/lib/llm-tier";
 import { duration, spring } from "@/lib/motion";
+import { dueText, type Editable } from "@/lib/todos";
 
 const SUGGESTIONS = ["Remind me to call the dentist", "Where was I?", "Sam prefers tea after 4 pm"];
 const CHANNEL_LABEL = { telegram: "via Telegram", web: "", desktop: "via the desktop app" } as const;
@@ -40,6 +42,7 @@ export function ChatThread({
   const abortRef = useRef<AbortController | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [savingChips, setSavingChips] = useState(0);
   const [freshIds, setFreshIds] = useState<Set<string>>(new Set());
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -51,7 +54,7 @@ export function ChatThread({
 
   // Turns sent on Telegram (or in another tab) show up here without a reload.
   const nudgeRefresh = useChatRefresh({
-    enabled: !busy,
+    enabled: !busy && savingChips === 0,
     onHistory: (history) => {
       setMessages((m) => mergeHistory(m, history.messages, Date.now()));
       setTier(history.tier);
@@ -174,14 +177,23 @@ export function ChatThread({
     nudgeRefresh(); // a conversation is going on: check back soon
   };
 
-  const updateChip = (messageId: string, chipId: string, next: ChatChip | null) =>
-    setMessages((m) =>
-      m.map((x) =>
-        x.id === messageId
-          ? { ...x, chips: (x.chips ?? []).flatMap((c) => (c.id === chipId ? (next ? [next] : []) : [c])) }
-          : x,
-      ),
-    );
+  const changeChip = async (messageId: string, chip: ChatChip, next: ChatChip | null, save: () => Promise<{ ok: boolean }>) => {
+    const show = (from: ChatChip | null, to: ChatChip | null) =>
+      setMessages((m) =>
+        m.map((x) => {
+          if (x.id !== messageId) return x;
+          const others = (x.chips ?? []).filter((c) => c.id !== chip.id);
+          const at = (x.chips ?? []).findIndex((c) => c.id === from?.id);
+          return { ...x, chips: to ? others.toSpliced(at < 0 ? others.length : at, 0, to) : others };
+        }),
+      );
+    // A refresh meanwhile would bring the old chip back.
+    setSavingChips((n) => n + 1);
+    show(chip, next);
+    const res = await save();
+    if (!res.ok) show(next, chip);
+    setSavingChips((n) => n - 1);
+  };
 
   const waiting = busy && messages.at(-1)?.role === "user";
 
@@ -207,8 +219,9 @@ export function ChatThread({
               <Message
                 msg={msg}
                 timeZone={timeZone}
+                now={now}
                 fresh={freshIds.has(msg.id)}
-                onChipChange={(chipId, next) => updateChip(msg.id, chipId, next)}
+                onChipChange={(chip, next, save) => void changeChip(msg.id, chip, next, save)}
               />
             </Fragment>
           );
@@ -300,13 +313,15 @@ export function ChatThread({
 function Message({
   msg,
   timeZone,
+  now,
   fresh,
   onChipChange,
 }: {
   msg: ChatMessage;
   timeZone: string;
+  now: number;
   fresh: boolean;
-  onChipChange: (chipId: string, next: ChatChip | null) => void;
+  onChipChange: (chip: ChatChip, next: ChatChip | null, save: () => Promise<{ ok: boolean }>) => void;
 }) {
   const meta = [formatTime(msg.at, timeZone), CHANNEL_LABEL[msg.channel]].filter(Boolean).join(", ");
 
@@ -336,15 +351,16 @@ function Message({
         <span className="sr-only">BudByte:</span>
         <p className="text-[1.0625rem]">{msg.text}</p>
         {msg.chips && msg.chips.length > 0 && (
-          <ul className="flex flex-wrap gap-2" aria-label="What BudByte captured">
+          <ul className="flex flex-wrap gap-2" aria-label="To-dos BudByte added">
             {msg.chips.map((chip, i) => (
               <li key={chip.id} className="min-w-0 max-w-full">
                 <CapturedChip
                   chip={chip}
                   timeZone={timeZone}
+                  now={now}
                   fresh={fresh}
                   delay={i * 0.12}
-                  onChange={(next) => onChipChange(chip.id, next)}
+                  onChange={(next, save) => onChipChange(chip, next, save)}
                 />
               </li>
             ))}
@@ -403,41 +419,45 @@ function ForgetAction({ action }: { action: ChatAction }) {
   );
 }
 
-/** What BudByte captured. Editable: a correction here is a training signal (plan §8). */
+/** A to-do this message added. Editable, and Remove takes it off the list: the change is saved at once. */
 function CapturedChip({
   chip,
   timeZone,
+  now,
   fresh,
   delay,
   onChange,
 }: {
   chip: ChatChip;
   timeZone: string;
+  now: number;
   fresh: boolean;
   delay: number;
-  onChange: (next: ChatChip | null) => void;
+  /** Shows `next` (null: removed) while `save` runs; the old chip comes back if it fails. */
+  onChange: (next: ChatChip | null, save: () => Promise<{ ok: boolean }>) => void;
 }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
-  const [label, setLabel] = useState(chip.label);
-  const isTodo = chip.type === "commitment";
-  const Icon = isTodo ? ListChecks : Sparkles;
-  const prefix = isTodo ? "To-do" : "Remembered";
+  const due = dueText(chip, now, timeZone);
 
-  const save = () => {
-    const trimmed = label.trim();
-    if (!trimmed) return;
-    onChange({ ...chip, label: trimmed });
+  const save = (edit: TodoEdit) => {
     setOpen(false);
-    toast({ title: "Updated", description: "Corrections like this help BudByte get it right next time." });
+    const next: ChatChip = { ...chip, label: edit.title, dueAt: edit.dueAt, dueKind: edit.dueKind };
+    onChange(next, async () => {
+      const res = await api.saveCommitment(chip.id, asTodo(chip), asTodo(next));
+      if (res.ok) toast({ title: "To-do saved", description: next.label });
+      else toast({ title: "Couldn't save that change", description: res.error, tone: "danger" });
+      return res;
+    });
   };
 
   const remove = () => {
-    onChange(null);
     setOpen(false);
-    toast({
-      title: isTodo ? "To-do removed" : "Forgotten",
-      action: { label: "Undo", onClick: () => onChange(chip) },
+    onChange(null, async () => {
+      const res = await api.removeCommitment(chip.id);
+      if (res.ok) toast({ title: "Taken off your to-dos", description: chip.label });
+      else toast({ title: "Couldn't remove that to-do", description: res.error, tone: "danger" });
+      return res;
     });
   };
 
@@ -445,19 +465,19 @@ function CapturedChip({
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         className={cn(
-          "group inline-flex min-h-9 max-w-full cursor-pointer items-center gap-2 rounded-full border border-border bg-surface px-3 text-left text-[0.875rem] shadow-sm transition-colors duration-(--duration-fast) hover:border-primary",
+          "group inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-full border border-border bg-surface px-3.5 text-left text-[0.875rem] shadow-sm transition-colors duration-(--duration-fast) hover:border-primary",
         )}
-        aria-label={`${prefix}: ${chip.label}. Edit`}
+        aria-label={`To-do: ${chip.label}${due ? `, ${due}` : ""}. Edit`}
       >
-        <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+        <ListChecks className="size-4 shrink-0 text-primary" aria-hidden="true" />
         <span className="truncate">
-          <span className="text-fg-muted">{prefix}: </span>
+          <span className="text-fg-muted">To-do: </span>
           {fresh ? <Highlight delay={delay + 0.1}>{chip.label}</Highlight> : chip.label}
         </span>
-        {isTodo && chip.dueAt && (
+        {due && (
           <span className="inline-flex shrink-0 items-center gap-1 text-fg-muted">
             <Clock className="size-3.5" aria-hidden="true" />
-            {formatTime(chip.dueAt, timeZone)}
+            {due}
           </span>
         )}
         <Pencil className="size-3.5 shrink-0 text-fg-muted opacity-60 group-hover:opacity-100" aria-hidden="true" />
@@ -466,36 +486,30 @@ function CapturedChip({
         <Popover.Content
           sideOffset={8}
           align="start"
+          collisionPadding={16}
           className="popover z-50 w-[min(22rem,calc(100vw-2rem))] rounded-lg border border-border bg-surface p-4 shadow-lg"
         >
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              save();
-            }}
-            className="flex flex-col gap-3"
-          >
-            <label htmlFor={`chip-${chip.id}`} className="text-[0.875rem] font-semibold">
-              {isTodo ? "Edit to-do" : "Edit memory"}
-            </label>
-            <input
-              id={`chip-${chip.id}`}
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              className="min-h-11 rounded-sm border border-border bg-surface-2 px-3 outline-none focus:border-primary"
-            />
-            <div className="flex items-center justify-between gap-2">
-              <Button type="button" variant="ghost" size="sm" onClick={remove} className="text-danger">
-                <Trash2 aria-hidden="true" />
-                {isTodo ? "Remove" : "Forget"}
-              </Button>
-              <Button type="submit" size="sm">
-                Save
-              </Button>
-            </div>
-          </form>
+          <TodoForm
+            titleLabel="Edit to-do"
+            initial={{ title: chip.label, dueAt: chip.dueAt, dueKind: chip.dueKind, recurrence: null }}
+            timeZone={timeZone}
+            showRepeat={false}
+            submitLabel="Save"
+            onSubmit={save}
+            onRemove={remove}
+          />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
   );
 }
+
+/** The parts of a to-do a chip knows. Its repeat isn't among them, and is left alone. */
+const asTodo = (c: ChatChip): Editable => ({
+  title: c.label,
+  dueAt: c.dueAt,
+  dueKind: c.dueKind,
+  recurrence: null,
+  status: "open",
+  snoozedUntil: null,
+});

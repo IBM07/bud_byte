@@ -4,13 +4,29 @@
  */
 import type { components } from "@budbyte/api-client";
 
-import type { Channel, ChatAction, ChatMessage, Episode, Me, Memory, Profile, User } from "./types";
+import type {
+  ActivityEntry,
+  Channel,
+  ChatAction,
+  ChatChip,
+  ChatMessage,
+  Commitment,
+  Episode,
+  Me,
+  Memory,
+  NudgePrefs,
+  Profile,
+  User,
+} from "./types";
 
 type Schemas = components["schemas"];
 export type ApiMemory = Schemas["MemoryOut"];
 export type ApiProfile = Schemas["ProfileOut"];
 export type ApiEpisode = Schemas["EpisodeOut"];
-export type ApiAction = Schemas["ActionOut"];
+export type ApiAction = Schemas["ForgetActionOut"] | Schemas["TodoActionOut"];
+export type ApiCommitment = Schemas["CommitmentOut"];
+export type ApiActivity = Schemas["ActivityOut"];
+export type ApiNudgePrefs = Required<Schemas["NudgePrefs"]>;
 /** A chat history item. `actions` is optional so older servers still map. */
 export interface ApiChatMessage {
   id: string;
@@ -76,17 +92,84 @@ export function mapProfile(p: ApiProfile): Profile {
   };
 }
 
-export function mapAction(a: ApiAction): ChatAction {
-  return { type: a.type, memoryId: a.memory_id, label: a.label };
+/** What a reply carries: buttons to forget a memory, and chips for the to-dos it added. */
+export function mapActions(list: ApiAction[]): { actions: ChatAction[]; chips: ChatChip[] } {
+  const actions: ChatAction[] = [];
+  const chips: ChatChip[] = [];
+  for (const a of list) {
+    if (a.type === "forget") actions.push({ type: "forget", memoryId: a.memory_id, label: a.label });
+    else if (a.type === "todo") {
+      chips.push({ type: "commitment", id: a.commitment_id, label: a.label, dueAt: moment(a.due_at), dueKind: a.due_kind });
+    }
+  }
+  return { actions, chips };
 }
 
-/** Same as the wire format except `actions` is camelCase and absent when empty. */
+/** One spelling for a moment, so unchanged times compare equal ("…:00Z" and "…:00.000Z"). */
+const moment = (value: string | null) => (value === null ? null : new Date(value).toISOString());
+
+export function mapCommitment(c: ApiCommitment): Commitment {
+  return {
+    id: c.id,
+    title: c.title,
+    context: c.context,
+    dueAt: moment(c.due_at),
+    dueKind: c.due_kind,
+    status: c.status,
+    snoozedUntil: moment(c.snoozed_until),
+    recurrence: c.recurrence,
+    source: asChannel(c.source_channel),
+    quote: c.quote,
+    completedAt: c.completed_at,
+  };
+}
+
+export function mapActivity(a: ApiActivity): ActivityEntry {
+  return {
+    id: a.id,
+    at: a.at,
+    kind: a.kind,
+    title: a.title,
+    detail: a.detail,
+    channel: a.channel,
+    ...(a.outcome ? { outcome: a.outcome } : {}),
+  };
+}
+
+export function mapNudgePrefs(p: ApiNudgePrefs): NudgePrefs {
+  return {
+    quietHours: { start: p.quiet_start, end: p.quiet_end },
+    tone: p.tone,
+    channel: p.channel,
+    maxPerDay: p.max_per_day,
+    checkin: { enabled: p.checkin_enabled, time: p.checkin_time },
+    pausedUntil: p.paused_until,
+  };
+}
+
+/** PUT replaces every setting, so this always sends all of them. */
+export function toApiNudgePrefs(p: NudgePrefs): ApiNudgePrefs {
+  return {
+    quiet_start: p.quietHours.start,
+    quiet_end: p.quietHours.end,
+    tone: p.tone,
+    channel: p.channel,
+    max_per_day: p.maxPerDay,
+    checkin_enabled: p.checkin.enabled,
+    checkin_time: p.checkin.time,
+    paused_until: p.pausedUntil,
+  };
+}
+
+/** Same as the wire format except `actions` become buttons and chips, absent when empty. */
 export function mapChatMessage(m: ApiChatMessage): ChatMessage {
-  const { actions, channel, ...rest } = m;
+  const { actions: raw, channel, ...rest } = m;
+  const { actions, chips } = mapActions(raw ?? []);
   return {
     ...rest,
     channel: asChannel(channel),
-    ...(actions && actions.length > 0 ? { actions: actions.map(mapAction) } : {}),
+    ...(actions.length > 0 ? { actions } : {}),
+    ...(chips.length > 0 ? { chips } : {}),
   };
 }
 

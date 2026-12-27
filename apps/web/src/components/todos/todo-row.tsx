@@ -1,13 +1,13 @@
 "use client";
 
-import { Check, Clock, MessageCircle, Monitor, Send } from "lucide-react";
+import { BellOff, Check, Clock, MessageCircle, Monitor, Repeat, Send } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { Chip } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 import type { Channel, Commitment } from "@/lib/data/types";
-import { formatDay, formatTime } from "@/lib/format";
 import { duration, spring } from "@/lib/motion";
+import { dueText, isOverdue, repeatText } from "@/lib/todos";
 
 const SOURCE_ICON: Record<Channel, typeof Send> = { telegram: Send, web: MessageCircle, desktop: Monitor };
 
@@ -29,7 +29,11 @@ export function TodoRow({
   now: number;
 }) {
   const done = todo.status === "done";
-  const overdue = !done && todo.dueAt !== null && new Date(todo.dueAt).getTime() < now;
+  const overdue = isOverdue(todo, now, timeZone);
+  const snoozed = todo.status === "snoozed" && todo.snoozedUntil !== null;
+  const when = snoozed
+    ? `Snoozed until ${dueText({ dueAt: todo.snoozedUntil, dueKind: "datetime" }, now, timeZone, false)}`
+    : dueText(todo, now, timeZone, showDay);
   const SourceIcon = SOURCE_ICON[todo.source];
 
   return (
@@ -65,19 +69,23 @@ export function TodoRow({
       <div className="min-w-0 flex-1">
         <p
           className={cn(
-            "font-medium transition-colors duration-(--duration-base)",
+            "font-medium transition-colors [overflow-wrap:anywhere] duration-(--duration-base)",
             done && "text-fg-muted line-through decoration-fg-muted/50",
           )}
         >
           {todo.title}
         </p>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.875rem] text-fg-muted">
-          {todo.dueAt && (
-            <span className={cn("inline-flex items-center gap-1 whitespace-nowrap", overdue && "font-medium text-danger")}>
-              <Clock className="size-3.5" aria-hidden="true" />
-              {overdue && <span>Overdue ·</span>}
-              {showDay && `${formatDay(todo.dueAt, timeZone, now)}, `}
-              {formatTime(todo.dueAt, timeZone)}
+          {when && (
+            <span className={cn("inline-flex min-w-0 items-center gap-1", overdue && "font-medium text-danger")}>
+              {snoozed ? <BellOff className="size-3.5 shrink-0" aria-hidden="true" /> : <Clock className="size-3.5 shrink-0" aria-hidden="true" />}
+              {overdue ? `From ${when.charAt(0).toLowerCase()}${when.slice(1)}` : when}
+            </span>
+          )}
+          {todo.recurrence && !done && (
+            <span className="inline-flex items-center gap-1">
+              <Repeat className="size-3.5 shrink-0" aria-hidden="true" />
+              {repeatText(todo.recurrence)}
             </span>
           )}
           {todo.context && <Chip>{todo.context}</Chip>}

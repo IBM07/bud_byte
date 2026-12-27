@@ -1,7 +1,7 @@
 /**
- * The ONLY place screens get data from. Chat, settings, memory, profile and the Today episode
- * read the BudByte API (session cookie forwarded); the other screens still serve preview data with fake latency until
- * their phases land (see PREVIEW_ROUTES in lib/preview.ts). Screens must not import ./seed.
+ * The ONLY place screens get data from. Everything reads the BudByte API with the session cookie
+ * forwarded, except approvals and devices, which show preview data until Phase 6. Screens must not
+ * import ./seed.
  */
 import "server-only";
 
@@ -10,14 +10,22 @@ import { connection } from "next/server";
 import { cache } from "react";
 
 import { apiGet } from "../api-server";
+import { columnOf } from "../todos";
+import { dayOf } from "../zoned";
 import {
+  type ApiActivity,
   type ApiChatMessage,
+  type ApiCommitment,
   type ApiEpisode,
   type ApiMemory,
+  type ApiNudgePrefs,
   type ApiProfile,
+  mapActivity,
   mapChatMessage,
+  mapCommitment,
   mapEpisode,
   mapMemory,
+  mapNudgePrefs,
   mapProfile,
   mapUser,
 } from "./map";
@@ -25,8 +33,6 @@ import { collectPages, isSoftFailure, MAX_MEMORY_PAGES, MEMORY_PAGE_SIZE, pagePa
 import { seed } from "./seed";
 import type {
   ActivityData,
-  ActivityEntry,
-  Approval,
   ApprovalsData,
   ChatData,
   Commitment,
@@ -35,6 +41,7 @@ import type {
   Me,
   Memory,
   MemoryData,
+  NudgePrefs,
   Provider,
   SettingsData,
   TodosData,
@@ -43,12 +50,13 @@ import type {
 
 export * from "./types";
 
-const LATENCY_MS = { fast: 250, normal: 600 } as const;
+/** Finished to-dos shown on the board. */
+const DONE_SHOWN = 50;
 
-async function load(latency: number) {
+/** Preview data for approvals and devices. */
+async function load() {
   // Mark the render as request-time (Cache Components): real data is per-user and uncached.
   await connection();
-  await new Promise((r) => setTimeout(r, latency));
   const now = Date.now();
   return { ...seed(now), now };
 }
@@ -74,34 +82,38 @@ async function allMemories(): Promise<{ items: ApiMemory[]; truncated: boolean }
   return got;
 }
 
+/** Every unfinished to-do, and the latest finished ones. null = no session. */
+async function allTodos(): Promise<{ todos: Commitment[]; olderDone: boolean } | null> {
+  const [active, done] = await Promise.all([
+    collectPages((cursor) => apiGet<Page<ApiCommitment>>(pagePath("/commitments?status=active&limit=200", cursor))),
+    apiGet<Page<ApiCommitment>>(`/commitments?status=done&limit=${DONE_SHOWN}`),
+  ]);
+  if (!active || !done) return null;
+  return { todos: [...active.items, ...done.items].map(mapCommitment), olderDone: done.next_cursor !== null };
+}
+
 export async function getHome(): Promise<HomeData> {
   const me = await requireMe();
-  const [s, episode, recent] = await Promise.all([
-    load(LATENCY_MS.normal),
+  const [got, episode, recent] = await Promise.all([
+    allTodos(),
     latestEpisode(),
     apiGet<{ items: ApiMemory[] }>("/memories?limit=3"),
   ]);
-  if (!recent) redirect("/sign-in?expired=1");
-  const startOfToday = new Date(s.now);
-  startOfToday.setHours(0, 0, 0, 0);
-  const startOfTomorrow = new Date(startOfToday.getTime() + 86_400_000);
-  // Due before tomorrow and not snoozed; finished items only if finished today.
-  const isToday = (c: Commitment) =>
-    c.status === "done" ? !!c.completedAt && new Date(c.completedAt) >= startOfToday : true;
+  if (!got || !recent) redirect("/sign-in?expired=1");
+  const now = Date.now();
+  const today = dayOf(now, me.timezone);
   return {
-    now: s.now,
+    now,
     user: mapUser(me),
     episode: episode ? mapEpisode(episode) : null,
-    today: s.commitments.filter(
-      (c) => c.dueAt && new Date(c.dueAt) < startOfTomorrow && c.status !== "snoozed" && isToday(c),
+    // Finished ones stay in sight only on the day they were finished.
+    today: got.todos.filter((c) =>
+      c.status === "done"
+        ? !!c.completedAt && dayOf(Date.parse(c.completedAt), me.timezone) === today
+        : columnOf(c, now, me.timezone) === "today",
     ),
-    pendingApprovals: s.approvals.length,
     recentlyRemembered: recent.items.map(mapMemory),
   };
-}
-
-export async function getPendingApprovalCount(): Promise<number> {
-  return (await load(LATENCY_MS.fast)).approvals.length;
 }
 
 export async function listMemories(): Promise<Memory[]> {
@@ -126,35 +138,33 @@ export async function getMemoryData(): Promise<MemoryData> {
   };
 }
 
-export async function listCommitments(): Promise<Commitment[]> {
-  return (await load(LATENCY_MS.normal)).commitments;
-}
-
-/** To-dos board: every commitment plus the clock and zone to bucket them by day. */
+/** To-dos board: unfinished and recently finished to-dos, plus the clock and zone to sort them by day. */
 export async function getTodos(): Promise<TodosData> {
-  const s = await load(LATENCY_MS.normal);
-  return { now: s.now, timezone: s.user.timezone, todos: s.commitments };
-}
-
-export async function listApprovals(): Promise<Approval[]> {
-  return (await load(LATENCY_MS.normal)).approvals;
+  const me = await requireMe();
+  const got = await allTodos();
+  if (!got) redirect("/sign-in?expired=1");
+  return { now: Date.now(), timezone: me.timezone, ...got };
 }
 
 /** Approvals inbox: pending requests plus the server clock for the expiry countdowns. */
 export async function getApprovals(): Promise<ApprovalsData> {
-  const s = await load(LATENCY_MS.normal);
+  const s = await load();
   return { now: s.now, approvals: s.approvals };
 }
 
-export async function listActivity(): Promise<ActivityEntry[]> {
-  return (await load(LATENCY_MS.normal)).activity;
+/** Activity log: the latest entries, newest first, plus clock and zone for day grouping. */
+export async function getActivity(): Promise<ActivityData> {
+  const me = await requireMe();
+  const page = await apiGet<Page<ApiActivity>>("/activity?limit=200");
+  if (!page) redirect("/sign-in?expired=1");
+  return { now: Date.now(), timezone: me.timezone, entries: page.items.map(mapActivity), truncated: page.next_cursor !== null };
 }
 
-/** Activity log: entries newest first, plus clock and zone for day grouping. */
-export async function getActivity(): Promise<ActivityData> {
-  const s = await load(LATENCY_MS.normal);
-  const entries = [...s.activity].sort((a, b) => b.at.localeCompare(a.at));
-  return { now: s.now, timezone: s.user.timezone, entries };
+/** Saved nudge settings (the defaults for someone who never saved any). */
+export async function getNudgePrefs(): Promise<NudgePrefs> {
+  const prefs = await apiGet<ApiNudgePrefs>("/settings/nudges");
+  if (!prefs) redirect("/sign-in?expired=1");
+  return mapNudgePrefs(prefs);
 }
 
 /** The signed-in user, or null when there is no valid session (401). Deduped per request. */
@@ -179,12 +189,13 @@ export async function getChat(): Promise<ChatData> {
 
 export async function getSettings(): Promise<SettingsData> {
   const me = await requireMe();
-  const [providers, usage, s] = await Promise.all([
+  const [providers, usage, nudges, s] = await Promise.all([
     apiGet<Provider[]>("/settings/providers"),
     apiGet<Usage>("/usage/today"),
-    load(LATENCY_MS.fast),
+    getNudgePrefs(),
+    load(),
   ]);
   if (!providers || !usage) redirect("/sign-in?expired=1");
-  // Nudges and devices are still preview data.
-  return { now: s.now, me, providers, usage, nudges: s.nudges, devices: s.devices };
+  // Devices are still preview data (Phase 6).
+  return { now: s.now, me, providers, usage, nudges, devices: s.devices };
 }

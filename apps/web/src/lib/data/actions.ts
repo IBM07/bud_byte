@@ -1,16 +1,22 @@
 /**
  * Mutations, called from client components after an optimistic update.
- * Real (same-origin /api/* rewrite): provider keys, logout, memories and the profile
- * (chat: lib/chat-stream.ts, sign-in: lib/telegram-login.ts). Everything else is preview: it resolves after a short
- * delay and changes nothing on a server.
+ * Everything goes to the API through the same-origin /api/* rewrite (chat: lib/chat-stream.ts, sign-in:
+ * lib/telegram-login.ts), except approvals, devices, export, account deletion and email sign-in: those are
+ * preview, resolve after a short delay and change nothing on a server.
  * Every function returns { ok } so callers can roll back on failure.
  */
+import type { components } from "@budbyte/api-client";
+
+import { changesBetween, type Editable } from "../todos";
 import { memoryError, type Subject } from "./errors";
-import { type ApiMemory, type ApiProfile, mapMemory, mapProfile } from "./map";
-import type { Commitment, CommitmentStatus, ISODate, Memory, MemoryKind, NudgePrefs, Profile } from "./types";
+import { type ApiCommitment, type ApiMemory, type ApiProfile, mapCommitment, mapMemory, mapProfile, toApiNudgePrefs } from "./map";
+import type { Commitment, Memory, MemoryKind, NudgePrefs, Profile } from "./types";
 
 export type Result = { ok: true } | { ok: false; error: string };
-type Fail = { ok: false; error: string };
+type Fail = { ok: false; error: string; gone?: boolean };
+type ApiPatched = components["schemas"]["CommitmentPatched"];
+/** `todo` is null when nothing needed saving. `following` is a repeating to-do's next one. */
+export type SavedTodo = { ok: true; todo: Commitment | null; following: Commitment | null } | Fail;
 const NO_NETWORK = "Couldn't reach BudByte. Check your connection and try again.";
 
 const delay = (ms = 350) => new Promise<Result>((r) => setTimeout(() => r({ ok: true }), ms));
@@ -30,7 +36,7 @@ async function errorCode(res: Response): Promise<string | null> {
   }
 }
 
-/** One JSON request to the memory/profile API; a thrown network error becomes a friendly failure. */
+/** One JSON request to the API; a thrown network error becomes a friendly failure. */
 async function request(
   method: string,
   path: string,
@@ -46,7 +52,7 @@ async function request(
       signal,
     });
     if (res.ok) return { ok: true, res };
-    return { ok: false, error: memoryError(subject, res.status, await errorCode(res)) };
+    return { ok: false, error: memoryError(subject, res.status, await errorCode(res)), gone: res.status === 404 };
   } catch {
     return { ok: false, error: NO_NETWORK };
   }
@@ -58,10 +64,30 @@ const patchMemory = async (id: string, change: Record<string, unknown>): Promise
 };
 
 export const actions = {
-  setCommitmentStatus: (_id: string, _status: CommitmentStatus) => delay(),
-  rescheduleCommitment: (_id: string, _dueAt: ISODate | null) => delay(),
-  /** Move on the board: new due date and/or status in one call. */
-  updateCommitment: (_id: string, _patch: Pick<Commitment, "dueAt" | "status" | "completedAt">) => delay(),
+  /** Take a to-do from one state to another. `gone` means it no longer exists. */
+  async saveCommitment(id: string, from: Editable, to: Editable): Promise<SavedTodo> {
+    let saved: ApiPatched | null = null;
+    for (const change of changesBetween(from, to)) {
+      const r = await request("PATCH", `/commitments/${encodeURIComponent(id)}`, "todo", change);
+      if (!r.ok) return r;
+      saved = (await r.res.json()) as ApiPatched;
+    }
+    return { ok: true, todo: saved && mapCommitment(saved), following: saved?.following ? mapCommitment(saved.following) : null };
+  },
+  async addCommitment(todo: Pick<Editable, "title" | "dueAt" | "dueKind" | "recurrence">): Promise<{ ok: true; todo: Commitment } | Fail> {
+    const r = await request("POST", "/commitments", "todo", {
+      title: todo.title,
+      due_at: todo.dueAt,
+      due_kind: todo.dueKind,
+      recurrence: todo.recurrence,
+    });
+    return r.ok ? { ok: true, todo: mapCommitment((await r.res.json()) as ApiCommitment) } : r;
+  },
+  /** Hard delete. Already gone counts as done. */
+  async removeCommitment(id: string): Promise<Result> {
+    const r = await request("DELETE", `/commitments/${encodeURIComponent(id)}`, "todo");
+    return r.ok || r.gone ? { ok: true } : r;
+  },
   pinMemory: (id: string, pinned: boolean) => patchMemory(id, { pinned }),
   editMemory: (id: string, content: string) => patchMemory(id, { content }),
   /** Hard delete. A 404 means it is already gone, which is what the user wanted. */
@@ -100,7 +126,10 @@ export const actions = {
     return r.ok ? { ok: true, profile: mapProfile((await r.res.json()) as ApiProfile) } : r;
   },
   decideApproval: (_id: string, _decision: "approve" | "deny", _alwaysAllow = false) => delay(500),
-  saveNudgePrefs: (_prefs: NudgePrefs) => delay(),
+  async saveNudgePrefs(prefs: NudgePrefs): Promise<Result> {
+    const r = await request("PUT", "/settings/nudges", "nudges", toApiNudgePrefs(prefs));
+    return r.ok ? { ok: true } : r;
+  },
   /** BYOK: the API validates the key with the provider, then stores it encrypted. */
   async setProviderKey(providerId: string, key: string): Promise<Result> {
     try {
@@ -141,6 +170,4 @@ export const actions = {
   deleteAccount: () => delay(800),
   /** Email magic link (feature-flagged off: NEXT_PUBLIC_EMAIL_LOGIN). Still preview-only. */
   requestSignInLink: (_email: string) => delay(900),
-  /** End of onboarding: stores the nudge choices and marks the user as set up. */
-  completeOnboarding: (_prefs: Pick<NudgePrefs, "tone" | "quietHours">) => delay(600),
 };

@@ -98,7 +98,7 @@ async function SettingsContent() {
       </SettingsSection>
       <UsageSection usage={s.usage} />
       <ProvidersSection initial={s.providers} />
-      <NudgesSection initial={s.nudges} />
+      <NudgesSection initial={s.nudges} timeZone={s.me.timezone} now={s.now} />
       <DevicesSection initial={s.devices} now={s.now} />
       <DataSection />
     </div>

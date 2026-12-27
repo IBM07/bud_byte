@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { mapChatMessage, mapEpisode, mapMemory, mapProfile, mapUser } from "./map.ts";
+import { mapChatMessage, mapEpisode, mapMemory, mapNudgePrefs, mapProfile, mapUser, toApiNudgePrefs } from "./map.ts";
 
 test("mapMemory renames the snake_case fields", () => {
   const m = mapMemory({
@@ -107,6 +107,33 @@ test("mapChatMessage reads actions and defaults to none", () => {
 });
 
 const me = { id: "u1", display_name: "Sam", timezone: "Asia/Tokyo", timezone_confirmed: true, is_admin: false, identities: [] };
+
+test("a to-do action becomes a chip, not a button", () => {
+  const m = mapChatMessage({
+    id: "b1",
+    role: "buddy",
+    text: "Added.",
+    at: "2026-12-01T10:00:00Z",
+    channel: "web",
+    actions: [{ type: "todo", commitment_id: "c1", label: "Call Sam", due_at: null, due_kind: "none" }],
+  });
+  assert.equal(m.actions, undefined);
+  assert.deepEqual(m.chips, [{ type: "commitment", id: "c1", label: "Call Sam", dueAt: null, dueKind: "none" }]);
+});
+
+test("nudge settings survive the round trip", () => {
+  const api = {
+    quiet_start: "22:00",
+    quiet_end: "08:00",
+    tone: "direct" as const,
+    channel: "web" as const,
+    max_per_day: 3,
+    checkin_enabled: false,
+    checkin_time: "07:15",
+    paused_until: "2026-12-29T00:00:00Z",
+  };
+  assert.deepEqual(toApiNudgePrefs(mapNudgePrefs(api)), api);
+});
 
 test("mapUser takes the name and time zone from /me", () => {
   const u = mapUser(me);

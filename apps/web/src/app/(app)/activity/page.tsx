@@ -14,7 +14,7 @@ export default function ActivityPage() {
     <>
       <PageHeader
         title="Activity"
-        description="Everything BudByte did for you, newest first: what it remembered, every nudge, and every action on your computer. Entries can't be edited or deleted, not even by BudByte."
+        description="Every nudge and check-in BudByte sent you, newest first, and what came of it. Actions on your computer will be listed here too."
       />
       <Suspense fallback={<ActivitySkeleton />}>
         <ActivityContent />
@@ -25,7 +25,7 @@ export default function ActivityPage() {
 
 async function ActivityContent() {
   const data = await getActivity();
-  return <ActivityLog entries={data.entries} timeZone={data.timezone} now={data.now} />;
+  return <ActivityLog entries={data.entries} timeZone={data.timezone} now={data.now} truncated={data.truncated} />;
 }
 
 function ActivitySkeleton() {

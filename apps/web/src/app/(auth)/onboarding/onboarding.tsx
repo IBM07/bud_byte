@@ -27,7 +27,7 @@ export interface TelegramInfo {
   bot: string | null;
 }
 
-export function Onboarding({ telegram: tg }: { telegram: TelegramInfo }) {
+export function Onboarding({ telegram: tg, nudges }: { telegram: TelegramInfo; nudges: NudgePrefs }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState<1 | -1>(1);
@@ -36,8 +36,8 @@ export function Onboarding({ telegram: tg }: { telegram: TelegramInfo }) {
   // The bot username isn't in /me; fall back to what the sign-in link told us (read after hydration).
   const stored = useSyncExternalStore(subscribeNever, rememberedBot, () => null);
   const bot = tg.bot ?? stored;
-  const [tone, setTone] = useState<NudgePrefs["tone"]>("gentle");
-  const [quiet, setQuiet] = useState({ start: "22:00", end: "08:00" });
+  const [tone, setTone] = useState(nudges.tone);
+  const [quiet, setQuiet] = useState(nudges.quietHours);
   const [finishing, setFinishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toneName = useId();
@@ -50,13 +50,13 @@ export function Onboarding({ telegram: tg }: { telegram: TelegramInfo }) {
   const finish = async () => {
     setFinishing(true);
     setError(null);
-    const res = await actions.completeOnboarding({ tone, quietHours: quiet });
+    const res = await actions.saveNudgePrefs({ ...nudges, tone, quietHours: quiet });
     if (res.ok) {
       markOnboarded();
       router.push("/today");
     } else {
       setFinishing(false);
-      setError("We couldn't save your choices. Try again.");
+      setError(`Your choices weren't saved. ${res.error}`);
     }
   };
 
@@ -198,7 +198,7 @@ export function Onboarding({ telegram: tg }: { telegram: TelegramInfo }) {
                 </fieldset>
                 <p className="mt-4 text-[0.875rem] text-fg-muted">You can change all of this later in Settings.</p>
                 <Actions back={() => go(1)}>
-                  <Button size="lg" onClick={() => go(3)}>
+                  <Button size="lg" disabled={!quiet.start || !quiet.end} onClick={() => go(3)}>
                     Continue
                   </Button>
                 </Actions>

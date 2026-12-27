@@ -35,7 +35,17 @@ const OUTCOME: Record<NonNullable<ActivityEntry["outcome"]>, { label: string; to
 /** Day key in the user's zone, so "Today" means their today. */
 const dayKey = (iso: string, timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date(iso));
 
-export function ActivityLog({ entries, timeZone, now }: { entries: ActivityEntry[]; timeZone: string; now: number }) {
+export function ActivityLog({
+  entries,
+  timeZone,
+  now,
+  truncated,
+}: {
+  entries: ActivityEntry[];
+  timeZone: string;
+  now: number;
+  truncated: boolean;
+}) {
   const [filter, setFilter] = useState<Filter>("all");
 
   const kinds = (Object.keys(KIND) as ActivityKind[]).filter((k) => entries.some((e) => e.kind === k));
@@ -52,20 +62,22 @@ export function ActivityLog({ entries, timeZone, now }: { entries: ActivityEntry
 
   return (
     <div className="flex flex-col gap-6">
-      <FilterPills
-        label="Filter activity"
-        layoutId="activity-filter-pill"
-        value={filter}
-        onChange={setFilter}
-        options={[
-          { value: "all", label: "All", count: entries.length },
-          ...kinds.map((k) => ({ value: k, label: KIND[k].plural, count: entries.filter((e) => e.kind === k).length })),
-        ]}
-      />
+      {kinds.length > 1 && (
+        <FilterPills
+          label="Filter activity"
+          layoutId="activity-filter-pill"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: "all", label: "All", count: entries.length },
+            ...kinds.map((k) => ({ value: k, label: KIND[k].plural, count: entries.filter((e) => e.kind === k).length })),
+          ]}
+        />
+      )}
 
       {visible.length === 0 ? (
         <EmptyState icon={History} title="Nothing logged yet">
-          Everything BudByte does for you shows up here, newest first.
+          Once BudByte nudges you about a to-do, it shows up here.
         </EmptyState>
       ) : (
         <AnimatePresence initial={false} mode="popLayout">
@@ -103,6 +115,7 @@ export function ActivityLog({ entries, timeZone, now }: { entries: ActivityEntry
           ))}
         </AnimatePresence>
       )}
+      {truncated && <p className="text-[0.9375rem] text-fg-muted">Showing the latest {entries.length}.</p>}
     </div>
   );
 }

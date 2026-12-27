@@ -24,13 +24,28 @@ export interface Memory {
 
 export type CommitmentStatus = "open" | "done" | "snoozed";
 
+/** How a to-do repeats, exactly as the API stores it. Days: 0 is Monday. */
+export interface RepeatRule {
+  freq: "daily" | "weekdays" | "weekly" | "monthly";
+  days?: number[] | null;
+  day_of_month?: number | null;
+  /** "HH:MM" local time; none for a date-only to-do. */
+  time?: string | null;
+}
+
+export type DueKind = "none" | "date" | "datetime";
+
 export interface Commitment {
   id: string;
   title: string;
   /** Who or what it's for, in the user's words ("for Sam", "rent"). */
   context: string | null;
   dueAt: ISODate | null;
+  /** "date": due that day with no time; dueAt is then the day's start in the user's zone. */
+  dueKind: DueKind;
   status: CommitmentStatus;
+  snoozedUntil: ISODate | null;
+  recurrence: RepeatRule | null;
   source: Channel;
   /** The message it was extracted from, so the user can check BudByte got it right. */
   quote: string | null;
@@ -81,9 +96,14 @@ export interface Episode {
   apps: string[];
 }
 
-export type ChatChip =
-  | { type: "memory"; id: string; label: string }
-  | { type: "commitment"; id: string; label: string; dueAt: ISODate | null };
+/** A to-do a message added; `id` is the to-do's own id. */
+export interface ChatChip {
+  type: "commitment";
+  id: string;
+  label: string;
+  dueAt: ISODate | null;
+  dueKind: DueKind;
+}
 
 /** A button under a buddy reply. Only "forget" exists; the user confirms it. */
 export interface ChatAction {
@@ -153,8 +173,10 @@ export interface Usage {
 export interface NudgePrefs {
   quietHours: { start: string; end: string };
   tone: "gentle" | "direct" | "playful";
-  channel: Channel;
+  channel: "telegram" | "web";
   maxPerDay: number;
+  checkin: { enabled: boolean; time: string };
+  pausedUntil: ISODate | null;
 }
 
 export interface User {
@@ -171,7 +193,6 @@ export interface HomeData {
   user: User;
   episode: Episode | null;
   today: Commitment[];
-  pendingApprovals: number;
   recentlyRemembered: Memory[];
 }
 
@@ -227,6 +248,8 @@ export interface ActivityData {
   now: number;
   timezone: string;
   entries: ActivityEntry[];
+  /** Older entries exist than the ones listed. */
+  truncated: boolean;
 }
 
 export interface ApprovalsData {
@@ -238,6 +261,8 @@ export interface TodosData {
   now: number;
   timezone: string;
   todos: Commitment[];
+  /** More finished to-dos exist than the ones listed. */
+  olderDone: boolean;
 }
 
 export interface MemoryData {

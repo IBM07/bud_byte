@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { type ApiChatMessage, mapChatMessage } from "@/lib/data/map";
-import type { ChatMessage, LlmTier } from "@/lib/data/types";
+import type { ChatChip, ChatMessage, LlmTier } from "@/lib/data/types";
 
 export interface ChatHistory {
   messages: ChatMessage[];
@@ -43,9 +43,15 @@ const sameTurn = (local: ChatMessage, server: ChatMessage) =>
   local.role === server.role &&
   (local.text === server.text || (local.role === "buddy" && local.text !== "" && server.text.startsWith(local.text)));
 
+function withChips(m: ChatMessage, chips: ChatChip[] | undefined): ChatMessage {
+  const key = (list: ChatChip[] | undefined) => JSON.stringify((list ?? []).map((c) => [c.id, c.label, c.dueAt && Date.parse(c.dueAt), c.dueKind]));
+  return key(m.chips) === key(chips) ? m : { ...m, chips };
+}
+
 /**
  * The server's list is the truth, but local message objects are reused wherever they match, so
- * React keys, captured chips (with the user's edits) and the highlight on a fresh reply survive.
+ * React keys and the highlight on a fresh reply survive. Chips always follow the server: a to-do can be
+ * added after the reply, or changed on Telegram.
  * Older local messages the server's 50-message window no longer covers are kept, so the page never
  * shrinks from the top. Returns `local` itself when nothing changed, so a quiet poll never re-renders.
  */
@@ -71,9 +77,9 @@ export function mergeHistory(local: ChatMessage[], server: ChatMessage[], now: n
     used.add(l);
     out[i] = l.text === s.text ? l : { ...l, text: s.text };
   }
-  const merged = out.map((m, i) => m ?? server[i]);
+  const merged = out.map((m, i) => (m ? withChips(m, server[i].chips) : server[i]));
 
-  const first = merged[0] ? local.indexOf(merged[0]) : -1;
+  const first = merged[0] ? local.findIndex((l) => l.id === merged[0].id) : -1;
   const older = first > 0 ? local.slice(0, first).filter((l) => !used.has(l)) : [];
   const unsaved = pending.filter((l) => now - Date.parse(l.at) < KEEP_UNSAVED_MS);
   const result = [...older, ...merged, ...unsaved];

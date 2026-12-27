@@ -1,10 +1,10 @@
 /**
  * POST /chat/messages and read the text/event-stream with fetch + ReadableStream
- * (EventSource can't POST). Events: token {text}, done {message_id, tier, chips, actions}, error {code, message}.
+ * (EventSource can't POST). Events: token {text}, done {message_id, tier, actions}, error {code, message}.
  */
 // TODO(gen): replace with @budbyte/api-client types once the client is regenerated.
 import { fetchHistory } from "@/lib/chat-refresh";
-import { type ApiAction, mapAction } from "@/lib/data/map";
+import { type ApiAction, mapActions } from "@/lib/data/map";
 import type { ChatAction, ChatChip, ChatMessage, LlmTier } from "@/lib/data/types";
 
 export type ChatErrorCode = "busy" | "quota" | "providers_down" | "internal" | "unauthorized" | "network";
@@ -98,8 +98,7 @@ export async function streamChat(text: string, handlers: ChatHandlers, signal: A
           done({
             messageId: String(payload.message_id ?? ""),
             tier: (payload.tier as LlmTier) ?? "full",
-            chips: Array.isArray(payload.chips) ? (payload.chips as ChatChip[]).filter((c) => typeof c === "object" && c !== null) : [],
-            actions: Array.isArray(payload.actions) ? (payload.actions as ApiAction[]).map(mapAction) : [],
+            ...mapActions(Array.isArray(payload.actions) ? (payload.actions as ApiAction[]) : []),
           });
         } else if (msg.event === "error") {
           fail(isCode(payload.code) ? payload.code : "internal", String(payload.message ?? ""));

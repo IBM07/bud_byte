@@ -6,7 +6,8 @@ test.describe("Today", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(/, Sam\.$/);
     await expect(page.getByRole("heading", { name: "Landing page copy" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Continue in chat" })).toHaveAttribute("href", "/chat");
-    await expect(page.getByRole("link", { name: /waiting for your OK/ })).toBeVisible();
+    await expect(page.getByText(/waiting for your OK/)).toHaveCount(0); // approvals have no backend yet
+    await expect(page.getByText("Preview data")).toHaveCount(0);
     await expect(page.getByRole("checkbox", { name: /Call Sam about the weekend/ })).toBeVisible();
   });
 

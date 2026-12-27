@@ -24,6 +24,9 @@
 //   state episodesError: true  GET /episodes/latest answers 503
 //   state failMemoryWrites: true  every memory/profile mutation answers 500
 //   state memories / profile: replace the seeded ones (snake_case, as the API returns them)
+//   state commitments / activity: replace the seeded ones (snake_case, as the API returns them)
+//   state failTodoWrites: true  every to-do and nudge settings change answers 500
+//   chat text "remind me to <x>" adds a to-do under the reply; "I'll <x>" adds one shortly after the reply
 //   chat text "remember <x>" saves a memory and answers with a "forget" action under the reply
 import crypto from "node:crypto";
 import http from "node:http";
@@ -84,6 +87,70 @@ function seedMemories(now) {
     m(9, "person", "Priya from design reviews the landing page copy. Send drafts on Thursdays.", "web", "trusted", 0.77, false, -1 * DAY, null),
   ];
 }
+
+/** The moment a clock in `timeZone` shows this time, `days` from today. */
+function localTime(now, timeZone, days, clock) {
+  const day = new Date(Date.parse(`${new Intl.DateTimeFormat("en-CA", { timeZone }).format(now)}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
+  const wall = Date.parse(`${day}T${clock}:00Z`);
+  const shown = (ms) => Date.parse(`${new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short", timeStyle: "medium" }).format(ms).replace(" ", "T")}Z`);
+  return new Date(wall + (wall - shown(wall))).toISOString();
+}
+
+function commitment(id, title, patch = {}) {
+  return {
+    id,
+    title,
+    context: null,
+    due_at: null,
+    due_kind: "none",
+    status: "open",
+    snoozed_until: null,
+    recurrence: null,
+    source_channel: "telegram",
+    quote: null,
+    created_at: new Date().toISOString(),
+    completed_at: null,
+    ...patch,
+  };
+}
+
+function seedCommitments(now) {
+  const at = (ms) => new Date(now + ms).toISOString();
+  const local = (days, clock) => localTime(now, ME.timezone, days, clock);
+  const date = (days) => ({ due_at: local(days, "00:00"), due_kind: "date" });
+  const timed = (days, clock) => ({ due_at: local(days, clock), due_kind: "datetime" });
+  return [
+    commitment("c1", "Call Sam about the weekend", { context: "for Sam", ...timed(0, "23:58"), quote: "remind me to call Sam this evening about the weekend" }),
+    commitment("c2", "Send landing page draft to Priya", { context: "work", ...date(0), source_channel: "web" }),
+    commitment("c3", "Take the blue jacket to the dry cleaner", { ...date(-1), quote: "jacket to dry cleaner before lunch" }),
+    commitment("c4", "Book passport renewal appointment", { context: "travel", ...timed(3, "11:00") }),
+    commitment("c5", "Buy coffee beans for Sam's birthday", { context: "for Sam", source_channel: "web" }),
+    commitment("c6", "Reply to the CodeRabbit review comments", { ...timed(0, "09:00"), status: "snoozed", snoozed_until: local(1, "10:00") }),
+    commitment("c7", "Pay electricity bill", { context: "home", ...date(-1), status: "done", completed_at: at(-30 * HOUR) }),
+    commitment("c8", "Water the plants", { ...date(0), recurrence: { freq: "daily", days: null, day_of_month: null, time: null } }),
+  ];
+}
+
+function seedActivity(now) {
+  const entry = (id, ms, title, channel, outcome = null) => ({ id, at: new Date(now + ms).toISOString(), kind: "nudge", title, detail: null, channel, outcome });
+  return [
+    entry("e1", -1000, "Call Sam about the weekend", "telegram"),
+    entry("e2", -26 * HOUR, "Daily check-in", "telegram"),
+    entry("e3", -27 * HOUR, "Pay electricity bill", "telegram", "done"),
+    entry("e4", -50 * HOUR, "Stretch break", "web", "snoozed"),
+  ];
+}
+
+const NUDGES = {
+  quiet_start: "22:30",
+  quiet_end: "08:00",
+  tone: "gentle",
+  channel: "telegram",
+  max_per_day: 8,
+  checkin_enabled: true,
+  checkin_time: "08:30",
+  paused_until: null,
+};
 
 const PROFILE_V1 = [
   "## About you",
@@ -157,6 +224,10 @@ function newState() {
     memories: seedMemories(now),
     profile: seedProfile(now),
     episode: seedEpisode(now),
+    commitments: seedCommitments(now),
+    activity: seedActivity(now),
+    nudges: { ...NUDGES },
+    failTodoWrites: false,
     nextId: 100,
     failMemoryWrites: false,
     timezone: ME.timezone,
@@ -215,6 +286,11 @@ async function readJson(req) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sse = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+
+const todoActions = (state, ids = []) =>
+  state.commitments
+    .filter((c) => ids.includes(c.id) && c.status !== "done")
+    .map((c) => ({ type: "todo", commitment_id: c.id, label: c.title, due_at: c.due_at, due_kind: c.due_kind }));
 
 async function chat(req, res, state) {
   const { text = "" } = await readJson(req);
@@ -290,11 +366,20 @@ async function chat(req, res, state) {
     state.memories.push(memory);
     actions.push({ type: "forget", memory_id: memory.id, label: memory.content });
   }
-  const chips = todo ? [{ type: "commitment", id: `c${now}`, label: todo[1].replace(/\.$/, ""), dueAt: null }] : [];
-  state.messages.push({ id, role: "buddy", text: reply, at: serverAt(), channel: "web", actions });
+  const addTodo = (title) => {
+    const row = commitment(`c${now}`, title.replace(/\.$/, ""), { source_channel: "web", quote: text });
+    state.commitments.push(row);
+    return row.id;
+  };
+  // Like the API: the history looks to-dos up as they are now, so a chip follows its to-do.
+  let todoIds = todo ? [addTodo(todo[1])] : [];
+  actions.push(...todoActions(state, todoIds));
+  state.messages.push({ id, role: "buddy", text: reply, at: serverAt(), channel: "web", actions: actions.filter((a) => a.type === "forget"), todoIds });
   if (cut) return res.end(); // the browser lost the stream after one token; the server finished the turn
   state.creditsUsed += 1;
-  sse(res, "done", { message_id: id, tier: state.tier, chips, actions });
+  sse(res, "done", { message_id: id, tier: state.tier, chips: [], actions });
+  const promise = /^I'll (.+)/.exec(text);
+  if (promise) setTimeout(() => (state.messages.find((m) => m.id === id).todoIds = [addTodo(promise[1])]), 300);
   res.end();
 }
 
@@ -495,6 +580,62 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // To-dos, activity and nudge settings (Phase 4).
+  if (isWrite && state.failTodoWrites && (path.startsWith("/commitments") || path === "/settings/nudges")) {
+    return send(res, 500, { detail: "mock failure" });
+  }
+  if (path === "/settings/nudges" && method === "GET") return send(res, 200, state.nudges);
+  if (path === "/settings/nudges" && method === "PUT") {
+    state.nudges = { ...NUDGES, ...(await readJson(req)) };
+    return send(res, 200, state.nudges);
+  }
+  if (path === "/activity" && method === "GET") return send(res, 200, { items: state.activity, next_cursor: null });
+  if (path === "/commitments" && method === "GET") {
+    const done = url.searchParams.get("status") === "done";
+    return send(res, 200, { items: state.commitments.filter((c) => (c.status === "done") === done), next_cursor: null });
+  }
+  if (path === "/commitments" && method === "POST") {
+    const body = await readJson(req);
+    if (typeof body.title !== "string" || !body.title.trim()) return send(res, 422, { detail: "invalid title" });
+    const row = commitment(`c${state.nextId++}`, body.title.trim(), { ...body, source_channel: "web" });
+    state.commitments.push(row);
+    return send(res, 201, row);
+  }
+  const com = /^\/commitments\/([\w-]+)$/.exec(path);
+  if (com) {
+    const row = state.commitments.find((c) => c.id === com[1]);
+    if (!row) return send(res, 404, { detail: "to-do not found" });
+    if (method === "DELETE") {
+      state.commitments = state.commitments.filter((c) => c !== row);
+      return send(res, 204);
+    }
+    if (method === "PATCH") {
+      const body = await readJson(req);
+      const names = Object.keys(body);
+      if (names.length === 0 || (names.length > 1 && ("status" in body || "snoozed_until" in body)) || "due_at" in body !== "due_kind" in body) {
+        return send(res, 422, { detail: "invalid change" });
+      }
+      let following = null;
+      if (body.status === "done") {
+        Object.assign(row, { status: "done", snoozed_until: null, completed_at: new Date().toISOString() });
+        if (row.recurrence) {
+          const due_at = new Date(Date.parse(row.due_at) + DAY).toISOString();
+          following = { ...row, id: `${row.id}-next`, due_at, status: "open", completed_at: null };
+          state.commitments.push(following);
+        }
+      } else if (body.status === "open") {
+        Object.assign(row, { status: "open", completed_at: null });
+        state.commitments = state.commitments.filter((c) => c.id !== `${row.id}-next`);
+      } else if (body.snoozed_until) Object.assign(row, { status: "snoozed", snoozed_until: body.snoozed_until });
+      else {
+        Object.assign(row, body);
+        if ("due_at" in body && row.status !== "done") Object.assign(row, { status: "open", snoozed_until: null });
+        if (row.due_at === null) row.recurrence = null;
+      }
+      return send(res, 200, { ...row, following });
+    }
+  }
+
   if (path === "/profile" && method === "GET") return send(res, 200, state.profile);
   if (path === "/profile" && method === "PUT") {
     const { markdown, version } = await readJson(req);
@@ -523,7 +664,7 @@ const server = http.createServer(async (req, res) => {
 
   if (path === "/chat/messages" && method === "GET") {
     const limit = Number(url.searchParams.get("limit") ?? 50);
-    return send(res, 200, { messages: state.messages.slice(-limit).map((m) => ({ actions: [], ...m })), tier: state.tier });
+    return send(res, 200, { messages: state.messages.slice(-limit).map(({ todoIds, ...m }) => ({ ...m, actions: [...(m.actions ?? []), ...todoActions(state, todoIds)] })), tier: state.tier });
   }
   if (path === "/chat/messages" && method === "POST") return chat(req, res, state);
 

@@ -54,7 +54,12 @@ export interface MockControls {
     memoryPageCap?: number;
     /** GET /episodes/latest answers 503. */
     episodesError?: boolean;
-  timezoneConfirmed?: boolean;
+    timezoneConfirmed?: boolean;
+    /** Replace the seeded to-dos or activity (API shape). */
+    commitments?: unknown[];
+    activity?: unknown[];
+    /** Every to-do and nudge settings change answers 500. */
+    failTodoWrites?: boolean;
   }): Promise<void>;
   /** What GET /me returns for this session right now. */
   me(): Promise<{ timezone: string }>;
@@ -87,6 +92,25 @@ export const test = base.extend<{ signedIn: boolean; onboarded: boolean; mock: M
         return (await res.json()) as { timezone: string };
       },
     });
+  },
+
+  // Streamed content sits in the page twice for a moment: a hidden copy, until React moves it into
+  // place. A text locator then matches both, so loading a page also waits for the hidden copies to go.
+  page: async ({ page }, provide) => {
+    const settled = () => page.waitForFunction(() => !document.querySelector('[hidden][id^="S:"]'));
+    const goto = page.goto.bind(page);
+    const reload = page.reload.bind(page);
+    page.goto = async (url, options) => {
+      const res = await goto(url, options);
+      if (!options?.waitUntil) await settled();
+      return res;
+    };
+    page.reload = async (options) => {
+      const res = await reload(options);
+      await settled();
+      return res;
+    };
+    await provide(page);
   },
 
   context: async ({ context, signedIn, onboarded, mock, baseURL }, provide) => {

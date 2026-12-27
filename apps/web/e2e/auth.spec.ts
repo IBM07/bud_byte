@@ -147,7 +147,7 @@ test.describe("Signed in", () => {
 
 test.describe("Preview badge", () => {
   test("shows only on screens that still run on sample data", async ({ page }) => {
-    await page.goto("/today");
+    await page.goto("/approvals");
     await expect(page.getByText("Preview data").first()).toBeVisible();
     await page.goto("/chat");
     await expect(page.getByRole("heading", { level: 1, name: "Chat" })).toBeVisible();

@@ -1,4 +1,4 @@
-import { Inbox, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -26,7 +26,7 @@ async function TodayContent() {
   const { now } = home;
   const tz = home.user.timezone;
   const next = home.today
-    .filter((c) => c.status === "open" && c.dueAt && new Date(c.dueAt).getTime() >= now)
+    .filter((c) => c.status === "open" && c.dueKind === "datetime" && c.dueAt && new Date(c.dueAt).getTime() >= now)
     .sort((a, b) => (a.dueAt ?? "").localeCompare(b.dueAt ?? ""))[0];
   const openCount = home.today.filter((c) => c.status !== "done").length;
 
@@ -44,21 +44,6 @@ async function TodayContent() {
           {next?.dueAt && ` Next up: ${next.title}, at ${formatTime(next.dueAt, tz)}.`}
         </p>
       </header>
-
-      {home.pendingApprovals > 0 && (
-        <Link
-          href="/approvals"
-          className="flex min-h-14 items-center gap-3 rounded-lg border border-warning/30 bg-warning-soft px-4 py-3 font-medium text-fg transition-transform duration-(--duration-fast) active:scale-[0.99]"
-        >
-          <Inbox className="size-5 shrink-0 text-warning" aria-hidden="true" />
-          <span className="flex-1">
-            {home.pendingApprovals === 1
-              ? "1 action is waiting for your OK"
-              : `${home.pendingApprovals} actions are waiting for your OK`}
-          </span>
-          <span className="text-[0.9375rem] text-primary">Review</span>
-        </Link>
-      )}
 
       <WhereWasI episode={home.episode} now={now} />
 

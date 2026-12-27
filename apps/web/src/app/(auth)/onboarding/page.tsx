@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { Skeleton } from "@/components/ui/primitives";
-import { requireMe } from "@/lib/data";
+import { getNudgePrefs, requireMe } from "@/lib/data";
 
 import { Onboarding } from "./onboarding";
 
@@ -20,9 +20,11 @@ export default function OnboardingPage() {
 
 async function OnboardingContent() {
   const me = await requireMe();
+  const nudges = await getNudgePrefs();
   const tg = me.identities.find((i) => i.kind === "telegram");
   return (
     <Onboarding
+      nudges={nudges}
       telegram={{
         linked: tg !== undefined,
         username: tg?.username || null,

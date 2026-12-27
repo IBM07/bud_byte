@@ -1,16 +1,16 @@
 "use client";
 
-import { BellOff, CalendarClock, Check, GripVertical, RotateCcw } from "lucide-react";
+import { CalendarClock, Check, GripVertical, Pencil, Plus, RotateCcw } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, useDragControls, type PanInfo } from "motion/react";
 import { DropdownMenu } from "radix-ui";
 import { useRef, useState } from "react";
 
+import { TodoForm } from "@/components/todos/todo-form";
 import { TodoRow } from "@/components/todos/todo-row";
 import { useTodos } from "@/components/todos/use-todos";
-import { Chip } from "@/components/ui/primitives";
-import { useToast } from "@/components/ui/toast";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
-import { actions } from "@/lib/data/actions";
 import type { Commitment } from "@/lib/data/types";
 import { duration, spring } from "@/lib/motion";
 import {
@@ -36,41 +36,42 @@ function columnAt(point: { x: number; y: number }): Column | null {
  * (Motion layoutId animates it into place); every card also has a "Move" menu, which
  * is the keyboard and screen-reader path to the same moves.
  */
-export function TodoBoard({ initial, timeZone, now }: { initial: Commitment[]; timeZone: string; now: number }) {
-  const { todos, setTodos, toggle } = useTodos(initial);
+export function TodoBoard({
+  initial,
+  timeZone,
+  now,
+  olderDone,
+}: {
+  initial: Commitment[];
+  timeZone: string;
+  now: number;
+  /** More finished to-dos exist than the ones listed. */
+  olderDone: boolean;
+}) {
+  const { todos, save, toggle, add, remove } = useTodos(initial);
   const [over, setOver] = useState<Column | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const toast = useToast();
+  // The to-do being edited, or "new". Kept while the dialog closes, so its content doesn't blank out.
+  const [editing, setEditing] = useState<Commitment | "new" | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const adding = editing === "new" || editing === null;
 
-  const move = async (todo: Commitment, target: MoveTarget) => {
+  const openForm = (todo: Commitment | "new") => {
+    setEditing(todo);
+    setFormOpen(true);
+  };
+
+  const move = (todo: Commitment, target: MoveTarget) => {
     // Use the real clock for the move itself; `now` is only for rendering.
-    const patch = planMove(todo, target, Date.now());
-    const before = todos;
-    setTodos((list) => list.map((t) => (t.id === todo.id ? { ...t, ...patch } : t)));
+    const to = { ...todo, ...planMove(todo, target, Date.now(), timeZone) };
     setAnnouncement(`Moved "${todo.title}" to ${TARGET_LABEL[target]}.`);
-    const res = await actions.updateCommitment(todo.id, patch);
-    if (!res.ok) {
-      setTodos(before);
-      toast({ title: "Couldn't move that to-do", description: "Check your connection and try again.", tone: "danger" });
-      return;
-    }
-    toast({
-      title: target === "done" ? "Nice, that's done" : `Moved to ${TARGET_LABEL[target].toLowerCase()}`,
-      description: todo.title,
-      action: {
-        label: "Undo",
-        onClick: () => {
-          setTodos((list) => list.map((t) => (t.id === todo.id ? todo : t)));
-          void actions.updateCommitment(todo.id, { dueAt: todo.dueAt, status: todo.status, completedAt: todo.completedAt });
-        },
-      },
-    });
+    void save(todo, to, target === "done" ? "Nice, that's done" : `Moved to ${TARGET_LABEL[target].toLowerCase()}`);
   };
 
   const drop = (todo: Commitment, column: Column | null) => {
     setOver(null);
-    if (!column || column === columnOf(todo, now)) return;
-    void move(todo, COLUMN_TARGET[column]);
+    if (!column || column === columnOf(todo, now, timeZone)) return;
+    move(todo, COLUMN_TARGET[column]);
   };
 
   return (
@@ -78,9 +79,41 @@ export function TodoBoard({ initial, timeZone, now }: { initial: Commitment[]; t
       <p className="sr-only" aria-live="polite">
         {announcement}
       </p>
-      <div className="grid items-start gap-6 xl:grid-cols-3 xl:gap-5">
+      <Button onClick={() => openForm("new")} className="mb-5">
+        <Plus aria-hidden="true" />
+        Add a to-do
+      </Button>
+      <Modal
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        title={adding ? "Add a to-do" : "Edit to-do"}
+        description={!adding && editing.quote ? <>You said: &ldquo;{editing.quote}&rdquo;</> : undefined}
+      >
+        <TodoForm
+          key={adding ? "new" : editing.id}
+          titleLabel="What do you need to do?"
+          initial={adding ? { title: "", dueAt: null, dueKind: "none", recurrence: null } : editing}
+          timeZone={timeZone}
+          submitLabel={adding ? "Add to-do" : "Save"}
+          onSubmit={(edit) => {
+            setFormOpen(false);
+            if (adding) void add(edit);
+            // A new time also ends a snooze, on the server too.
+            else void save(editing, { ...editing, ...edit, ...(edit.dueAt !== editing.dueAt ? { status: "open", snoozedUntil: null } : {}) }, "To-do saved");
+          }}
+          onRemove={
+            adding
+              ? undefined
+              : () => {
+                  setFormOpen(false);
+                  void remove(editing);
+                }
+          }
+        />
+      </Modal>
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3 xl:gap-5">
         {COLUMNS.map((col) => {
-          const items = todos.filter((t) => columnOf(t, now) === col.id).sort(sortForColumn(col.id));
+          const items = todos.filter((t) => columnOf(t, now, timeZone) === col.id).sort(sortForColumn(col.id));
           return (
             <section
               key={col.id}
@@ -110,6 +143,7 @@ export function TodoBoard({ initial, timeZone, now }: { initial: Commitment[]; t
                       now={now}
                       onToggle={toggle}
                       onMove={move}
+                      onEdit={openForm}
                       onDragOver={setOver}
                       onDrop={drop}
                     />
@@ -121,6 +155,9 @@ export function TodoBoard({ initial, timeZone, now }: { initial: Commitment[]; t
                   </li>
                 )}
               </ul>
+              {col.id === "done" && olderDone && (
+                <p className="mt-3 px-1 text-[0.875rem] text-fg-muted">Older finished to-dos aren&apos;t shown.</p>
+              )}
             </section>
           );
         })}
@@ -136,6 +173,7 @@ function BoardCard({
   now,
   onToggle,
   onMove,
+  onEdit,
   onDragOver,
   onDrop,
 }: {
@@ -145,6 +183,7 @@ function BoardCard({
   now: number;
   onToggle: (t: Commitment) => void;
   onMove: (t: Commitment, target: MoveTarget) => void;
+  onEdit: (t: Commitment) => void;
   onDragOver: (c: Column | null) => void;
   onDrop: (t: Commitment, c: Column | null) => void;
 }) {
@@ -197,14 +236,8 @@ function BoardCard({
       </div>
       <div className="min-w-0 flex-1">
         <TodoRow todo={todo} timeZone={timeZone} onToggle={onToggle} now={now} showDay={column === "upcoming"} />
-        {todo.status === "snoozed" && (
-          <Chip className="-mt-1 mb-3 ml-10">
-            <BellOff aria-hidden="true" />
-            Snoozed
-          </Chip>
-        )}
       </div>
-      <MoveMenu todo={todo} column={column} onMove={onMove} />
+      <MoveMenu todo={todo} column={column} onMove={onMove} onEdit={onEdit} />
     </motion.li>
   );
 }
@@ -213,10 +246,12 @@ function MoveMenu({
   todo,
   column,
   onMove,
+  onEdit,
 }: {
   todo: Commitment;
   column: Column;
   onMove: (t: Commitment, target: MoveTarget) => void;
+  onEdit: (t: Commitment) => void;
 }) {
   const targets: MoveTarget[] =
     column === "done" ? ["today", "tomorrow"] : (["today", "tomorrow", "next-week", "no-date"] as MoveTarget[]).filter(
@@ -254,6 +289,13 @@ function MoveMenu({
           {column !== "done" && (
             <>
               <DropdownMenu.Separator className="my-1 h-px bg-border" />
+              <DropdownMenu.Item
+                onSelect={() => onEdit(todo)}
+                className="flex min-h-11 cursor-pointer items-center gap-2 rounded-sm px-3 outline-none data-highlighted:bg-surface-2"
+              >
+                <Pencil className="size-4 text-fg-muted" aria-hidden="true" />
+                Edit
+              </DropdownMenu.Item>
               <DropdownMenu.Item
                 onSelect={() => onMove(todo, "done")}
                 className="flex min-h-11 cursor-pointer items-center gap-2 rounded-sm px-3 text-success outline-none data-highlighted:bg-success-soft"

@@ -40,6 +40,10 @@ test.describe("Onboarding", () => {
     await expect(summary.filter({ hasText: "Direct" })).toBeVisible();
     await page.getByRole("button", { name: "Open BudByte" }).click();
     await expect(page).toHaveURL(/\/today$/);
+    // Saved on the account, with the settings it didn't ask about left as they were.
+    await page.goto("/settings");
+    await expect(page.getByRole("radio", { name: "Direct" })).toBeChecked();
+    await expect(page.getByLabel("From")).toHaveValue("22:30");
   });
 
   test("Back keeps your choices", async ({ page }) => {

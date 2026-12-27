@@ -2,18 +2,12 @@ import "@/lib/app-fonts";
 
 import { Suspense, ViewTransition } from "react";
 
-import { ApprovalsBadge } from "@/components/shell/badges";
 import { PreviewBadge } from "@/components/shell/preview-badge";
 import { SessionGuard } from "@/components/shell/session-guard";
 import { BottomNav, MobileHeader, SideNav } from "@/components/shell/app-nav";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
-  const badge = (
-    <Suspense fallback={null}>
-      <ApprovalsBadge />
-    </Suspense>
-  );
   const preview = <PreviewBadge />;
 
   return (
@@ -27,7 +21,6 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
 
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r border-border md:block">
         <SideNav
-          approvalsBadge={badge}
           footer={
             <>
               {preview}
@@ -46,7 +39,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         </main>
       </div>
 
-      <BottomNav approvalsBadge={badge} />
+      <BottomNav />
       <Suspense fallback={null}>
         <SessionGuard />
       </Suspense>
