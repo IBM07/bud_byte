@@ -8,6 +8,10 @@ companion:
   pass_rate: {min: 1.0}
 extract_memory:
   f1: {min: 0.89}         # baseline 0.925 (2026-12-16) - 0.03
+extract_commitment:
+  f1: {min: 0.85}
+parse_commitment:
+  accuracy: {min: 0.9}
 where_was_i:
   pass_rate: {min: 0.87}  # baseline 0.900 (2026-12-16) - 0.03
 profile_propose:

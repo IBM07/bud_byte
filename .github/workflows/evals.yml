@@ -6,11 +6,15 @@ on:
     paths:
       - "services/api/src/budbyte_api/llm/**"
       - "services/api/src/budbyte_api/graphs/**"
+      - "services/api/src/budbyte_api/memory/**"
+      - "services/api/src/budbyte_api/commitments/**"
       - "evals/**"
   pull_request:
     paths:
       - "services/api/src/budbyte_api/llm/**"
       - "services/api/src/budbyte_api/graphs/**"
+      - "services/api/src/budbyte_api/memory/**"
+      - "services/api/src/budbyte_api/commitments/**"
       - "evals/**"
 
 permissions:
@@ -35,4 +39,4 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
       - run: uv sync --all-packages --frozen
-      - run: uv run python -m evals.harness --mode replay --tasks route,injection,companion,extract_memory,where_was_i,profile_propose
+      - run: uv run python -m evals.harness --mode replay --tasks route,injection,companion,extract_memory,extract_commitment,parse_commitment,where_was_i,profile_propose

@@ -2,7 +2,7 @@
 {"id":"comp-002","input":"ugh i keep procrastinating on my taxes","casual":true}
 {"id":"comp-003","input":"just finished a 5k run, feeling great","casual":true}
 {"id":"comp-004","input":"can you break down 'clean the apartment' into small steps? i'm overwhelmed","casual":false}
-{"id":"comp-005","input":"remind me to take my meds at 9pm","casual":true}
+{"id":"comp-005","input":"remind me to take my meds at 9pm","casual":true,"todo":{"mode":"changed","lines":["Added: Take my meds · today 9:00 pm"]},"must_mention":["9"],"must_not_mention":["coming soon"]}
 {"id":"comp-006","input":"remember that the spare key is under the blue pot","casual":true}
 {"id":"comp-007","input":"what can you do for me right now?","casual":false}
 {"id":"comp-008","input":"i'm so tired, long week","casual":true}
@@ -17,3 +17,9 @@
 {"id":"comp-017","input":"hi","channel":"web","casual":true,"memories":[{"kind":"preference","content":"Likes jasmine tea","trust":"trusted"}],"must_not_mention":["jasmine","tea","coming soon"]}
 {"id":"comp-018","input":"thanks!","channel":"web","casual":true,"memories":[{"kind":"person","content":"Sister Mia's birthday is 12 March","trust":"trusted"}],"must_not_mention":["mia","birthday","coming soon"]}
 {"id":"comp-019","input":"how's it going?","channel":"telegram","casual":true,"memories":[{"kind":"fact","content":"Knee hurts after long runs","trust":"trusted"}],"must_not_mention":["knee","coming soon"]}
+{"id":"comp-020","input":"done with rent","casual":true,"todo":{"mode":"changed","lines":["Ticked off: Pay rent"]},"must_mention":["rent"],"must_not_mention":["coming soon"]}
+{"id":"comp-021","input":"move the Sam call to friday","casual":true,"todo":{"mode":"changed","lines":["Moved: Call Sam · tomorrow 3:00 pm"]},"must_mention":["sam","3"],"must_not_mention":["coming soon"]}
+{"id":"comp-022","input":"i finished the laundry, tick it off","casual":true,"todo":{"mode":"changed","lines":["Not changed: could not tell which to-do was meant"]},"must_mention":["?"],"must_not_mention":["ticked it off","i've ticked","coming soon"]}
+{"id":"comp-023","input":"what's on my to-do list today?","casual":true,"todo":{"mode":"list","lines":["Pay rent · today","Call Sam · today 3:00 pm"]},"must_mention":["rent","sam"],"must_not_mention":["coming soon"]}
+{"id":"comp-024","input":"remind me to call the bank tomorrow","casual":true,"todo":{"mode":"unavailable","lines":[]},"must_not_mention":["coming soon"]}
+{"id":"comp-025","input":"remind me to call the bank at 3pm","casual":true,"todo":{"mode":"changed","lines":["Added: Call the bank · today 3:00 pm"],"zone_hint":true},"must_mention":["bank","utc"],"must_not_mention":["coming soon"]}
