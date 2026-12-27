@@ -18,6 +18,8 @@ export function useTodos(initial: Commitment[]) {
   const queue = useRef(new Map<string, Promise<SavedTodo>>());
   // The next occurrence that completing a repeating to-do created: reopening removes it again.
   const following = useRef(new Map<string, string>());
+  // Removed here: a late answer to an earlier change must not bring one back.
+  const removed = useRef(new Set<string>());
   const toast = useToast();
 
   const put = (todo: Commitment) =>
@@ -31,10 +33,11 @@ export function useTodos(initial: Commitment[]) {
     const mine = before.then(() => actions.saveCommitment(to.id, from, to));
     queue.current.set(to.id, mine);
     const res = await mine;
-    const latest = queue.current.get(to.id) === mine;
+    const latest = queue.current.get(to.id) === mine && !removed.current.has(to.id);
     if (!res.ok) {
       if (res.gone) drop(to.id);
-      else if (latest) put(from);
+      else if (latest) put(res.todo ?? from);
+      if (removed.current.has(to.id)) return false;
       toast({ title: "Couldn't save that change", description: res.error, tone: "danger" });
       return false;
     }
@@ -45,10 +48,10 @@ export function useTodos(initial: Commitment[]) {
     }
     if (res.following) {
       following.current.set(to.id, res.following.id);
-      if (latest) put(res.following);
+      put(res.following);
     }
     if (latest && res.todo) put(res.todo);
-    if (done) {
+    if (done && !removed.current.has(to.id)) {
       toast({
         title: done,
         description: to.title,
@@ -63,6 +66,16 @@ export function useTodos(initial: Commitment[]) {
       ? void save(todo, { ...todo, status: "open", completedAt: null })
       : void save(todo, { ...todo, status: "done", completedAt: new Date().toISOString() }, "Nice, that's done");
 
+  const putBack = async (todo: Commitment) => {
+    const res = await actions.addCommitment(todo);
+    if (!res.ok) {
+      toast({ title: "Couldn't put that back", description: res.error, tone: "danger" });
+      return;
+    }
+    put(res.todo);
+    if (todo.status === "snoozed") await save(res.todo, { ...res.todo, status: "snoozed", snoozedUntil: todo.snoozedUntil });
+  };
+
   const add = async (edit: TodoEdit) => {
     const res = await actions.addCommitment(edit);
     if (res.ok) {
@@ -74,15 +87,18 @@ export function useTodos(initial: Commitment[]) {
 
   const remove = async (todo: Commitment) => {
     drop(todo.id);
+    removed.current.add(todo.id);
+    await queue.current.get(todo.id);
     const res = await actions.removeCommitment(todo.id);
     if (res.ok) {
       toast({
         title: "To-do removed",
         description: todo.title,
-        ...(todo.status === "done" ? {} : { action: { label: "Put it back", onClick: () => void add(todo) } }),
+        ...(todo.status === "done" ? {} : { action: { label: "Put it back", onClick: () => void putBack(todo) } }),
       });
       return;
     }
+    removed.current.delete(todo.id);
     put(todo);
     toast({ title: "Couldn't remove that to-do", description: res.error, tone: "danger" });
   };

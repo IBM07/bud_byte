@@ -172,7 +172,8 @@ async def test_a_failure_says_so_and_claims_nothing(broken: str) -> None:
     gw.answer = AllProvidersFailed([])
     done, system = await _run(gw, None if broken == "no service" else FakeTodos())
     assert "nothing was saved or changed" in system
-    assert done.todos_handled is False
+    # The reply said so: the background job may keep facts, but must not add the to-do after all.
+    assert (done.todos_handled, done.other_facts) == (True, True)
 
 
 async def test_nothing_to_change_is_an_ordinary_chat_turn() -> None:
@@ -255,6 +256,59 @@ def test_moving_a_repeating_todo() -> None:
     once = resolve_move(DueIn(in_minutes=60), meds, NOW, "UTC")
     assert once is not None
     assert once.rule == rule
+
+
+def test_a_new_repeat_keeps_the_time_and_day() -> None:
+    monday = Due(datetime(2026, 1, 5, 9, 0, tzinfo=UTC), "datetime")
+    weekdays = resolve_move(DueIn(repeat=RepeatIn(freq="weekdays")), monday, NOW, "UTC")
+    assert weekdays == Due(monday.at, "datetime", RepeatRule(freq="weekdays", time="09:00"))
+    weekly = resolve_move(DueIn(repeat=RepeatIn(freq="weekly")), monday, NOW, "UTC")
+    assert weekly is not None
+    assert weekly.rule == RepeatRule(freq="weekly", days=[0], time="09:00")
+
+
+def test_an_unusable_repeat_changes_nothing() -> None:
+    gym = Due(datetime(2026, 1, 2, 18, 0, tzinfo=UTC), "datetime")
+    bad = DueIn(repeat=RepeatIn(freq="weekly", days=[7]))
+    assert resolve_move(bad, gym, NOW, "UTC") is None
+
+
+def test_a_dated_repeat_can_start_today() -> None:
+    item = DueIn(date="2026-01-01", repeat=RepeatIn(freq="weekly", days=[3]))
+    assert resolve(item, NOW, "UTC").at == NOW.replace(hour=0)
+
+
+def test_a_one_digit_hour_is_a_time() -> None:
+    assert DueIn.model_validate({"time": "9:05"}).time == "09:05"
+
+
+async def test_a_move_into_the_past_says_so() -> None:
+    dentist = todo("Call the dentist", NOW + timedelta(days=1, hours=-1), "datetime")
+    gw = Gw(ParsedItem(op="reschedule", target=1, date="2026-01-01"))
+    _, system = await _run(gw, FakeTodos(dentist))
+    assert "today 9:00 am (that time has already passed)" in system
+
+
+async def test_a_list_after_a_change_shows_the_new_list() -> None:
+    class Todos(FakeTodos):
+        async def complete(self, _user: UUID, cid: UUID, *, tz: str) -> Any:
+            done = next(r for r in self.rows if r.id == cid)
+            self.rows = [r for r in self.rows if r is not done]
+            return done, None
+
+    gw = Gw(ParsedItem(op="complete", target=1), ParsedItem(op="list"))
+    _, system = await _run(gw, Todos(todo("Pay rent"), todo("Call Sam")))
+    assert "- Ticked off: Pay rent" in system
+    assert "- Pay rent" not in system
+    assert "- Call Sam" in system
+
+
+async def test_too_many_items_are_not_dropped_silently() -> None:
+    gw = Gw(*(ParsedItem(op="create", title=f"Job {i}") for i in range(12)))
+    todos = FakeTodos()
+    _, system = await _run(gw, todos)
+    assert len(todos.log) == 10
+    assert "- Not added, too many at once: Job 10, Job 11" in system
 
 
 def test_calendar_and_description() -> None:

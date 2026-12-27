@@ -135,6 +135,7 @@ class MemoryService:
         trust: Trust,
         lane: Lane,
         timezone: str = "UTC",
+        at: datetime | None = None,
         on_todos: OnTodos | None = None,
     ) -> list[Saved]:
         """Extract durable memories from one message and store them.
@@ -144,7 +145,8 @@ class MemoryService:
 
         ``QuotaExhausted`` / ``AllProvidersFailed`` from extraction propagate: the caller
         decides (the ingest job skips, an explicit save tells the user). ``timezone`` is the user's
-        IANA zone: "today" in the prompt is their local date, not the server's."""
+        IANA zone: "today" in the prompt is their local date, not the server's. ``at`` is when the
+        message was sent (default now): a job that runs after midnight must not move "tomorrow"."""
         # Deliberately keyword-only when embedding is down (spec 4.6 step 3 says existing=[]):
         # keyword hits still let a correction supersede.
         embedded = await self.embed_texts(user_id, [text], lane)
@@ -168,7 +170,7 @@ class MemoryService:
             existing,
             user_id=str(user_id),
             lane=lane,
-            today=now.astimezone(zone_of(timezone)).date().isoformat(),
+            today=(at or now).astimezone(zone_of(timezone)).date().isoformat(),
         )
         saved = await self._store_found(
             user_id,

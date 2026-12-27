@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { mapChatMessage, mapEpisode, mapMemory, mapNudgePrefs, mapProfile, mapUser, toApiNudgePrefs } from "./map.ts";
+import { applyEdits, mapChatMessage, mapEpisode, mapMemory, mapNudgePrefs, mapProfile, mapUser, toApiNudgePrefs } from "./map.ts";
 
 test("mapMemory renames the snake_case fields", () => {
   const m = mapMemory({
@@ -144,4 +144,11 @@ test("mapUser takes the name and time zone from /me", () => {
 
 test("mapUser gives an empty name when the account has none", () => {
   assert.equal(mapUser({ ...me, display_name: "  " }).name, "");
+});
+
+test("saving settings keeps what was changed elsewhere meanwhile", () => {
+  const loaded = { tone: "gentle", max: 8, pausedUntil: null as string | null };
+  const now = { tone: "direct", max: 8, pausedUntil: "2026-12-28T00:00:00.000Z" };
+  assert.deepEqual(applyEdits(loaded, { ...loaded, max: 3 }, now), { ...now, max: 3 });
+  assert.deepEqual(applyEdits(loaded, loaded, now), now);
 });

@@ -242,8 +242,10 @@ async def run_turn(
         memory_saved=mem is not None and mem.get("mode") == "saved",
         user_at=sent["at"] if sent else "",
         memory_mode=mem.get("mode") if mem is not None else None,
-        todos_handled=todo is not None and todo["mode"] in ("changed", "list"),
-        other_facts=todo is not None and todo.get("other_facts", False),
+        # "unavailable" counts too: the reply said nothing was added, so ingest must not add it.
+        todos_handled=todo is not None and todo["mode"] in ("changed", "list", "unavailable"),
+        other_facts=todo is not None
+        and (todo["mode"] == "unavailable" or todo.get("other_facts", False)),
     )
 
 

@@ -9,6 +9,7 @@ import { Card } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
 import { actions } from "@/lib/data/actions";
+import { applyEdits } from "@/lib/data/map";
 import type { NudgePrefs } from "@/lib/data/types";
 import { formatDay, formatTime } from "@/lib/format";
 import { CHANNELS, radioCard, TONES } from "@/lib/nudge-options";
@@ -31,10 +32,12 @@ export function NudgesSection({ initial, timeZone, now }: { initial: NudgePrefs;
 
   const store = async (next: NudgePrefs, title: string) => {
     setSaving(true);
-    const res = await actions.saveNudgePrefs(next);
+    const res = await actions.saveNudgePrefs(saved, next);
     setSaving(false);
     if (res.ok) {
-      setSaved(next);
+      // Show what was changed elsewhere too, and keep edits that weren't part of this save.
+      setPrefs((p) => applyEdits(next, p, res.prefs));
+      setSaved(res.prefs);
       toast({ title });
     } else toast({ title: "Couldn't save nudge settings", description: res.error, tone: "danger" });
     return res.ok;
@@ -43,7 +46,7 @@ export function NudgesSection({ initial, timeZone, now }: { initial: NudgePrefs;
   // Pausing takes effect at once and leaves unsaved edits alone.
   const paused = saved.pausedUntil !== null && Date.parse(saved.pausedUntil) > now;
   const setPause = async (pausedUntil: string | null) => {
-    if (await store({ ...saved, pausedUntil }, pausedUntil ? "Nudges paused until tomorrow" : "Nudges are back on")) set("pausedUntil", pausedUntil);
+    await store({ ...saved, pausedUntil }, pausedUntil ? "Nudges paused until tomorrow" : "Nudges are back on");
   };
   const tomorrow = () => new Date(momentOf(addDays(dayOf(Date.now(), timeZone), 1), "00:00", timeZone)).toISOString();
 

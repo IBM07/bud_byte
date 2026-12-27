@@ -17,7 +17,7 @@ from budbyte_api.queue import Lane
 from budbyte_api.timezones import zone_of
 
 Op = Literal["create", "complete", "reschedule", "cancel", "list"]
-MAX_ITEMS = 5
+MAX_ITEMS = 10  # the caller applies it, so it can say what was left out
 MAX_TEXT_CHARS = 2000
 MAX_CONTEXT_CHARS = 300
 
@@ -78,7 +78,7 @@ def parse_request(
         lane=lane,
         response_model=ParsedRequest,
         temperature=0.0,
-        max_tokens=1000,  # includes hidden reasoning tokens on gpt-oss
+        max_tokens=1600,  # includes hidden reasoning tokens on gpt-oss
         prompt_version=prompt_version("parse_commitment"),
         trace_name="parse_commitment",
     )
@@ -93,7 +93,7 @@ async def parse(gateway: LLMGateway, req: LLMRequest, *, shown: int) -> ParsedRe
         else ParsedRequest.model_validate_json(result.text)
     )
     items: list[ParsedItem] = []
-    for item in parsed.items[:MAX_ITEMS]:
+    for item in parsed.items:
         if item.op == "create" and not (item.title or "").strip():
             continue
         if item.target is not None and not 1 <= item.target <= shown:

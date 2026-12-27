@@ -19,7 +19,7 @@ from budbyte_api.telegram.todo_buttons import Buttons, added_buttons
 log = structlog.get_logger()
 
 REPLY_TTL_SECONDS = 3600
-ZONE_HINT = "(times in UTC; send /timezone and your city to change that)"
+ZONE_HINT = "(times in UTC; send /timezone and your city, then tell me this time again)"
 
 
 async def remember_reply(

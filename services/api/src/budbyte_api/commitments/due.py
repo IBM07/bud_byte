@@ -44,8 +44,9 @@ class DueIn(BaseModel):
     @field_validator("time", mode="before")
     @classmethod
     def _time(cls, value: Any) -> str | None:
+        text = str(value).strip()
         try:
-            return time.fromisoformat(str(value)).strftime("%H:%M")
+            return time.fromisoformat(f"0{text}" if text[1:2] == ":" else text).strftime("%H:%M")
         except ValueError:
             return None
 
@@ -105,7 +106,7 @@ def resolve(item: DueIn, now: datetime, tz: str) -> Due:
         if rule is not None:
             # From just before the named day, so that day itself counts.
             after = now
-            if day is not None and day > today:
+            if day is not None and (day > today or (day == today and rule.time is None)):
                 after = local_start(day, tz) - timedelta(seconds=1)
             return Due(next_occurrence(rule, after, tz), "datetime" if rule.time else "date", rule)
     if item.time is None:
@@ -119,18 +120,21 @@ def resolve(item: DueIn, now: datetime, tz: str) -> Due:
 
 def resolve_move(item: DueIn, current: Due, now: datetime, tz: str) -> Due | None:
     """A new due time for an existing to-do, keeping the half the user did not mention: "move
-    it to Friday" keeps the time, "make it 5pm" keeps the day. None when nothing was said."""
+    it to Friday" keeps the time, "make it 5pm" keeps the day, "make it weekly" keeps both. None
+    when nothing usable was said."""
     if item.date is None and item.time is None and item.in_minutes is None and item.repeat is None:
         return None
     zone = zone_of(tz)
     local = current.at.astimezone(zone) if current.at else None
     fill: dict[str, Any] = {}
-    if item.in_minutes is None and item.repeat is None and local is not None:
+    if (item.in_minutes is None or item.repeat is not None) and local is not None:
         if item.time is None and current.kind == "datetime":
             fill["time"] = local.strftime("%H:%M")
         if item.date is None and local.date() > now.astimezone(zone).date():
             fill["date"] = local.date().isoformat()
     moved = resolve(item.model_copy(update=fill), now, tz)
+    if item.repeat is not None and moved.rule is None and item.date is None and item.time is None:
+        return None  # the repeat made no sense, and it was all they asked for
     if moved.rule is not None or current.rule is None or moved.at is None:
         return moved
     # A repeating to-do keeps repeating; naming only a time changes the time for good.

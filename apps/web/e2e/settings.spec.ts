@@ -136,6 +136,18 @@ test.describe("Settings", () => {
     await expect(nudges.getByText("Nudges are on")).toBeVisible();
   });
 
+  test("saving keeps a pause made on Telegram meanwhile", async ({ page, mock }) => {
+    await page.goto("/settings");
+    const nudges = page.getByRole("region", { name: "Nudges" });
+    await expect(nudges.getByText("Nudges are on")).toBeVisible();
+    const paused_until = new Date(Date.now() + 86_400_000).toISOString();
+    await mock.set({ nudges: { quiet_start: "22:30", quiet_end: "08:00", tone: "gentle", channel: "telegram", max_per_day: 8, checkin_enabled: true, checkin_time: "08:30", paused_until } });
+    await nudges.getByRole("radio", { name: "Direct" }).check();
+    await page.getByRole("button", { name: "Save nudge settings" }).click();
+    await expect(nudges.getByText("Nudges are paused")).toBeVisible();
+    await expect(nudges.getByRole("radio", { name: "Direct" })).toBeChecked();
+  });
+
   test("nudge settings that can't be saved stay unsaved", async ({ page, mock }) => {
     await page.goto("/settings");
     await mock.set({ failTodoWrites: true });

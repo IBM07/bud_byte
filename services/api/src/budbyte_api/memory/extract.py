@@ -9,9 +9,9 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from datetime import date
-from typing import Literal
+from typing import Any, Literal, cast
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from budbyte_api.commitments.capture import FoundTodo
 from budbyte_api.commitments.due import calendar_text
@@ -113,6 +113,18 @@ class ExtractedMemory(BaseModel):
 class Extraction(BaseModel):
     memories: list[ExtractedMemory] = Field(default_factory=lambda: [], max_length=5)
     commitments: list[FoundTodo] = Field(default_factory=lambda: [])
+
+    @field_validator("commitments", mode="before")
+    @classmethod
+    def _commitments(cls, value: Any) -> list[Any]:
+        """A malformed to-do is dropped: it must not take the memories down with it."""
+        items = cast(list[Any], value) if isinstance(value, list) else []
+        return [
+            i
+            for i in items
+            if isinstance(i, FoundTodo)
+            or (isinstance(i, dict) and str(cast(Any, i).get("title") or "").strip())
+        ]
 
 
 def is_small_talk(text: str) -> bool:

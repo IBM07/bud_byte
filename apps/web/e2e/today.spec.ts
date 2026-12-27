@@ -85,6 +85,15 @@ test.describe("Today", () => {
     await expect(box).toHaveAttribute("aria-checked", "false");
   });
 
+  test("finishing a repeating to-do doesn't put tomorrow's in today's list", async ({ page }) => {
+    await page.goto("/today");
+    await expect(page.getByText("4 left")).toBeVisible();
+    await page.getByRole("checkbox", { name: 'Mark "Water the plants" as done' }).click();
+    await expect(page.getByText("3 left")).toBeVisible();
+    await expect(page.getByRole("region", { name: /Notifications/ }).getByText("Nice, that's done")).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: /Water the plants/ })).toHaveCount(1);
+  });
+
   test("shows a skeleton while loading, then content", async ({ page }) => {
     await page.goto("/today", { waitUntil: "commit" });
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

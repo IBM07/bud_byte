@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 from langgraph.checkpoint.memory import InMemorySaver
 from structlog.testing import capture_logs
 
+from budbyte_api.commitments.capture import FoundTodo
 from budbyte_api.graphs import Route, TurnDone, build_graph, history, run_turn
 from budbyte_api.graphs.checkpointer import checkpoint_serde
 from budbyte_api.graphs.companion import memory_block, system_prompt
@@ -18,6 +19,7 @@ from budbyte_api.llm.types import AllProvidersFailed
 from budbyte_api.memory.config import FORGET_K, FORGET_MIN_COS, RECALL_K
 from budbyte_api.memory.service import MemoryService, Saved
 from budbyte_api.memory.types import NewMemory, Recalled, StoreOutcome
+from budbyte_api.models import Commitment
 from budbyte_api.queue import Lane
 from tests.test_graph import CANARY, FakeGateway
 
@@ -115,6 +117,36 @@ async def test_save_passes_the_users_time_zone_for_the_extraction_date() -> None
     gw, mem = FakeGateway(), FakeMemory(saved=["x"])
     await _run(gw, mem, "memory_save", "remember my sister is Dana", timezone="Asia/Dubai")
     assert save_tz(mem) == "Asia/Dubai"
+
+
+async def test_a_todo_in_a_save_mentions_an_assumed_zone() -> None:
+    class Memory(FakeMemory):
+        async def extract_and_store(self, user_id: UUID, text: str, **kw: Any) -> list[Saved]:
+            await kw["on_todos"]([FoundTodo(title="Call Sam", time="15:00")])
+            return []
+
+    class Todos:
+        async def add(self, _user: UUID, new: Any, *, tz: str) -> Any:
+            row = Commitment(id=uuid4(), title=new.title, due_at=new.due_at, due_kind=new.due_kind)
+            return row, True
+
+        async def zone_unconfirmed(self, _user: UUID) -> bool:
+            return True
+
+    gw = FakeGateway()
+    node_graph = build_graph(
+        gw,
+        InMemorySaver(),
+        canary=CANARY,
+        clock=lambda: WHEN,
+        memory=cast(Any, Memory()),
+        todos=cast(Any, Todos()),
+    )
+    gw.route = Route(intent="memory_save", confidence=0.9)
+    async for _ in run_turn(node_graph, user_id=USER, channel="telegram", text="remember to call"):
+        pass
+    assert "Call Sam" in _system(gw)
+    assert "/timezone" in _system(gw)
 
 
 async def test_save_confirms_and_marks_memory_saved() -> None:

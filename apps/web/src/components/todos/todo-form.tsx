@@ -51,12 +51,6 @@ export function TodoForm({
     setRepeat(value);
     if (value !== "none" && !day) setDay(today());
   };
-  const pickDay = (value: string) => {
-    setDay(value);
-    if (value) return;
-    setClock("");
-    setRepeat("none");
-  };
   const option = (choice: Exclude<RepeatChoice, "none">) => {
     const rule = day ? ruleFor(choice, day, null, initial.recurrence) : null;
     if (rule) return repeatText(rule);
@@ -68,11 +62,15 @@ export function TodoForm({
     if (!clean) return;
     // An untouched due time goes back exactly as it came: a new one would bring its nudge back.
     const kept = day === initialDay && clock === initialClock;
+    // Likewise the rule: this occurrence may sit on another day or time than the rule says.
+    const sameRepeat = kept && repeat === (initial.recurrence?.freq ?? "none");
     onSubmit({
       title: clean,
       dueAt: kept ? initial.dueAt : day ? new Date(momentOf(day, clock || "00:00", timeZone)).toISOString() : null,
       dueKind: !day ? "none" : clock ? "datetime" : "date",
-      recurrence: day && showRepeat ? ruleFor(repeat, day, clock || null, initial.recurrence) : null,
+      // Without a day, a time or repeat still showing means nothing. (Cleared fields are left alone
+      // while typing: a date input also reports "" for a half-typed date.)
+      recurrence: sameRepeat ? initial.recurrence : day && showRepeat ? ruleFor(repeat, day, clock || null, initial.recurrence) : null,
     });
   };
 
@@ -95,7 +93,7 @@ export function TodoForm({
           <label htmlFor={`${id}-day`} className="text-[0.9375rem] font-semibold">
             Day
           </label>
-          <input id={`${id}-day`} type="date" value={day} onChange={(e) => pickDay(e.target.value)} className={`${field} mt-1.5 tabular-nums`} />
+          <input id={`${id}-day`} type="date" value={day} onChange={(e) => setDay(e.target.value)} className={`${field} mt-1.5 tabular-nums`} />
         </div>
         <div className="min-w-0 flex-[1_1_9.75rem]">
           <label htmlFor={`${id}-time`} className="text-[0.9375rem] font-semibold">
@@ -105,7 +103,7 @@ export function TodoForm({
         </div>
       </div>
       <p className="-mt-2 text-[0.875rem] text-fg-muted">
-        {clock ? "BudByte nudges you at this time." : day ? "No time set, so it comes up in your morning check-in." : "Leave both empty for whenever."}
+        {!day ? "Without a day, it's for whenever." : clock ? "BudByte nudges you at this time." : "No time set, so it comes up in your morning check-in."}
       </p>
       {showRepeat && (
         <div>

@@ -28,6 +28,7 @@ READ_LIMIT = 100
 NO_TODOS = "Nothing on your list 🎉 Tell me something like “remind me to call Sam at 6”."
 MORE = "…and {n} more. Ask me “what do I still have to do?” or open the web app."
 ZONE_HELP = "Send it with a city, like /timezone London."
+ZONE_TIMES_STAY = "To-dos that already have a time keep that moment, so check them with /todos."
 ZONE_UNKNOWN = "I don't know that place. Try a big city nearby, like /timezone Paris."
 
 
@@ -189,7 +190,8 @@ async def timezone_message(ctx: CommandContext, user: User, query: str, now: dat
     if change is not None:
         await changes.apply(ctx.redis, ctx.keys, user.id, change)
     clock = when_text(now, "datetime", now, zone).removeprefix("today ")
-    return f"Time zone set to {zone} ✅ It's {clock} there now."
+    done = f"Time zone set to {zone} ✅ It's {clock} there now."
+    return done if zone == user.timezone else f"{done} {ZONE_TIMES_STAY}"
 
 
 __all__ = [

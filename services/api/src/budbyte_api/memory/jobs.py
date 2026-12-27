@@ -7,6 +7,7 @@ near-identical memories instead of duplicating them. Never log message text.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Protocol, cast
 from uuid import UUID
 
@@ -61,6 +62,7 @@ class IngestMemory(Protocol):
         trust: Trust,
         lane: Lane,
         timezone: str,
+        at: datetime | None = None,
         on_todos: OnTodos | None = None,
     ) -> Sequence[_Saved]: ...
 
@@ -99,6 +101,7 @@ async def handle_ingest(
             trust=trust,
             lane=Lane.INGEST,
             timezone=str(job.get("timezone") or "UTC"),  # jobs queued before this field: UTC
+            at=datetime.fromisoformat(str(job["at"])) if job.get("at") else None,
             on_todos=on_todos if job.get("todos", True) else None,
         )
     except (QuotaExhausted, AllProvidersFailed) as exc:

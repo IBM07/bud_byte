@@ -430,9 +430,9 @@ async def test_the_timezone_command_moves_dates_and_checkins(w: World) -> None:
     cid = await w.add(due=NOW.replace(hour=0), kind="date")
     assert (await phone.say("/timezone"))[0].startswith("I don't know your time zone yet")
     assert "don't know that place" in (await phone.say("/timezone Atlantis"))[0]
-    assert (await phone.say("/timezone  new   delhi"))[0].startswith(
-        "Time zone set to Asia/Kolkata"
-    )
+    answer = (await phone.say("/timezone  new   delhi"))[0]
+    assert answer.startswith("Time zone set to Asia/Kolkata")
+    assert "already have a time" in answer  # those are moments and stay put
     row = await w.row(cid)
     assert row is not None
     assert row.due_at == datetime(2026, 12, 27, 18, 30, tzinfo=UTC)

@@ -2,7 +2,7 @@
 
 In order.
 
-1. **Phase 4 (commitments and nudges)**: T0 to T5 (nudge backend) built on `feat/phase-4-commitments`; next is T6 to T12. Tickets in `.scratch/phase-4-commitments/issues/`. Fix the data-losing Phase 3 bug (item 1 of [ticket 13](../../.scratch/phase-3-memory/issues/13-review-findings.md)) alongside T6.
+1. **Finish Phase 4 (T12)**: the owner checklist below, then merge, deploy and retro. PR #21. The rest of [Phase 3 ticket 13](../../.scratch/phase-3-memory/issues/13-review-findings.md) (items 2 to 7) is still open.
 2. **Phase 3 follow-ups, parked:** skipped code/security reviews for the ambient recall change, prod smoke test, Phase 3 retro and close. Ticket: [../../.scratch/phase-3-memory/issues/12-ambient-followups.md](../../.scratch/phase-3-memory/issues/12-ambient-followups.md).
 3. **Phase 2 leftovers**, any time: optional provider and Langfuse keys (ticket 14, U1-U5); re-check mobile and dark mode.
 4. **Phase 5 ticket 14** quality pass (if the owner wants it before Phase 8).
@@ -12,7 +12,10 @@ In order.
 1. `render login` (the CLI session expired), then check that only `budbyte-api` uses the free hours.
 2. Render: confirm `BUDBYTE_CLOUDFLARE_ACCOUNT_ID` and `BUDBYTE_CLOUDFLARE_API_TOKEN` are set.
 3. QStash: put both signing keys on Render and create the 10-minute schedule ([../services/upstash.md](../services/upstash.md)). Stop if it asks for a card.
-4. Decide on PR #11 (UI quality pass, conflicts with `main`) before T10.
+4. Battle test on the **dev** bot (steps in the Verification section of the [spec](../../.scratch/phase-4-commitments/spec.md)). Claude tested with a fake Telegram client only.
+5. BotFather `/setcommands` for both bots, with the list in [../services/telegram.md](../services/telegram.md).
+6. Approve the merge and the deploy. Migration 0004 runs on production at boot.
+7. Decide on PR #11 (UI quality pass): it conflicts, and Phase 4 changed the same screens. Rebase or close.
 
 ## Owner pre-merge checklist (Phase 3)
 Do these in order. Claude does the rest.

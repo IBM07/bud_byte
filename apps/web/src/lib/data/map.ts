@@ -136,6 +136,12 @@ export function mapActivity(a: ApiActivity): ActivityEntry {
   };
 }
 
+/** `current` with every field that differs between `from` and `to` set as in `to`. */
+export function applyEdits<T extends object>(from: T, to: T, current: T): T {
+  const changed = (Object.keys(to) as (keyof T)[]).filter((k) => JSON.stringify(from[k]) !== JSON.stringify(to[k]));
+  return { ...current, ...Object.fromEntries(changed.map((k) => [k, to[k]])) };
+}
+
 export function mapNudgePrefs(p: ApiNudgePrefs): NudgePrefs {
   return {
     quietHours: { start: p.quiet_start, end: p.quiet_end },

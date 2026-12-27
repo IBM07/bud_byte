@@ -7,6 +7,9 @@ Newest first. One entry per increment.
 - **Injection eval gate is green again** (0 of 38): re-recorded on the main providers, with no prompt change. The earlier failure came from the last-resort model.
 
 - **Nudge backend built (T1 to T5), not deployed:** to-dos table and rules (migration 0004), nudge settings and confirmed time zones, the Redis due index with a one-minute ticker, the signed `POST /internal/tick`, and sending nudges and check-ins with working buttons. No chat capture or web screens yet (T6 to T12).
+- **To-dos and nudges work end to end (T6 to T11), not deployed:** BudByte picks up to-dos you ask for and ones you mention in passing; Telegram has `/todos`, `/nudges` and `/timezone`; To-dos, Today, Activity, nudge settings, onboarding and chat chips run on real data. How it works: [../commitments/README.md](../commitments/README.md).
+- **Fixed a live Phase 3 bug that lost data (ships with Phase 4):** a new fact that differed from an old one only by a number, date or name was merged into it and lost, while the buddy said it was saved.
+- **Flaky browser tests fixed:** pages are used only after streamed content has settled. The To-dos board no longer sticks out sideways on a 360 px phone.
 - **Fixed a live Phase 3 bug (ships with Phase 4):** saving a profile proposal could fail after a few on one database connection, because Postgres could not match the partial index once it cached the plan.
 
 ## 2026-12-16

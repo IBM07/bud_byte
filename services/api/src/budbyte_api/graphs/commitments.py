@@ -22,7 +22,7 @@ from budbyte_api.commitments.types import (
     NewCommitment,
     RepeatRule,
 )
-from budbyte_api.graphs.commitment_parser import ParsedItem, parse, parse_request
+from budbyte_api.graphs.commitment_parser import MAX_ITEMS, ParsedItem, parse, parse_request
 from budbyte_api.graphs.state import AgentState, MemoryContext, TodoAction, TodoContext, Turn
 from budbyte_api.llm.types import LLMGateway
 from budbyte_api.models import Commitment
@@ -77,9 +77,17 @@ def _due_of(row: Commitment) -> Due:
     return Due(row.due_at, row.due_kind, rule)  # type: ignore[arg-type]
 
 
-def added_context(rows: Sequence[Commitment], now: datetime, tz: str) -> TodoContext:
+def _passed(due: Due, now: datetime) -> str:
+    late = due.kind == "datetime" and due.at is not None and due.at <= now
+    return " (that time has already passed)" if late else ""
+
+
+def added_context(
+    rows: Sequence[Commitment], now: datetime, tz: str, *, zone_hint: bool
+) -> TodoContext:
     """To-dos picked up while saving something else ("remember to call Sam tomorrow")."""
     return TodoContext(
+        zone_hint=zone_hint,
         mode="changed",
         lines=[f"Added: {describe(row, now, tz)}" for row in rows],
         actions=[todo_action(row) for row in rows],
@@ -109,7 +117,7 @@ class _Run:
         if item.op == "create":
             await self._create(item)
         elif item.op == "list":
-            self._list(item)
+            await self._list(item)
         elif item.target is None:
             self.lines.append("Not changed: could not tell which to-do was meant")
         else:
@@ -132,8 +140,7 @@ class _Run:
         if not created:
             self.lines.append(f"Already on the list: {text}")
             return
-        late = due.kind == "datetime" and due.at is not None and due.at <= self.now
-        self.lines.append(f"Added: {text}" + (" (that time has already passed)" if late else ""))
+        self.lines.append(f"Added: {text}{_passed(due, self.now)}")
         self.actions.append(todo_action(row))
         self.timed |= due.kind == "datetime"
 
@@ -168,12 +175,14 @@ class _Run:
         if moved is None:
             self.lines.append(f"Not found any more: {row.title}")
             return
-        self.lines.append(f"Moved: {describe(moved, self.now, self.tz)}")
+        self.lines.append(f"Moved: {describe(moved, self.now, self.tz)}{_passed(due, self.now)}")
         self.timed |= due.kind == "datetime"
 
-    def _list(self, item: ParsedItem) -> None:
+    async def _list(self, item: ParsedItem) -> None:
         self.listed = True
-        rows = self.rows
+        rows = self.rows  # what ``target`` numbers point at: never replaced
+        if self.lines:  # earlier items in this message may have changed the list
+            rows = await self.todos.unfinished(self.user_id, limit=SHOWN_TODOS)
         if item.date is not None:
             # Everything up to the end of that day, so overdue to-dos are not hidden.
             end = local_start(date.fromisoformat(item.date) + timedelta(days=1), self.tz)
@@ -239,14 +248,18 @@ async def _handle(
     if not parsed.items:
         return TodoContext(mode="none", lines=[])
     run = _Run(todos, rows, user_id, turn, now, tz)
-    for item in parsed.items:
+    items, cut = parsed.items[:MAX_ITEMS], parsed.items[MAX_ITEMS:]
+    for item in items:
         try:
             await run.apply(item)
         except Exception as exc:
             # Earlier items are saved already: report them instead of losing the whole answer.
             log.warning("commitments.item_failed", op=item.op, error=type(exc).__name__)
             run.lines.append(f"Not saved, something went wrong: {item.title or 'one to-do'}")
-    log.info("commitments.applied", items=len(parsed.items), created=len(run.actions))
+    if cut:
+        names = ", ".join(item.title or "a change" for item in cut)
+        run.lines.append(f"Not added, too many at once: {names}")
+    log.info("commitments.applied", items=len(items), cut=len(cut), created=len(run.actions))
     only_listed = run.listed and all(i.op == "list" for i in parsed.items)
     todo = TodoContext(
         mode="list" if only_listed else "changed",

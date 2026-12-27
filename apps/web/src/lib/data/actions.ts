@@ -9,14 +9,28 @@ import type { components } from "@budbyte/api-client";
 
 import { changesBetween, type Editable } from "../todos";
 import { memoryError, type Subject } from "./errors";
-import { type ApiCommitment, type ApiMemory, type ApiProfile, mapCommitment, mapMemory, mapProfile, toApiNudgePrefs } from "./map";
+import {
+  type ApiCommitment,
+  type ApiMemory,
+  type ApiNudgePrefs,
+  type ApiProfile,
+  applyEdits,
+  mapCommitment,
+  mapMemory,
+  mapNudgePrefs,
+  mapProfile,
+  toApiNudgePrefs,
+} from "./map";
 import type { Commitment, Memory, MemoryKind, NudgePrefs, Profile } from "./types";
 
 export type Result = { ok: true } | { ok: false; error: string };
 type Fail = { ok: false; error: string; gone?: boolean };
 type ApiPatched = components["schemas"]["CommitmentPatched"];
-/** `todo` is null when nothing needed saving. `following` is a repeating to-do's next one. */
-export type SavedTodo = { ok: true; todo: Commitment | null; following: Commitment | null } | Fail;
+/**
+ * `todo` is null when nothing needed saving. `following` is a repeating to-do's next one. A failure
+ * after an earlier step went through carries that step's `todo`: that is what the server has now.
+ */
+export type SavedTodo = { ok: true; todo: Commitment | null; following: Commitment | null } | (Fail & { todo?: Commitment });
 const NO_NETWORK = "Couldn't reach BudByte. Check your connection and try again.";
 
 const delay = (ms = 350) => new Promise<Result>((r) => setTimeout(() => r({ ok: true }), ms));
@@ -69,17 +83,18 @@ export const actions = {
     let saved: ApiPatched | null = null;
     for (const change of changesBetween(from, to)) {
       const r = await request("PATCH", `/commitments/${encodeURIComponent(id)}`, "todo", change);
-      if (!r.ok) return r;
+      if (!r.ok) return saved ? { ...r, todo: mapCommitment(saved) } : r;
       saved = (await r.res.json()) as ApiPatched;
     }
     return { ok: true, todo: saved && mapCommitment(saved), following: saved?.following ? mapCommitment(saved.following) : null };
   },
-  async addCommitment(todo: Pick<Editable, "title" | "dueAt" | "dueKind" | "recurrence">): Promise<{ ok: true; todo: Commitment } | Fail> {
+  async addCommitment(todo: Pick<Editable, "title" | "dueAt" | "dueKind" | "recurrence"> & { context?: string | null }): Promise<{ ok: true; todo: Commitment } | Fail> {
     const r = await request("POST", "/commitments", "todo", {
       title: todo.title,
       due_at: todo.dueAt,
       due_kind: todo.dueKind,
       recurrence: todo.recurrence,
+      context: todo.context ?? null,
     });
     return r.ok ? { ok: true, todo: mapCommitment((await r.res.json()) as ApiCommitment) } : r;
   },
@@ -126,9 +141,16 @@ export const actions = {
     return r.ok ? { ok: true, profile: mapProfile((await r.res.json()) as ApiProfile) } : r;
   },
   decideApproval: (_id: string, _decision: "approve" | "deny", _alwaysAllow = false) => delay(500),
-  async saveNudgePrefs(prefs: NudgePrefs): Promise<Result> {
+  /**
+   * Save what changed between `from` and `to` on top of the settings as they are now: a pause or tone
+   * set on Telegram meanwhile must survive. Returns what was saved.
+   */
+  async saveNudgePrefs(from: NudgePrefs, to: NudgePrefs): Promise<{ ok: true; prefs: NudgePrefs } | Fail> {
+    const now = await request("GET", "/settings/nudges", "nudges");
+    if (!now.ok) return now;
+    const prefs = applyEdits(from, to, mapNudgePrefs((await now.res.json()) as ApiNudgePrefs));
     const r = await request("PUT", "/settings/nudges", "nudges", toApiNudgePrefs(prefs));
-    return r.ok ? { ok: true } : r;
+    return r.ok ? { ok: true, prefs } : r;
   },
   /** BYOK: the API validates the key with the provider, then stores it encrypted. */
   async setProviderKey(providerId: string, key: string): Promise<Result> {

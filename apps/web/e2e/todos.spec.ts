@@ -137,4 +137,75 @@ test.describe("To-dos board", () => {
     await expect(page.getByText(/^Snoozed until/)).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   });
+
+  test("editing a title or retyping the day leaves the repeat alone", async ({ page, mock }) => {
+    const row = {
+      id: "r1", title: "Pay rnet", context: null, due_at: "2027-02-28T09:00:00Z", due_kind: "datetime", status: "open", snoozed_until: null,
+      recurrence: { freq: "monthly", days: null, day_of_month: 31, time: "09:00" }, source_channel: "web", quote: null, created_at: "2026-12-01T09:00:00Z", completed_at: null,
+    };
+    await mock.set({ commitments: [row] });
+    await page.goto("/todos");
+    const edit = async () => {
+      await page.getByRole("button", { name: /^Move "Pay/ }).click();
+      await page.getByRole("menuitem", { name: "Edit" }).click();
+    };
+    const dialog = page.getByRole("dialog", { name: "Edit to-do" });
+    await edit();
+    await dialog.getByLabel("What do you need to do?").fill("Pay rent");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(column(page, "Upcoming").getByText("Pay rent")).toBeVisible();
+    await expect(column(page, "Upcoming").getByText("Monthly on the 31st")).toBeVisible();
+
+    await edit();
+    await dialog.getByLabel("Day").fill(""); // what a half-typed date looks like
+    await expect(dialog.getByLabel("Time")).toHaveValue("09:00");
+    await dialog.getByLabel("Day").fill("2027-02-15");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(column(page, "Upcoming").getByText("Monthly on the 15th")).toBeVisible();
+    await expect(column(page, "Upcoming").getByText(/9\sam/)).toBeVisible();
+  });
+
+  test("putting back a snoozed to-do keeps its snooze and context", async ({ page }) => {
+    await page.goto("/todos");
+    await page.getByRole("button", { name: 'Move "Reply to the CodeRabbit review comments"' }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("region", { name: /Notifications/ }).getByRole("button", { name: "Put it back" }).click();
+    await expect(column(page, "Upcoming").getByText(/^Snoozed until/)).toBeVisible();
+    await page.reload();
+    await expect(column(page, "Upcoming").getByText(/^Snoozed until/)).toBeVisible();
+  });
+
+  test("a removed to-do stays gone when an earlier change is answered late", async ({ page }) => {
+    await page.goto("/todos");
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/commitments/c1", async (route) => {
+      if (route.request().method() === "PATCH") await held;
+      await route.continue();
+    });
+    const title = "Call Sam about the weekend";
+    await page.getByRole("button", { name: `Move "${title}"` }).click();
+    await page.getByRole("menuitem", { name: "Tomorrow" }).click();
+    await column(page, "Upcoming").getByRole("button", { name: `Move "${title}"` }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+    release();
+    await expect(page.getByRole("region", { name: /Notifications/ }).getByText("To-do removed")).toBeVisible();
+    await expect(page.getByRole("button", { name: `Move "${title}"` })).toHaveCount(0);
+  });
+
+  test("a half-saved change shows what the server has", async ({ page }) => {
+    await page.goto("/todos");
+    // Reopening works, setting the new date doesn't.
+    await page.route("**/api/commitments/c7", (route) =>
+      route.request().postData()?.includes("due_at") ? route.fulfill({ status: 409, json: { error: "duplicate" } }) : route.continue(),
+    );
+    await page.getByRole("button", { name: 'Move "Pay electricity bill"' }).click();
+    await page.getByRole("menuitem", { name: "Tomorrow" }).click();
+    await expect(page.getByRole("region", { name: /Notifications/ }).getByText("Couldn't save that change")).toBeVisible();
+    // Reopened on the server with its old date, so it belongs in Today, not back in Done.
+    await expect(column(page, "Today").getByRole("checkbox", { name: 'Mark "Pay electricity bill" as done' })).toBeVisible();
+    await expect(column(page, "Done").getByRole("checkbox")).toHaveCount(0);
+  });
 });

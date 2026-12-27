@@ -16,6 +16,7 @@ from budbyte_api import worker
 from budbyte_api.commitments.capture import FoundTodo, capture
 from budbyte_api.commitments.service import CommitmentService
 from budbyte_api.commitments.types import NewCommitment
+from budbyte_api.memory.extract import Extraction
 from budbyte_api.models import Commitment
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
@@ -124,6 +125,17 @@ def test_several_todos_and_an_assumed_zone() -> None:
     assert note.startswith("📌 Added to your to-dos:\n• A\n• B\n(times in UTC")
 
 
+def test_a_todo_without_a_title_does_not_lose_the_memories() -> None:
+    raw = {
+        "memories": [{"kind": "fact", "content": "Allergic to nuts", "salience": 0.9}],
+        "commitments": [{"title": None}, "junk", {"title": "Call Sam"}],
+    }
+    found = Extraction.model_validate(raw)
+    assert [m.content for m in found.memories] == ["Allergic to nuts"]
+    assert [t.title for t in found.commitments] == ["Call Sam"]
+    assert Extraction.model_validate({"commitments": None}).commitments == []
+
+
 @pytest.mark.parametrize("handled", [True, False])
 async def test_the_ingest_job_adds_todos_unless_the_turn_did(
     settings: Settings,
@@ -148,6 +160,7 @@ async def test_the_ingest_job_adds_todos_unless_the_turn_did(
             return 0
 
         async def extract_and_store(self, _user: UUID, _text: str, **kw: Any) -> list[Any]:
+            assert kw["at"] == AT  # "tomorrow" counts from when it was said
             if kw["on_todos"] is not None:
                 await kw["on_todos"]([FoundTodo(title="Call Sam", date="2026-01-02")])
             return []

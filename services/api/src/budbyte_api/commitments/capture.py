@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 import structlog
+from pydantic import field_validator
 
 from budbyte_api.commitments.due import DueIn, resolve
 from budbyte_api.commitments.types import InvalidCommitment, NewCommitment
@@ -19,7 +20,12 @@ QUOTE_CHARS = 300
 
 
 class FoundTodo(DueIn):
-    title: str
+    title: str = ""  # lenient like the timing: the extractor drops items without one
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _title(cls, value: Any) -> str:
+        return value if isinstance(value, str) else ""
 
 
 class Adder(Protocol):

@@ -50,7 +50,7 @@ export function Onboarding({ telegram: tg, nudges }: { telegram: TelegramInfo; n
   const finish = async () => {
     setFinishing(true);
     setError(null);
-    const res = await actions.saveNudgePrefs({ ...nudges, tone, quietHours: quiet });
+    const res = await actions.saveNudgePrefs(nudges, { ...nudges, tone, quietHours: quiet });
     if (res.ok) {
       markOnboarded();
       router.push("/today");
