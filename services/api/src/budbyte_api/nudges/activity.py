@@ -5,9 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from budbyte_api.memory.store import encode_cursor
 from budbyte_api.models import Activity
 
 
@@ -34,6 +35,20 @@ async def add(
         )
     )
     await db.flush()
+
+
+async def page(
+    db: AsyncSession, user_id: UUID, *, limit: int, after: tuple[datetime, UUID] | None
+) -> tuple[list[Activity], str | None]:
+    """Newest first, and the cursor for the next page."""
+    stmt = select(Activity).where(Activity.user_id == user_id)
+    if after is not None:
+        stmt = stmt.where(tuple_(Activity.at, Activity.id) < after)
+    found = await db.scalars(stmt.order_by(Activity.at.desc(), Activity.id.desc()).limit(limit + 1))
+    rows = list(found)
+    kept = rows[:limit]
+    more = len(rows) > limit
+    return kept, encode_cursor(kept[-1].at, kept[-1].id) if more else None
 
 
 async def set_outcome(db: AsyncSession, user_id: UUID, ref_id: UUID, outcome: str) -> None:

@@ -24,9 +24,10 @@ from budbyte_api.commitments.types import (
     RepeatRule,
 )
 from budbyte_api.db import make_engine, session_factory
+from budbyte_api.memory.store import decode_cursor
 from budbyte_api.migrate import run_migrations
 from budbyte_api.models import Commitment
-from budbyte_api.nudges import index, prefs
+from budbyte_api.nudges import activity, index, prefs
 from budbyte_api.nudges.prefs import NudgePrefs
 from budbyte_api.redis_keys import RedisKeys
 
@@ -183,6 +184,22 @@ async def test_update_moves_the_nudge_and_ends_a_snooze(env: Env) -> None:
         assert undated.next_nudge_at is None
 
 
+async def test_a_repeat_follows_a_gained_or_lost_time(env: Env) -> None:
+    rule = RepeatRule(freq="daily", time="14:00")
+    row, _ = await env.add(due_at=DUE, due_kind="datetime", recurrence=rule)
+    midnight = NOW.replace(hour=0)
+
+    async def change(due_at: datetime, due_kind: str) -> Any:
+        due = {"due_at": due_at, "due_kind": due_kind}
+        async with env.sessions() as db, db.begin():
+            saved = await store.update(db, env.user, row.id, due, now=NOW, tz="UTC")
+            assert saved is not None
+            return saved.recurrence
+
+    assert await change(midnight, "date") == {"freq": "daily"}
+    assert await change(NOW + timedelta(hours=9), "datetime") == {"freq": "daily", "time": "18:00"}
+
+
 async def test_bad_changes_are_rejected(env: Env) -> None:
     row, _ = await env.add()
     await env.add("Pay rent")
@@ -308,3 +325,45 @@ async def test_reconcile_repairs_the_index(env: Env) -> None:
         f"c:{env.user}:{row.id}": index.score(DUE),
         f"k:{env.user}": index.score(checkin),
     }
+
+
+async def test_pages_cover_everything_once(env: Env) -> None:
+    ids = [(await env.add(f"T{i}"))[0].id for i in range(5)]  # all created at the same moment
+    for i, cid in enumerate(ids[:2]):
+        await env.complete(cid, NOW + timedelta(hours=i))
+    await env.add("Not mine", user=env.other)
+    async with env.sessions() as db:
+        seen: list[UUID] = []
+        after = None
+        while True:
+            rows, after = await store.page(db, env.user, done=False, limit=2, after=after)
+            seen += [r.id for r in rows]
+            if after is None:
+                break
+        assert sorted(seen) == sorted(ids[2:])
+        done, _ = await store.page(db, env.user, done=True, limit=5, after=None)
+        assert [r.id for r in done] == [ids[1], ids[0]]  # latest finished first
+
+
+async def test_todos_are_found_by_the_message_that_added_them(env: Env) -> None:
+    kept, _ = await env.add("A", source_message_id="m1")
+    done, _ = await env.add("B", source_message_id="m1")
+    await env.complete(done.id)
+    await env.add("C", source_message_id="m1", user=env.other)
+    async with env.sessions() as db:
+        rows = await store.from_messages(db, env.user, ["m1", "m2"])
+        assert [r.id for r in rows] == [kept.id]
+        assert await store.from_messages(db, env.user, []) == []
+
+
+async def test_activity_pages(env: Env) -> None:
+    async with env.sessions() as db, db.begin():
+        for i in range(3):
+            at = NOW + timedelta(minutes=i)
+            await activity.add(db, env.user, at=at, kind="nudge", title=f"N{i}", channel="web")
+        first, cursor = await activity.page(db, env.user, limit=2, after=None)
+        assert [r.title for r in first] == ["N2", "N1"]
+        assert cursor is not None
+        rest, end = await activity.page(db, env.user, limit=2, after=decode_cursor(cursor))
+        assert ([r.title for r in rest], end) == (["N0"], None)
+        assert await activity.page(db, env.other, limit=2, after=None) == ([], None)

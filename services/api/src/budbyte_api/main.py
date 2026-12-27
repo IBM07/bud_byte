@@ -26,8 +26,10 @@ from budbyte_api.migrate import run_migrations
 from budbyte_api.observability import init_sentry
 from budbyte_api.redis_conn import close, ping, redis_from_url
 from budbyte_api.redis_keys import RedisKeys
+from budbyte_api.routes import activity as activity_routes
 from budbyte_api.routes import auth, health, telegram
 from budbyte_api.routes import chat as chat_routes
+from budbyte_api.routes import commitments as commitment_routes
 from budbyte_api.routes import episodes as episode_routes
 from budbyte_api.routes import internal as internal_routes
 from budbyte_api.routes import memory as memory_routes
@@ -155,6 +157,8 @@ def create_app(
     app.include_router(memory_routes.router)
     app.include_router(profile_routes.router)
     app.include_router(episode_routes.router)
+    app.include_router(commitment_routes.router)
+    app.include_router(activity_routes.router)
     app.include_router(auth.router)
     app.include_router(chat_routes.router)
     app.add_middleware(OriginCheckMiddleware, web_origin=settings.web_origin)
