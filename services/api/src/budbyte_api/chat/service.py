@@ -173,8 +173,12 @@ class ChatService:
                 "trust": trust,
                 "timezone": timezone,
                 "at": at.isoformat(),
+                "reply_id": done.message_id,  # the reply a found to-do is added to
+                "todos": not done.todos_handled,
                 # Saved already, or a "forget ..." request that extraction would re-save.
-                "skip_extract": done.memory_saved or done.memory_mode == "forget",
+                "skip_extract": done.memory_saved
+                or done.memory_mode == "forget"
+                or (done.todos_handled and not done.other_facts),
             },
         )
 

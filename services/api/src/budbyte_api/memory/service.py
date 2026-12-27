@@ -9,7 +9,7 @@ path (ingest job and the explicit "remember this").
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -33,7 +33,7 @@ from budbyte_api.memory.config import (
     MIN_COS,
 )
 from budbyte_api.memory.episodes import EpisodeTracker, HistoryLoader, PgEpisodeStore
-from budbyte_api.memory.extract import extract, is_small_talk
+from budbyte_api.memory.extract import ExtractedMemory, extract, is_small_talk
 from budbyte_api.memory.profile import PgProfileStore, ProfileService
 from budbyte_api.memory.search import search, touch_memories
 from budbyte_api.memory.types import (
@@ -42,6 +42,7 @@ from budbyte_api.memory.types import (
     Kind,
     MemoryView,
     NewMemory,
+    OnTodos,
     Recalled,
     StoreOutcome,
     Trust,
@@ -134,8 +135,12 @@ class MemoryService:
         trust: Trust,
         lane: Lane,
         timezone: str = "UTC",
+        on_todos: OnTodos | None = None,
     ) -> list[Saved]:
         """Extract durable memories from one message and store them.
+
+        ``on_todos`` receives the to-dos the same call found, after the memories are stored.
+        Only for trusted text: someone else's words never become the user's to-dos.
 
         ``QuotaExhausted`` / ``AllProvidersFailed`` from extraction propagate: the caller
         decides (the ingest job skips, an explicit save tells the user). ``timezone`` is the user's
@@ -157,7 +162,7 @@ class MemoryService:
         if trusted_turn:
             existing = [h for h in existing if h.trust == "trusted"][:EXISTING_SHOWN]
         now = self._clock()
-        found = await extract(
+        extraction = await extract(
             self._gateway,
             text,
             existing,
@@ -165,6 +170,30 @@ class MemoryService:
             lane=lane,
             today=now.astimezone(zone_of(timezone)).date().isoformat(),
         )
+        saved = await self._store_found(
+            user_id,
+            extraction.memories,
+            channel=channel,
+            message_id=message_id,
+            trust=trust,
+            lane=lane,
+            now=now,
+        )
+        if on_todos is not None and trusted_turn and extraction.commitments:
+            await on_todos(extraction.commitments)
+        return saved
+
+    async def _store_found(
+        self,
+        user_id: UUID,
+        found: Sequence[ExtractedMemory],
+        *,
+        channel: Channel,
+        message_id: str | None,
+        trust: Trust,
+        lane: Lane,
+        now: datetime,
+    ) -> list[Saved]:
         if not found:
             return []
         items = [

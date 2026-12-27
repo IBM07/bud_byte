@@ -14,7 +14,8 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from budbyte_api.chat.service import ChatService
-from budbyte_api.db import session_factory
+from budbyte_api.commitments.service import CommitmentService
+from budbyte_api.db import session_factory, session_scope
 from budbyte_api.graphs import build_graph
 from budbyte_api.graphs.checkpointer import open_checkpointer
 from budbyte_api.graphs.state import Turn
@@ -74,8 +75,10 @@ async def build_chat_service(
         # ChatService. The memory layer uses UUIDs, the chat layer string ids.
         return await chat.history(str(user_id), limit)
 
+    todos = None
     memory = None
     if engine is not None and db_url:
+        todos = CommitmentService(session_scope(engine), redis, keys, _now)
         memory = MemoryService(
             session_factory(engine),
             gw,
@@ -87,7 +90,12 @@ async def build_chat_service(
             episode_gap_minutes=settings.episode_gap_minutes,
         )
     graph = build_graph(
-        gw, saver, canary=f"CANARY-{secrets.token_hex(8)}", clock=_now, memory=memory
+        gw,
+        saver,
+        canary=f"CANARY-{secrets.token_hex(8)}",
+        clock=_now,
+        memory=memory,
+        todos=todos,
     )
     chat = ChatService(graph, redis, keys, memory=memory)
     return chat, close

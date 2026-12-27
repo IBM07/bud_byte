@@ -12,6 +12,7 @@ def test_every_key_carries_the_prefix() -> None:
         k.nudge_sent("c", "c1", 5),
         k.nudge_count("u1", "2026-12-28"),
         k.todo_message(7, 5),
+        k.tg_reply("b1"),
         k.tg_update(5),
         k.tg_chat_rate(7),
         k.login_code("h"),

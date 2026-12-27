@@ -15,8 +15,10 @@ from uuid import UUID
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from budbyte_api import repo
 from budbyte_api.commitments import store
 from budbyte_api.commitments.types import NewCommitment, NudgeEntry
+from budbyte_api.memory.store import encode_cursor
 from budbyte_api.models import Commitment
 from budbyte_api.nudges import index, prefs
 from budbyte_api.redis_keys import RedisKeys
@@ -45,11 +47,28 @@ class CommitmentService:
             await index.set_checkin(self.redis, self.keys, user_id, checkin)
         return row, created
 
+    async def unfinished(self, user_id: UUID, *, limit: int) -> list[Commitment]:
+        async with self.scope() as db:
+            return await store.list_unfinished(db, user_id, limit=limit)
+
+    async def page(
+        self, user_id: UUID, *, done: bool, limit: int, after: tuple[datetime, UUID] | None
+    ) -> tuple[list[Commitment], str | None]:
+        async with self.scope() as db:
+            rows, last = await store.page(db, user_id, done=done, limit=limit, after=after)
+        return rows, encode_cursor(*last) if last is not None else None
+
+    async def zone_unconfirmed(self, user_id: UUID) -> bool:
+        """Times are read as UTC until the user's time zone is known."""
+        async with self.scope() as db:
+            user = await repo.get_user(db, user_id)
+        return user is not None and not user.timezone_confirmed
+
     async def update(
-        self, user_id: UUID, commitment_id: UUID, changes: dict[str, Any]
+        self, user_id: UUID, commitment_id: UUID, changes: dict[str, Any], *, tz: str | None = None
     ) -> Commitment | None:
         async with self.scope() as db:
-            row = await store.update(db, user_id, commitment_id, changes, now=self.now())
+            row = await store.update(db, user_id, commitment_id, changes, now=self.now(), tz=tz)
         await self._sync(user_id, row)
         return row
 

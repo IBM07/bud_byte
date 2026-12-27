@@ -53,6 +53,10 @@ class RedisKeys:
     def tg_update(self, update_id: int) -> str:
         return self._k("tg", "update", update_id)
 
+    def tg_reply(self, reply_id: str) -> str:
+        """Where a sent reply is on Telegram, so a to-do found later can be added to it."""
+        return self._k("tg", "reply", reply_id)
+
     def tg_turn_reply(self, update_id: int) -> str:
         """The finished reply and how much of it was sent, kept until delivery succeeds."""
         return self._k("tg", "reply", update_id)

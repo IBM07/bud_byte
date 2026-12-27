@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import case, delete, func, or_, select, text
+from sqlalchemy import case, delete, func, or_, select, text, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -166,6 +166,51 @@ async def list_unfinished(db: AsyncSession, user_id: UUID, *, limit: int) -> lis
     return list(rows)
 
 
+async def page(
+    db: AsyncSession,
+    user_id: UUID,
+    *,
+    done: bool,
+    limit: int,
+    after: tuple[datetime, UUID] | None,
+) -> tuple[list[Commitment], tuple[datetime, UUID] | None]:
+    """Unfinished ones newest first, or finished ones latest first; and where to go on."""
+    column = Commitment.completed_at if done else Commitment.created_at
+    stmt = select(Commitment).where(
+        Commitment.user_id == user_id,
+        Commitment.status == "done" if done else Commitment.status != "done",
+    )
+    if after is not None:
+        stmt = stmt.where(tuple_(column, Commitment.id) < after)
+    rows = list(
+        await db.scalars(stmt.order_by(column.desc(), Commitment.id.desc()).limit(limit + 1))
+    )
+    if len(rows) <= limit:
+        return rows, None
+    last = rows[limit - 1]
+    at = last.completed_at if done else last.created_at
+    assert at is not None
+    return rows[:limit], (at, last.id)
+
+
+async def from_messages(
+    db: AsyncSession, user_id: UUID, message_ids: Sequence[str]
+) -> list[Commitment]:
+    """Unfinished to-dos these messages added, oldest first."""
+    if not message_ids:
+        return []
+    rows = await db.scalars(
+        select(Commitment)
+        .where(
+            Commitment.user_id == user_id,
+            Commitment.source_message_id.in_(message_ids),
+            Commitment.status != "done",
+        )
+        .order_by(Commitment.created_at, Commitment.id)
+    )
+    return list(rows)
+
+
 async def list_due(
     db: AsyncSession, user_id: UUID, *, today: datetime, before: datetime, limit: int
 ) -> list[Commitment]:
@@ -219,10 +264,17 @@ async def _save(db: AsyncSession, row: Commitment, now: datetime) -> Commitment:
 
 
 async def update(
-    db: AsyncSession, user_id: UUID, commitment_id: UUID, changes: dict[str, Any], *, now: datetime
+    db: AsyncSession,
+    user_id: UUID,
+    commitment_id: UUID,
+    changes: dict[str, Any],
+    *,
+    now: datetime,
+    tz: str | None = None,
 ) -> Commitment | None:
     """Apply ``title``, ``context``, ``recurrence`` and/or ``due_at`` with ``due_kind``.
-    A new due date ends a snooze. None when it is not this user's."""
+    A new due date ends a snooze. With ``tz``, a repeat follows its to-do when that gains or
+    loses a time of day. None when it is not this user's."""
     row = await get(db, user_id, commitment_id, lock=True)
     if row is None:
         return None
@@ -235,6 +287,9 @@ async def update(
         rule = changes["recurrence"]
     elif due_at is None:
         rule = None  # nothing left to repeat from
+    elif rule and tz and due_kind != row.due_kind:
+        clock = due_at.astimezone(zone_of(tz)).strftime("%H:%M")
+        rule = rule.model_copy(update={"time": clock if due_kind == "datetime" else None})
     _check_due(due_at, due_kind)
     if "recurrence" in changes or (rule and due_kind != row.due_kind):
         _check_repeat(rule, due_kind)

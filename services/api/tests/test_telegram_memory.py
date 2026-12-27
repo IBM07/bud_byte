@@ -13,7 +13,7 @@ import pytest
 from budbyte_api import repo
 from budbyte_api.chat.telegram_reply import reply_to_message
 from budbyte_api.graphs import TurnDelta, TurnDone
-from budbyte_api.graphs.state import EpisodeCard, TurnAction
+from budbyte_api.graphs.state import EpisodeCard, ForgetAction, TurnAction
 from budbyte_api.models import User
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
@@ -311,7 +311,7 @@ async def test_commands_without_memory_say_the_database_is_down(env: Env) -> Non
 
 
 def _action(memory_id: UUID, label: str = "my old address") -> TurnAction:
-    return TurnAction(type="forget", memory_id=str(memory_id), label=label)
+    return ForgetAction(type="forget", memory_id=str(memory_id), label=label)
 
 
 async def test_reply_attaches_forget_buttons_to_the_last_part_only(env: Env) -> None:

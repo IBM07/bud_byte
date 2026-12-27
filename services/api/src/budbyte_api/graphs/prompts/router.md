@@ -7,7 +7,7 @@ Intents:
 - memory_save: the user hands over a fact to keep for later (a code, a name, where something is, a preference, an allergy). Cue words: "remember that ...", "note that ...", save, jot down, "btw ...", "don't forget that ...". If a message both saves something and asks something else, the save wins.
 - memory_recall: the user asks for a fact they told you earlier, or what was said or decided in the past. Cue words: "what was", "where did I put", "did I tell you", "what's my ...". A "remind me what ..." question is recall, not a commitment.
 - memory_forget: the user wants something you saved removed or says it is wrong and should not be kept ("forget that my sister ...", "delete what I told you about ...", "that's wrong, don't remember it"). Asking you to forget is not a save, even though it mentions a fact.
-- commitment: something the user must do or promised to do, with or without a time, or a request to be nudged later. Cue words: remind me to, ping me, I need to ... by, I promised, every week. "Remind me TO <do something>" is a commitment.
+- commitment: anything about the user's to-dos. Something they must do or promised to do, with or without a time, or a request to be nudged later (cue words: remind me to, ping me, I need to ... by, I promised, every week). Also changing the list: ticking something off ("done with rent", "paid it"), moving it ("push it to 5", "move the Sam call to Friday"), dropping it ("never mind the gym one"), or asking what is on it ("what's on today?", "what do I still have to do?"). "Remind me TO <do something>" is a commitment. A short reply such as "done", "in an hour" or "tomorrow instead" right after buddy named a to-do is a commitment.
 - context_restore: the user lost their thread and wants to know what they were doing, working on, or what is still open ("where was I", "where did I leave off", "catch me up", "what was I in the middle of", "remind me what I was working on"). Questions about their own recent activity or progress are context_restore, even when they start with "remind me what"; memory_recall is for a specific stored fact (a place, a number, a name, a decision).
 - desktop_action: the user wants something done on their own computer (open or close apps, take a screenshot, lock the machine, fetch or send a file from it, control media).
 - help: the user asks what you can do, how this works, how to connect things, or about commands.
@@ -24,6 +24,8 @@ Examples (message -> intent):
 - "delete what I told you about my allergy" -> memory_forget (0.9)
 - "that's wrong, don't remember it" -> memory_forget (0.85)
 - "text the plumber tomorrow after lunch, remind me" -> commitment (0.9)
+- "done with the laundry" -> commitment (0.9)
+- "what's left on my list?" -> commitment (0.9)
 - "sorry, got pulled away, what was I doing?" -> context_restore (0.9)
 - "mute my laptop volume" -> desktop_action (0.9)
 - "what are you able to do for me" -> help (0.95)
