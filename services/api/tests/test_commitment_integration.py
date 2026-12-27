@@ -219,8 +219,9 @@ async def test_checkin_queries(env: Env) -> None:
     quiet, _ = await env.add("someday")
     async with env.sessions() as db:
         end = NOW.replace(hour=0) + timedelta(days=1)
-        due = await store.list_due(db, env.user, before=end, limit=5)
-        assert [r.id for r in due] == [overdue.id, today.id]
+        start = NOW.replace(hour=0)
+        due = await store.list_due(db, env.user, today=start, before=end, limit=5)
+        assert [r.id for r in due] == [today.id, overdue.id]  # today is never crowded out
         assert await store.quiet_undated(db, env.user, now=NOW + timedelta(days=6)) is None
         found = await store.quiet_undated(db, env.user, now=NOW + timedelta(days=8))
         assert found is not None
@@ -251,6 +252,44 @@ async def test_a_zone_change_keeps_dates_and_moments(env: Env) -> None:
     assert b is not None
     assert a.due_at == datetime(2026, 12, 30, 5, 0, tzinfo=UTC)
     assert b.due_at == DUE
+
+
+async def test_ending_a_pause_early_releases_what_it_held(env: Env) -> None:
+    until = DUE + timedelta(days=30)
+    held, _ = await env.add("held", due_at=DUE, due_kind="datetime")
+    meant, _ = await env.add("meant for then", due_at=until, due_kind="datetime")
+    async with env.sessions() as db, db.begin():
+        await store.defer_nudge(db, env.user, held.id, until)
+    later = DUE + timedelta(days=1)
+    async with env.sessions() as db, db.begin():
+        entries = await store.release_paused(db, env.user, until, now=later)
+    assert [(e.commitment_id, e.at) for e in entries] == [(held.id, later)]
+    kept = await env.fetch(meant.id)
+    assert kept is not None
+    assert kept.next_nudge_at == until
+
+
+async def test_a_change_during_a_reconcile_is_not_overwritten(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    redis, keys = fakeredis.FakeAsyncRedis(decode_responses=True), RedisKeys("t:")
+    row, _ = await env.add(due_at=DUE, due_kind="datetime")
+    member = f"c:{env.user}:{row.id}"
+    moved, reads = DUE + timedelta(hours=2), 0
+
+    async def wanted(_db: Any) -> dict[str, int]:
+        nonlocal reads
+        reads += 1
+        if reads == 1:  # read, and then the user moves it before the index is written
+            await redis.zadd(keys.nudge_due(), {member: index.score(moved)})
+            return {member: index.score(DUE)}
+        return {member: index.score(moved)}
+
+    monkeypatch.setattr(index, "_wanted", wanted)
+    async with env.sessions() as db:
+        await index.reconcile(db, cast(Any, redis), keys)
+    assert reads == 2
+    assert await redis.zscore(keys.nudge_due(), member) == index.score(moved)
 
 
 async def test_reconcile_repairs_the_index(env: Env) -> None:

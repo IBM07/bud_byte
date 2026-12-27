@@ -52,6 +52,7 @@ class FakeDb:
     sessions: dict[str, SessionRow] = field(default_factory=dict[str, SessionRow])
     touched: list[str] = field(default_factory=list[str])
     moves: list[Any] = field(default_factory=list[Any])
+    zone_at_lock: str | None = None  # what another tab saved meanwhile
 
     def install(self, mp: pytest.MonkeyPatch) -> None:
         async def get_or_create(
@@ -131,6 +132,9 @@ class FakeDb:
             self.users[user_id].timezone = timezone
             self.users[user_id].timezone_confirmed = True
 
+        async def lock_timezone(_db: Any, user_id: UUID) -> str:
+            return self.zone_at_lock or self.users[user_id].timezone
+
         async def rebase(_db: Any, _uid: UUID, *, old_tz: str, new_tz: str, **_kw: Any) -> None:
             self.moves.append((old_tz, new_tz))
 
@@ -142,6 +146,7 @@ class FakeDb:
 
         for name, fn in {
             "set_timezone": set_timezone,
+            "lock_timezone": lock_timezone,
             "get_or_create_telegram_user": get_or_create,
             "link_identity": link,
             "create_session": create_session,
@@ -424,6 +429,14 @@ async def test_patch_me_saves_the_browser_time_zone(env: Env) -> None:
     assert r.json()["timezone"] == "Asia/Dubai"
     assert (await env.client.get("/me")).json()["timezone"] == "Asia/Dubai"
     assert env.db.moves == [("UTC", "Asia/Dubai"), "Asia/Dubai"]
+
+
+async def test_two_tabs_saving_the_same_zone_move_dates_once(env: Env) -> None:
+    await env.sign_in()
+    env.db.zone_at_lock = "Asia/Kolkata"  # the other tab won the lock first
+    r = await env.client.patch("/me", json={"timezone": "Asia/Kolkata"})
+    assert r.status_code == 200
+    assert env.db.moves == []
 
 
 async def test_a_user_really_on_utc_can_confirm_it(env: Env) -> None:

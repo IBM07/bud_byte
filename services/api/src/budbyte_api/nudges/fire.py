@@ -33,6 +33,7 @@ from budbyte_api.nudges.prefs import NudgePrefs, next_checkin
 from budbyte_api.nudges.templates import CHECKIN_ITEMS, checkin_text, nudge_text
 from budbyte_api.queue import Job
 from budbyte_api.redis_keys import RedisKeys
+from budbyte_api.telegram.client import TelegramRefusedError
 from budbyte_api.telegram.todo_buttons import Buttons, checkin_buttons, nudge_buttons
 from budbyte_api.timezones import zone_of
 
@@ -83,9 +84,13 @@ async def _deliver(
     ctx: FireContext, key: str, chat_id: int | None, text: str, buttons: Buttons, ids: list[UUID]
 ) -> _Sent:
     """Message the user (``chat_id`` None: web, where the chat turn is the message)."""
-    channel = "web" if chat_id is None else "telegram"
     if chat_id is not None:
-        await ctx.tg.send_message(chat_id, text, buttons=buttons)
+        try:
+            await ctx.tg.send_message(chat_id, text, buttons=buttons)
+        except TelegramRefusedError:  # blocked the bot, say: the chat thread still shows it
+            log.warning("nudge.telegram_refused")
+            chat_id = None
+    channel = "web" if chat_id is None else "telegram"
     record = {"text": text, "channel": channel, "ids": [str(i) for i in ids]}
     await ctx.redis.set(key, json.dumps(record), ex=SENT_TTL_SECONDS)
     return _Sent(text, channel, ids)
@@ -250,9 +255,12 @@ async def _send_checkin(
     if checkin_is_stale(planned, now, tz):
         log.info("checkin.skipped", reason="late")
         return None
-    tomorrow = local_start(now.astimezone(zone_of(tz)).date() + timedelta(days=1), tz)
+    day = now.astimezone(zone_of(tz)).date()
+    today, tomorrow = local_start(day, tz), local_start(day + timedelta(days=1), tz)
     async with ctx.scope() as db:
-        rows = await store.list_due(db, user.id, before=tomorrow, limit=CHECKIN_ITEMS + 1)
+        rows = await store.list_due(
+            db, user.id, today=today, before=tomorrow, limit=CHECKIN_ITEMS + 1
+        )
         quiet = await store.quiet_undated(db, user.id, now=now)
         chat_id = await _chat_id(db, user.id, settings)
     due = rows[:CHECKIN_ITEMS]

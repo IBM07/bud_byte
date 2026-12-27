@@ -24,6 +24,7 @@ from budbyte_api.db import db_now as engine_now
 from budbyte_api.db import make_engine, session_factory
 from budbyte_api.logging import configure_logging
 from budbyte_api.memory.jobs import handle_ingest
+from budbyte_api.nudges import index
 from budbyte_api.nudges.fire import FireContext, fire_checkin, fire_nudge
 from budbyte_api.nudges.ticker import run_ticker
 from budbyte_api.observability import init_sentry
@@ -74,7 +75,12 @@ async def _fire(ctx: CommandContext, chat: ChatService | None, job: Job) -> None
     fire = FireContext(
         ctx.session_scope, ctx.redis, ctx.keys, ctx.tg, chat, lambda: datetime.now(UTC)
     )
-    await (fire_nudge if job.get("type") == "nudge.fire" else fire_checkin)(fire, job)
+    try:
+        await (fire_nudge if job.get("type") == "nudge.fire" else fire_checkin)(fire, job)
+    except Exception:
+        if int(job.get("_attempts", 0)) + 1 >= MAX_ATTEMPTS:  # about to be dropped
+            await index.retry_later(ctx.redis, ctx.keys, job, now=fire.now().timestamp())
+        raise
 
 
 async def _ingest(ctx: CommandContext, chat: ChatService | None, job: Job) -> None:

@@ -13,6 +13,8 @@ from pydantic import BaseModel, Field
 from budbyte_api import repo
 from budbyte_api.auth.deps import current_user
 from budbyte_api.auth.rate import check_rate
+from budbyte_api.commitments import store
+from budbyte_api.commitments.types import NudgeEntry
 from budbyte_api.deps import Db
 from budbyte_api.llm.byok import (
     EncryptionNotConfiguredError,
@@ -168,8 +170,14 @@ async def put_nudges(
 ) -> NudgePrefs:
     """Replace all nudge settings; a field left out goes back to its default."""
     await check_rate(request, "nudges", str(user.id), NUDGE_SAVE_LIMIT)
-    at = await nudge_prefs.save(db, user.id, body, tz=user.timezone, now=datetime.now(UTC))
+    now = datetime.now(UTC)
+    held = (await nudge_prefs.load(db, user.id)).paused_until
+    at = await nudge_prefs.save(db, user.id, body, tz=user.timezone, now=now)
+    released: list[NudgeEntry] = []
+    if held is not None and held > now and (body.paused_until is None or body.paused_until < held):
+        released = await store.release_paused(db, user.id, held, now=now)
     # Background tasks run after the response, so after ``Db`` has committed.
     state = request.app.state
     background.add_task(index.set_checkin, state.redis, state.keys, user.id, at)
+    background.add_task(index.sync, state.redis, state.keys, user.id, released)
     return body

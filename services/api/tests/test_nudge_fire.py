@@ -29,7 +29,7 @@ from budbyte_api.nudges import index, prefs
 from budbyte_api.nudges.fire import FireContext, fire_checkin, fire_nudge
 from budbyte_api.nudges.prefs import NudgePrefs
 from budbyte_api.redis_keys import RedisKeys
-from budbyte_api.telegram.client import TelegramError
+from budbyte_api.telegram.client import TelegramError, TelegramRefusedError
 from budbyte_api.telegram.todo_buttons import answer_press, checkin_buttons, nudge_buttons
 
 DB_URL = os.environ.get("BUDBYTE_TEST_DATABASE_URL")
@@ -53,10 +53,13 @@ class World:
     sent: list[tuple[int, str, Any]] = field(default_factory=list[tuple[int, str, Any]])
     turns: dict[str, tuple[str, str]] = field(default_factory=dict[str, tuple[str, str]])
     fail_send: int = 0
+    blocked: bool = False
     busy: int = 0
 
     # Fake Telegram and fake thread.
     async def send_message(self, chat_id: int, text: str, *, buttons: Any = None) -> None:
+        if self.blocked:
+            raise TelegramRefusedError("bot was blocked by the user")
         if self.fail_send:
             self.fail_send -= 1
             raise TelegramError("down")
@@ -249,6 +252,16 @@ async def test_web_nudges_only_join_the_thread(w: World) -> None:
     await w.tick(DUE)
     assert w.sent == []
     [(_, channel)] = w.turns.values()
+    assert channel == "web"
+
+
+async def test_a_user_who_blocked_the_bot_still_sees_it_in_the_thread(w: World) -> None:
+    w.blocked = True
+    await w.add()
+    await w.tick(DUE)
+    assert w.sent == []
+    [(message, channel)] = w.turns.values()
+    assert message.endswith(": Call Sam")
     assert channel == "web"
 
 

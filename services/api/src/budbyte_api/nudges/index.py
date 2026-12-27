@@ -27,6 +27,7 @@ log = structlog.get_logger()
 
 DISPATCH_LIMIT = 50
 _RACE_RETRIES = 3
+RETRY_FOR_SECONDS = 6 * 3600
 
 _reconcile_wanted = False
 
@@ -99,6 +100,23 @@ async def set_checkin(redis: Redis, keys: RedisKeys, user_id: UUID, at: datetime
     await _write(redis, keys, {_checkin(user_id): at})
 
 
+async def retry_later(redis: Redis, keys: RedisKeys, job: Job, *, now: float) -> None:
+    """Put a job that keeps failing back on the index, so the next tick tries again: an outage
+    of a few minutes must not lose a nudge. Never overwrites a newer time. Never raises."""
+    due = int(job["due"])
+    if now - due > RETRY_FOR_SECONDS:
+        log.error("nudge.gave_up", type=job.get("type"))
+        return
+    user_id = UUID(str(job["user_id"]))
+    commitment_id = job.get("commitment_id")
+    member = _nudge(user_id, UUID(str(commitment_id))) if commitment_id else _checkin(user_id)
+    try:
+        await cast(Any, redis).zadd(keys.nudge_due(), {member: due}, nx=True)
+    except (RedisError, OSError) as exc:
+        log.warning("nudge.index_write_failed", error=type(exc).__name__)
+        request_reconcile()
+
+
 async def dispatch_due(
     redis: Redis, keys: RedisKeys, *, now: float, limit: int = DISPATCH_LIMIT
 ) -> int:
@@ -139,12 +157,33 @@ async def dispatch_due(
 
 
 async def reconcile(db: AsyncSession, redis: Redis, keys: RedisKeys) -> int:
-    """Make the index match Postgres. Returns how many entries it should hold."""
-    r = cast(Any, redis)
+    """Make the index match Postgres. Returns how many entries it should hold.
+
+    The index is watched while Postgres is read, so a change made meanwhile is never
+    overwritten with the older time; it is read again instead."""
     key = keys.nudge_due()
-    # Read the index first: an entry is written after its commit, so anything in it now that
-    # Postgres does not know about a moment later is stale, never merely new.
-    before: list[str] = await r.zrange(key, 0, -1)
+    for _ in range(_RACE_RETRIES):
+        async with redis.pipeline(transaction=True) as pipe:
+            p = cast(Any, pipe)
+            await p.watch(key)
+            before: list[str] = await p.zrange(key, 0, -1)
+            wanted = await _wanted(db)
+            stale = [m for m in before if m not in wanted]
+            p.multi()
+            if stale:
+                p.zrem(key, *stale)
+            if wanted:
+                p.zadd(key, wanted)
+            try:
+                await p.execute()
+            except WatchError:
+                continue
+        log.info("nudge.index_reconciled", entries=len(wanted), stale=len(stale))
+        return len(wanted)
+    raise WatchError("the due index kept changing")  # the ticker tries again soon
+
+
+async def _wanted(db: AsyncSession) -> dict[str, int]:
     wanted: dict[str, int] = {}
     nudges = await db.execute(
         select(Commitment.user_id, Commitment.id, Commitment.next_nudge_at).where(
@@ -162,10 +201,4 @@ async def reconcile(db: AsyncSession, redis: Redis, keys: RedisKeys) -> int:
     for user_id, at in checkins.all():
         assert at is not None
         wanted[_checkin(user_id)] = score(at)
-    stale = [m for m in before if m not in wanted]
-    if stale:
-        await r.zrem(key, *stale)
-    if wanted:
-        await r.zadd(key, wanted)
-    log.info("nudge.index_reconciled", entries=len(wanted), stale=len(stale))
-    return len(wanted)
+    return wanted

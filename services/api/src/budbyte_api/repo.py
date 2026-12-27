@@ -30,6 +30,13 @@ async def get_user(db: AsyncSession, user_id: UUID) -> User | None:
     return result.scalar_one_or_none()
 
 
+async def lock_timezone(db: AsyncSession, user_id: UUID) -> str:
+    """The user's saved zone, held until commit: two tabs saving a new zone at once must not
+    both move the same dates."""
+    stmt = select(User.timezone).where(User.id == user_id).with_for_update(key_share=True)
+    return (await db.execute(stmt)).scalar_one()
+
+
 async def set_timezone(db: AsyncSession, *, user_id: UUID, timezone: str) -> None:
     """Saving a zone also confirms it: until then times are read as UTC by default."""
     await db.execute(

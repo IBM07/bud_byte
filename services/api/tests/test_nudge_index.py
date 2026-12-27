@@ -7,7 +7,7 @@ import json
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import fakeredis
@@ -100,6 +100,19 @@ async def test_a_failed_write_asks_for_a_rebuild(keys: RedisKeys) -> None:
     await index.set_checkin(Down(), keys, uuid4(), DUE)  # type: ignore[arg-type]
     assert index.take_reconcile_request() is True
     assert index.take_reconcile_request() is False
+
+
+async def test_a_failing_job_goes_back_unless_moved_or_too_old(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys
+) -> None:
+    user, a, b = uuid4(), uuid4(), uuid4()
+    job: Any = {"type": "nudge.fire", "user_id": str(user), "due": int(T)}
+    await index.retry_later(fake_redis, keys, {**job, "commitment_id": str(a)}, now=T + 5)
+    await index.sync(fake_redis, keys, user, [NudgeEntry(b, DUE + timedelta(hours=1))])
+    await index.retry_later(fake_redis, keys, {**job, "commitment_id": str(b)}, now=T + 5)
+    await index.retry_later(fake_redis, keys, {**job, "type": "checkin.fire"}, now=T + 7 * 3600)
+    entries = await cast(Any, fake_redis).zrange(keys.nudge_due(), 0, -1, withscores=True)
+    assert entries == [(f"c:{user}:{a}", T), (f"c:{user}:{b}", T + 3600)]
 
 
 async def test_ticker_dispatches_reconciles_and_survives_errors(

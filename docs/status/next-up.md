@@ -2,11 +2,17 @@
 
 In order.
 
-1. **Phase 4 (commitments and nudges)**: in progress, tickets in `.scratch/phase-4-commitments/issues/`.
+1. **Phase 4 (commitments and nudges)**: T0 to T5 (nudge backend) built on `feat/phase-4-commitments`; next is T6 to T12. Tickets in `.scratch/phase-4-commitments/issues/`. Fix the data-losing Phase 3 bug (item 1 of [ticket 13](../../.scratch/phase-3-memory/issues/13-review-findings.md)) alongside T6.
 2. **Phase 3 follow-ups, parked:** skipped code/security reviews for the ambient recall change, prod smoke test, Phase 3 retro and close. Ticket: [../../.scratch/phase-3-memory/issues/12-ambient-followups.md](../../.scratch/phase-3-memory/issues/12-ambient-followups.md).
 3. **Phase 2 leftovers**, any time: optional provider and Langfuse keys (ticket 14, U1-U5); re-check mobile and dark mode.
 4. **Phase 5 ticket 14** quality pass (if the owner wants it before Phase 8).
 5. **Landing polish**, optional: re-run Lighthouse on the live page, measure on a real phone and a discrete GPU, sharper 3D on phones, the leftovers in [known-issues.md](known-issues.md).
+
+## Owner checklist before the Phase 4 deploy
+1. `render login` (the CLI session expired), then check that only `budbyte-api` uses the free hours.
+2. Render: confirm `BUDBYTE_CLOUDFLARE_ACCOUNT_ID` and `BUDBYTE_CLOUDFLARE_API_TOKEN` are set.
+3. QStash: put both signing keys on Render and create the 10-minute schedule ([../services/upstash.md](../services/upstash.md)). Stop if it asks for a card.
+4. Decide on PR #11 (UI quality pass, conflicts with `main`) before T10.
 
 ## Owner pre-merge checklist (Phase 3)
 Do these in order. Claude does the rest.

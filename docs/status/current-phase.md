@@ -8,7 +8,7 @@
 | 1 | Foundations | **Done 2026-11-29**: [phase-1-audit.md](phase-1-audit.md) |
 | 2 | Auth, LLM gateway, chat | **Done 2026-12-12**: [deploy log](deploy-log-2026-12-12.md) |
 | 3 | Memory | **Live 2026-12-16** (PR #19, PR #20); follow-ups parked in ticket 12 |
-| 4 | Commitments and nudges | **In progress** (T0 to T5 first) |
+| 4 | Commitments and nudges | **In progress**: T0 to T5 built, not merged or deployed; T6 to T12 next |
 | 5 | Design system and app UI | **Merged** (PR #4, 2026-11-28) on mock data. Open: ticket 14 quality pass |
 | 6 | Desktop daemon | Not started |
 | 7 | Self-improving loop and hardening | Not started |

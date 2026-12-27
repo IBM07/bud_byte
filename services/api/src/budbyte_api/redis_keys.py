@@ -45,6 +45,10 @@ class RedisKeys:
         """Nudges sent on the user's local ``day``; checked against their daily maximum."""
         return self._k("nudge", "count", user_id, day)
 
+    def todo_message(self, chat_id: int, message_id: int) -> str:
+        """The latest text and buttons of an edited nudge, for a second press on it."""
+        return self._k("nudge", "message", chat_id, message_id)
+
     # --- telegram webhook ---
     def tg_update(self, update_id: int) -> str:
         return self._k("tg", "update", update_id)

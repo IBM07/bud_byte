@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, or_, select, text
+from sqlalchemy import case, delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -167,10 +167,12 @@ async def list_unfinished(db: AsyncSession, user_id: UUID, *, limit: int) -> lis
 
 
 async def list_due(
-    db: AsyncSession, user_id: UUID, *, before: datetime, limit: int
+    db: AsyncSession, user_id: UUID, *, today: datetime, before: datetime, limit: int
 ) -> list[Commitment]:
-    """Open commitments due before ``before`` (overdue ones included), oldest due first, plus
-    any whose snooze ended without a nudge (see ``fold``)."""
+    """Open commitments due from ``today`` until ``before``, with those whose snooze ended
+    without a nudge (see ``fold``), then overdue ones, newest first: a pile of old to-dos must
+    not crowd out what matters now."""
+    current = or_(Commitment.due_at >= today, Commitment.snoozed_until.is_not(None))
     rows = await db.scalars(
         select(Commitment)
         .where(
@@ -178,7 +180,12 @@ async def list_due(
             Commitment.status == "open",
             or_(Commitment.due_at < before, Commitment.snoozed_until.is_not(None)),
         )
-        .order_by(Commitment.due_at.asc().nulls_last(), Commitment.id)
+        .order_by(
+            case((current, 0), else_=1),
+            case((current, Commitment.due_at)).asc().nulls_last(),
+            Commitment.due_at.desc(),
+            Commitment.id,
+        )
         .limit(limit)
     )
     return list(rows)
@@ -358,6 +365,29 @@ async def defer_nudge(
     if row is not None and row.status != "done":
         row.next_nudge_at = until
         await db.flush()
+
+
+async def release_paused(
+    db: AsyncSession, user_id: UUID, paused_until: datetime, *, now: datetime
+) -> list[NudgeEntry]:
+    """Nudges held back until the end of a pause that is now over early: due at once. One that
+    was really meant for that moment stays."""
+    rows = await db.scalars(
+        select(Commitment)
+        .where(
+            Commitment.user_id == user_id,
+            Commitment.status != "done",
+            Commitment.next_nudge_at == paused_until,
+            func.coalesce(Commitment.snoozed_until, Commitment.due_at) < paused_until,
+        )
+        .with_for_update()
+    )
+    entries: list[NudgeEntry] = []
+    for row in rows:
+        row.next_nudge_at = now
+        entries.append(NudgeEntry(row.id, now))
+    await db.flush()
+    return entries
 
 
 async def fold(db: AsyncSession, user_id: UUID, commitment_id: UUID) -> None:

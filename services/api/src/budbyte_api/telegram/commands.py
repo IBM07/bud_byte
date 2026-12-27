@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
@@ -35,6 +36,7 @@ DbNow = Callable[[], Awaitable[datetime]]
 LOGIN_PREFIX = "login_"
 CALLBACK_PREFIX = "login:"
 CANCEL = "no"
+TODO_MESSAGE_TTL_SECONDS = 24 * 3600
 
 CONFIRM_LOGIN = "Someone is signing in to BudByte on the web."
 CONFIRM_LINK = (
@@ -233,12 +235,22 @@ async def _todo_press(ctx: CommandContext, job: Job, chat_id: int) -> None:
         await ctx.tg.send_message(chat_id, DB_DOWN)
         return
     line = await todo_buttons.answer_press(ctx.session_scope, service, job)
-    await _apply_edit(ctx, job, chat_id, todo_buttons.compose_edit(job, line), line)
+    # A press carries the message as it was when tapped. After a quick second tap that is out
+    # of date, so the last edit is kept and built upon.
+    key = ctx.keys.todo_message(chat_id, int(job["message_id"]))
+    saved = await ctx.redis.get(key)
+    if saved is not None:
+        job = {**job, **json.loads(saved)}
+    edit = todo_buttons.compose_edit(job, line)
+    if await _apply_edit(ctx, job, chat_id, edit, line):
+        state = {"message_text": edit.text, "message_buttons": edit.buttons or []}
+        await ctx.redis.set(key, json.dumps(state), ex=TODO_MESSAGE_TTL_SECONDS)
 
 
 async def _apply_edit(
     ctx: CommandContext, job: Job, chat_id: int, edit: memory_buttons.Edit, line: str
-) -> None:
+) -> bool:
+    """True when the message itself was edited."""
     try:
         if edit.buttons:
             await ctx.tg.edit_message_text(
@@ -248,9 +260,10 @@ async def _apply_edit(
             await ctx.tg.edit_message_text(chat_id, int(job["message_id"]), edit.text)
     except TelegramError:  # too old to edit: say it in a new message
         await ctx.tg.send_message(chat_id, line)
-        return
+        return False
     if edit.followup:
         await ctx.tg.send_message(chat_id, edit.followup)
+    return True
 
 
 async def _sign_in(ctx: CommandContext, job: Job, chat_id: int, code: str) -> str:

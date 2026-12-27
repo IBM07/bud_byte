@@ -179,9 +179,12 @@ async def update_me(
     user: Annotated[User, Depends(current_user)],
     db: Db,
 ) -> Me:
-    if body.timezone != user.timezone:
+    old = user.timezone
+    if body.timezone != old:
+        old = await repo.lock_timezone(db, user.id)
+    if body.timezone != old:
         now = datetime.now(UTC)
-        await rebase_dates(db, user.id, old_tz=user.timezone, new_tz=body.timezone, now=now)
+        await rebase_dates(db, user.id, old_tz=old, new_tz=body.timezone, now=now)
         at = await prefs.reschedule_checkin(db, user.id, tz=body.timezone, now=now)
         if at is not None:  # runs after the commit
             state = request.app.state
