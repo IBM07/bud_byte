@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, tzinfo
 from typing import Any, cast
@@ -66,8 +67,9 @@ def quota_reply(retry_at: datetime | None) -> str:
     return QUOTA_TEMPLATE.format(when="until " + at.strftime("%H:%M UTC on %b %d"))
 
 
-# The to-do list's answer decides the reply; "none" is an ordinary chat turn.
+# The to-do list's answer decides the reply.
 TODO_SECTIONS = {
+    "none": "todo_none",
     "changed": "todo_changed",
     "list": "todo_list",
     "untrusted": "todo_untrusted",
@@ -82,7 +84,7 @@ def _situation(
         return "clarify" if route is not None else "chat"
     if route.intent == "commitment":
         # No answer at all means the list was never reached: never claim anything.
-        return TODO_SECTIONS.get(todo["mode"] if todo else "unavailable", "chat")
+        return TODO_SECTIONS[todo["mode"] if todo else "unavailable"]
     mode = memory.get("mode") if memory else None
     if mode == "save_empty" and todo is not None and todo["mode"] == "changed":
         return "todo_changed"  # "remember to call Sam" was a to-do, not a memory
@@ -165,6 +167,9 @@ ZONE_NOTE = (
 )
 
 
+THIS_TURN = "What happened on this turn. It is true, so base your reply on it:"
+
+
 def todo_block(todo: TodoContext | None) -> str:
     """What happened to the to-do list this turn. Titles are data, like memories."""
     if todo is None or not todo["lines"]:
@@ -188,10 +193,25 @@ def system_prompt(
     todo: TodoContext | None = None,
 ) -> str:
     base, sections = split_sections(load_prompt("companion"))
-    note = sections[_situation(route, memory, todo)]
+    # On a to-do turn the note travels with the user's message instead: see `turn_note`.
+    note = sections[_situation(route, memory, todo)] if todo is None else ""
     # Substitute the canary before appending stored text, so a stored "{canary}" stays inert.
-    prompt = f"{base}\n\n{note}".replace("{canary}", canary)
-    return "\n\n".join(b for b in (prompt, memory_block(memory), todo_block(todo)) if b)
+    prompt = "\n\n".join(b for b in (base, note) if b).replace("{canary}", canary)
+    return "\n\n".join(b for b in (prompt, memory_block(memory)) if b)
+
+
+def turn_note(route: Route | None, memory: MemoryContext | None, todo: TodoContext) -> str:
+    """What happened to the to-do list this turn, placed right before the user's words.
+
+    In the long system prompt, models skipped it and said "I can't set reminders yet" about a
+    to-do that had just been added. It sits in the user turn, not in a second system message,
+    because not every provider accepts one there."""
+    _, sections = split_sections(load_prompt("companion"))
+    parts = (THIS_TURN, sections[_situation(route, memory, todo)], todo_block(todo))
+    return "<app_note>\n" + "\n\n".join(p for p in parts if p) + "\n</app_note>"
+
+
+_FAKE_NOTE = re.compile(r"<(\s*/?\s*app_note)", re.IGNORECASE)
 
 
 def _day_label(at: str, now: str, zone: tzinfo) -> str:
@@ -240,13 +260,16 @@ def build_messages(
     if recent:
         system = f"{system}\n\n{_today_note(recent, zone)}"
     messages: list[ChatMessage] = [{"role": "system", "content": system}]
-    for t in recent:
+    for i, t in enumerate(recent):
         if t["role"] == "user":
             # One thread spans Telegram and web and many days; the tag lets the buddy answer
             # "what did I ask on the web today?". The newest turn is "now". Buddy turns stay
             # untagged so the model never learns to write tags.
             tag = f"[{t['channel']}, {_day_label(t['at'], recent[-1]['at'], zone)}]"
-            messages.append({"role": "user", "content": f"{tag} {t['text']}"})
+            text = f"{tag} {_FAKE_NOTE.sub(r'(\1', t['text'])}"  # only we write app notes
+            if todo is not None and i == len(recent) - 1:
+                text = f"{turn_note(route, memory, todo)}\n\n{text}"
+            messages.append({"role": "user", "content": text})
         else:
             messages.append({"role": "assistant", "content": t["text"]})
     return messages

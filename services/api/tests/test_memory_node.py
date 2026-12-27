@@ -145,8 +145,9 @@ async def test_a_todo_in_a_save_mentions_an_assumed_zone() -> None:
     gw.route = Route(intent="memory_save", confidence=0.9)
     async for _ in run_turn(node_graph, user_id=USER, channel="telegram", text="remember to call"):
         pass
-    assert "Call Sam" in _system(gw)
-    assert "/timezone" in _system(gw)
+    note = gw.by_task("agent")[-1].messages[-1]["content"]  # to-do results sit in the user turn
+    assert "Call Sam" in note
+    assert "/timezone" in note
 
 
 async def test_save_confirms_and_marks_memory_saved() -> None:

@@ -13,7 +13,7 @@ Every query filters on the user.
 ## Getting a to-do out of a message
 | Path | When | What happens |
 |---|---|---|
-| Asked for ("remind me to…", "move the Sam call to Friday", "done with rent") | The router says `commitment` | `graphs/commitments.py` makes the changes before the reply. The reply may only confirm the lines that node wrote |
+| Asked for ("remind me to…", "move the Sam call to Friday", "done with rent") | The router says `commitment` | `graphs/commitments.py` makes the changes before the reply. The reply may only confirm the lines that node wrote. Those lines go in an `<app_note>` right before the user's words (`turn_note` in `graphs/companion.py`): in the long system prompt, models skipped them and denied changes that had been made |
 | In passing ("I'll call Sam tomorrow") | Any other message | The background memory job finds it in the same model call as the memories (`commitments/capture.py`). The Telegram reply gets a 📌 line and Undo; the web chip shows up on the next refresh |
 
 - **Dates:** the model only reports the words' day, clock or offset. `commitments/due.py` works out the moment, in the user's zone.
