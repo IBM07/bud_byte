@@ -8,7 +8,7 @@
 | 1 | Foundations | **Done 2026-11-29**: [phase-1-audit.md](phase-1-audit.md) |
 | 2 | Auth, LLM gateway, chat | **Done 2026-12-12**: [deploy log](deploy-log-2026-12-12.md) |
 | 3 | Memory | **Live 2026-12-16** (PR #19, PR #20); follow-ups parked in ticket 12 |
-| 4 | Commitments and nudges | **Built, not merged or deployed**: T0 to T11 done; T12 waits for the owner's battle test ([../commitments/README.md](../commitments/README.md)) |
+| 4 | Commitments and nudges | **Built, not merged or deployed**: T0 to T10 done; T11 (evals) waits for missing recordings; T12 waits for the owner's battle test. What is left: [../open-work/01-finish-phase-4.md](../open-work/01-finish-phase-4.md) ([../commitments/README.md](../commitments/README.md)) |
 | 5 | Design system and app UI | **Merged** (PR #4, 2026-11-28) on mock data. Open: ticket 14 quality pass |
 | 6 | Desktop daemon | Not started |
 | 7 | Self-improving loop and hardening | Not started |
