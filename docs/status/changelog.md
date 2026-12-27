@@ -6,6 +6,9 @@ Newest first. One entry per increment.
 - **Phase 4 started** (`feat/phase-4-commitments`): spec, 13 tickets, [ADR 0009](../adr/0009-nudge-scheduler.md), glossary terms.
 - **Injection eval gate is green again** (0 of 38): re-recorded on the main providers, with no prompt change. The earlier failure came from the last-resort model.
 
+- **Nudge backend built (T1 to T5), not deployed:** to-dos table and rules (migration 0004), nudge settings and confirmed time zones, the Redis due index with a one-minute ticker, the signed `POST /internal/tick`, and sending nudges and check-ins with working buttons. No chat capture or web screens yet (T6 to T12).
+- **Fixed a live Phase 3 bug (ships with Phase 4):** saving a profile proposal could fail after a few on one database connection, because Postgres could not match the partial index once it cached the plan.
+
 ## 2026-12-16
 - **Phase 3 deployed by hand** (`render deploys create ... --commit cbac4cb`), because `autoDeployTrigger: checksPass` does not deploy while the Evals job is red. `/readyz` ok; no smoke-test chat.
 - **Ambient recall is precise** (`feat/phase-3-ambient-recall`, [ADR 0008](../adr/0008-ambient-recall-reranker.md)): a plain "hi" no longer brings up a remembered fact. Small talk recalls nothing; other chat turns rerank 8 candidates with Cloudflare's free `bge-reranker-base` and keep at most 3 scoring 0.01 or more; if the reranker fails the turn gets no memories. New ambient eval (60 messages; CI gate: false surfacing <= 5%, hits >= 80%) and three companion small-talk rows. Chat turns take about 0.6 to 1.3 s longer. Phase 4 nudges untouched.

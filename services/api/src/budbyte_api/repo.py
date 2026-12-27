@@ -52,6 +52,17 @@ async def user_by_telegram(db: AsyncSession, tg_id: int) -> User | None:
     return await _user_by_identity(db, "telegram", str(tg_id))
 
 
+async def telegram_chat_id(db: AsyncSession, user_id: UUID) -> int | None:
+    """Where to message the user first. A private chat's id is the user's own Telegram id."""
+    subject = await db.scalar(
+        select(Identity.subject)
+        .where(Identity.user_id == user_id, Identity.kind == "telegram")
+        .order_by(Identity.created_at, Identity.id)
+        .limit(1)
+    )
+    return int(subject) if subject is not None else None
+
+
 async def get_or_create_telegram_user(
     db: AsyncSession,
     *,

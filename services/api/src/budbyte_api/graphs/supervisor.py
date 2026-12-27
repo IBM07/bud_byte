@@ -214,6 +214,18 @@ async def run_turn(
     )
 
 
+async def append_turn(graph: Graph, user_id: str, turn: Turn) -> None:
+    """Add one finished turn without running the graph. Does nothing if it is there already.
+    The caller holds the user's turn lock."""
+    config = thread_config(user_id)
+    snapshot = await graph.aget_state(config)
+    messages: list[Turn] = snapshot.values.get("messages", []) if snapshot.values else []
+    if any(t["id"] == turn["id"] for t in messages):
+        return
+    # As the companion, the last node: the thread is left finished, with nothing to resume.
+    await graph.aupdate_state(config, {"messages": [turn]}, as_node="companion")
+
+
 async def history(graph: Graph, user_id: str, limit: int = 50) -> list[Turn]:
     snapshot = await graph.aget_state(thread_config(user_id))
     messages: list[Turn] = snapshot.values.get("messages", []) if snapshot.values else []

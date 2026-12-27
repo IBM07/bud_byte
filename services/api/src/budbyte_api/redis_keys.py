@@ -37,6 +37,14 @@ class RedisKeys:
         """ZSET of nudges and check-ins -> due time (unix seconds). Rebuildable from Postgres."""
         return self._k("nudge", "due")
 
+    def nudge_sent(self, kind: str, ident: str, due: int) -> str:
+        """The text of a nudge or check-in already delivered, so a retried job never repeats it."""
+        return self._k("nudge", "sent", kind, ident, due)
+
+    def nudge_count(self, user_id: str, day: str) -> str:
+        """Nudges sent on the user's local ``day``; checked against their daily maximum."""
+        return self._k("nudge", "count", user_id, day)
+
     # --- telegram webhook ---
     def tg_update(self, update_id: int) -> str:
         return self._k("tg", "update", update_id)

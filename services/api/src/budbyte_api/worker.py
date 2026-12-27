@@ -8,7 +8,7 @@ import signal
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import partial
 
 import sentry_sdk
@@ -24,6 +24,7 @@ from budbyte_api.db import db_now as engine_now
 from budbyte_api.db import make_engine, session_factory
 from budbyte_api.logging import configure_logging
 from budbyte_api.memory.jobs import handle_ingest
+from budbyte_api.nudges.fire import FireContext, fire_checkin, fire_nudge
 from budbyte_api.nudges.ticker import run_ticker
 from budbyte_api.observability import init_sentry
 from budbyte_api.queue import (
@@ -54,6 +55,8 @@ async def handle_job(job: Job, *, ctx: CommandContext, chat: ChatService | None 
         await reply_to_message(ctx, chat, job)
     elif kind == "tg.callback":
         await handle_callback(ctx, job)
+    elif kind in ("nudge.fire", "checkin.fire"):
+        await _fire(ctx, chat, job)
     elif kind == "memory.ingest":
         await _ingest(ctx, chat, job)
     elif kind == "episode.summarize":
@@ -62,6 +65,16 @@ async def handle_job(job: Job, *, ctx: CommandContext, chat: ChatService | None 
         await _propose_profile(chat, job)
     else:
         log.warning("worker.unknown_job", type=kind)
+
+
+async def _fire(ctx: CommandContext, chat: ChatService | None, job: Job) -> None:
+    if ctx.session_scope is None:
+        log.warning("worker.database_unavailable", type=job.get("type"))
+        return
+    fire = FireContext(
+        ctx.session_scope, ctx.redis, ctx.keys, ctx.tg, chat, lambda: datetime.now(UTC)
+    )
+    await (fire_nudge if job.get("type") == "nudge.fire" else fire_checkin)(fire, job)
 
 
 async def _ingest(ctx: CommandContext, chat: ChatService | None, job: Job) -> None:

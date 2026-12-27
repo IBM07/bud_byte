@@ -83,6 +83,13 @@ async def ensure(db: AsyncSession, user_id: UUID, *, tz: str, now: datetime) -> 
     return at if created is not None else None
 
 
+async def next_checkin_at(
+    db: AsyncSession, user_id: UUID, *, lock: bool = False
+) -> datetime | None:
+    stmt = select(NudgeSettings.next_checkin_at).where(NudgeSettings.user_id == user_id)
+    return await db.scalar(stmt.with_for_update() if lock else stmt)
+
+
 async def set_next_checkin(db: AsyncSession, user_id: UUID, at: datetime | None) -> None:
     await db.execute(
         update(NudgeSettings).where(NudgeSettings.user_id == user_id).values(next_checkin_at=at)

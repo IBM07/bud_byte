@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,7 +29,9 @@ from budbyte_api.commitments.types import (
 from budbyte_api.models import Commitment
 from budbyte_api.timezones import zone_of
 
-QUIET_AFTER = timedelta(days=7)
+# Half a day short of a week: check-ins jitter, and the seventh one must still count.
+QUIET_AFTER = timedelta(days=6, hours=12)
+PAST_GRACE = timedelta(hours=2)  # a due time just missed still gets its nudge
 
 
 def clean_title(title: str) -> str:
@@ -52,6 +54,12 @@ def nudge_time(row: Commitment) -> datetime | None:
     if row.status == "snoozed":
         return row.snoozed_until
     return row.due_at if row.due_kind == "datetime" else None
+
+
+def _upcoming(row: Commitment, now: datetime, grace: timedelta = PAST_GRACE) -> datetime | None:
+    """``nudge_time``, unless it has long passed: then the check-in mentions it."""
+    at = nudge_time(row)
+    return at if at is not None and at > now - grace else None
 
 
 def entry(row: Commitment) -> NudgeEntry:
@@ -81,7 +89,8 @@ async def _insert(db: AsyncSession, values: dict[str, Any]) -> UUID | None:
         .values(**values)
         .on_conflict_do_nothing(
             index_elements=[Commitment.user_id, Commitment.dedupe_key],
-            index_where=Commitment.status != "done",
+            # Literal SQL: a bound value stops a cached plan from matching the partial index.
+            index_where=text("status <> 'done'"),
         )
         .returning(Commitment.id)
     )
@@ -109,7 +118,9 @@ async def create(
         "due_kind": new.due_kind,
         "status": "open",
         "recurrence": new.recurrence.model_dump(exclude_none=True) if new.recurrence else None,
-        "next_nudge_at": new.due_at if new.due_kind == "datetime" else None,
+        "next_nudge_at": new.due_at
+        if new.due_kind == "datetime" and new.due_at and new.due_at > now - PAST_GRACE
+        else None,
         "dedupe_key": key,
         "created_at": now,
         "updated_at": now,
@@ -158,15 +169,16 @@ async def list_unfinished(db: AsyncSession, user_id: UUID, *, limit: int) -> lis
 async def list_due(
     db: AsyncSession, user_id: UUID, *, before: datetime, limit: int
 ) -> list[Commitment]:
-    """Open commitments due before ``before`` (overdue ones included), oldest due first."""
+    """Open commitments due before ``before`` (overdue ones included), oldest due first, plus
+    any whose snooze ended without a nudge (see ``fold``)."""
     rows = await db.scalars(
         select(Commitment)
         .where(
             Commitment.user_id == user_id,
             Commitment.status == "open",
-            Commitment.due_at < before,
+            or_(Commitment.due_at < before, Commitment.snoozed_until.is_not(None)),
         )
-        .order_by(Commitment.due_at, Commitment.id)
+        .order_by(Commitment.due_at.asc().nulls_last(), Commitment.id)
         .limit(limit)
     )
     return list(rows)
@@ -190,11 +202,10 @@ async def quiet_undated(db: AsyncSession, user_id: UUID, *, now: datetime) -> Co
 
 
 async def _save(db: AsyncSession, row: Commitment, now: datetime) -> Commitment:
-    row.next_nudge_at = nudge_time(row)
+    """Write the row. On ``DuplicateCommitment`` the caller must roll the transaction back."""
     row.updated_at = now
     try:
-        async with db.begin_nested():
-            await db.flush()
+        await db.flush()
     except IntegrityError as exc:
         raise DuplicateCommitment from exc
     return row
@@ -225,8 +236,10 @@ async def update(
     row.recurrence = rule.model_dump(exclude_none=True) if rule else None
     if "context" in changes:
         row.context = _short(changes["context"])
-    if "due_at" in changes and row.status == "snoozed":
+    if "due_at" in changes and row.status != "done":
         row.status, row.snoozed_until = "open", None
+        # Only a new time re-arms the nudge: renaming an already nudged to-do must not.
+        row.next_nudge_at = _upcoming(row, now)
     row.dedupe_key = dedupe_key(title, due_at)
     return await _save(db, row, now)
 
@@ -238,7 +251,7 @@ async def snooze(
     row = await get(db, user_id, commitment_id, lock=True)
     if row is None or row.status == "done":
         return None
-    row.status, row.snoozed_until = "snoozed", until
+    row.status, row.snoozed_until, row.next_nudge_at = "snoozed", until, until
     return await _save(db, row, now)
 
 
@@ -252,7 +265,8 @@ async def complete(
         return None
     if row.status == "done":
         return row, None
-    row.status, row.completed_at, row.snoozed_until = "done", now, None
+    row.status, row.completed_at = "done", now
+    row.snoozed_until = row.next_nudge_at = None
     await _save(db, row, now)  # first: the next occurrence may need this one's dedupe slot
     if not row.recurrence:
         return row, None
@@ -302,6 +316,7 @@ async def reopen(
         )
         row.next_id = None
     row.status, row.completed_at = "open", None
+    row.next_nudge_at = _upcoming(row, now, timedelta())
     return await _save(db, row, now), removed
 
 
@@ -330,9 +345,28 @@ async def mark_nudged(
         row.nudge_count += 1
         if row.next_nudge_at is not None and row.next_nudge_at <= now:
             row.next_nudge_at = None
-        if row.status == "snoozed" and row.snoozed_until and row.snoozed_until <= now:
+        if row.snoozed_until is not None and row.snoozed_until <= now:
             row.status, row.snoozed_until = "open", None
     await db.flush()
+
+
+async def defer_nudge(
+    db: AsyncSession, user_id: UUID, commitment_id: UUID, until: datetime
+) -> None:
+    """Try the nudge again later. The due time the user sees does not change."""
+    row = await get(db, user_id, commitment_id, lock=True)
+    if row is not None and row.status != "done":
+        row.next_nudge_at = until
+        await db.flush()
+
+
+async def fold(db: AsyncSession, user_id: UUID, commitment_id: UUID) -> None:
+    """Drop the nudge and leave it to the next check-in. A finished snooze reopens but keeps
+    ``snoozed_until``, which is how ``list_due`` finds it even without a due date."""
+    row = await get(db, user_id, commitment_id, lock=True)
+    if row is not None and row.status != "done":
+        row.status, row.next_nudge_at = "open", None
+        await db.flush()
 
 
 def rebased(due_at: datetime, old_tz: str, new_tz: str) -> datetime:

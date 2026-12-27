@@ -16,6 +16,11 @@ MODULES = [
     "budbyte_api.memory.store",
     "budbyte_api.graphs.memory",
     "budbyte_api.graphs.supervisor",
+    "budbyte_api.commitments.service",
+    "budbyte_api.nudges.fire",
+    "budbyte_api.nudges.index",
+    "budbyte_api.telegram.todo_buttons",
+    "budbyte_api.telegram.commands",
 ]
 
 

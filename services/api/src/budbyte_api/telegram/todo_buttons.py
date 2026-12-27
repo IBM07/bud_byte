@@ -1,0 +1,154 @@
+"""The buttons under nudges and check-ins, and what a press does.
+
+Every press is scoped to the pressing user, resolved with a lookup that never creates one, so
+a forwarded button cannot touch anyone else's to-dos. Titles are never logged."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any
+from uuid import UUID
+
+from budbyte_api import repo
+from budbyte_api.commitments import store
+from budbyte_api.commitments.recurrence import local_start
+from budbyte_api.commitments.service import CommitmentService
+from budbyte_api.commitments.types import DuplicateCommitment
+from budbyte_api.models import Commitment
+from budbyte_api.nudges import activity
+from budbyte_api.nudges.templates import when_text
+from budbyte_api.queue import Job
+from budbyte_api.telegram.memory_buttons import Edit
+from budbyte_api.telegram.text import TG_MESSAGE_LIMIT
+from budbyte_api.timezones import zone_of
+
+if TYPE_CHECKING:  # commands imports this module, so a runtime import would be circular
+    from budbyte_api.telegram.commands import SessionScope
+
+TODO_PREFIX = "todo:"
+DONE, SNOOZE, TOMORROW, KEEP, DROP = "d", "s", "t", "k", "x"
+SNOOZE_FOR = timedelta(hours=1)
+LABEL_CHARS = 40
+
+GONE = "That to-do is already gone."
+ALREADY_DONE = "Already done ✅"
+CLASH = "You already have that one for tomorrow."
+
+Buttons = list[list[tuple[str, str]]]
+
+
+def _data(action: str, commitment_id: UUID) -> str:
+    return f"{TODO_PREFIX}{action}:{commitment_id}"
+
+
+def nudge_buttons(commitment_id: UUID) -> Buttons:
+    return [
+        [
+            ("Done ✅", _data(DONE, commitment_id)),
+            ("Snooze 1h", _data(SNOOZE, commitment_id)),
+            ("Tomorrow", _data(TOMORROW, commitment_id)),
+        ]
+    ]
+
+
+def _label(title: str) -> str:
+    return title if len(title) <= LABEL_CHARS else title[: LABEL_CHARS - 1].rstrip() + "…"
+
+
+def checkin_buttons(due: Sequence[Commitment], quiet: Commitment | None) -> Buttons:
+    rows: Buttons = [[(f"✅ {_label(row.title)}", _data(DONE, row.id))] for row in due]
+    if quiet is not None:
+        rows.append(
+            [
+                ("Keep", _data(KEEP, quiet.id)),
+                ("Done ✅", _data(DONE, quiet.id)),
+                ("Drop", _data(DROP, quiet.id)),
+            ]
+        )
+    return rows
+
+
+def _parse(data: str) -> tuple[str, UUID] | None:
+    action, _, raw = data.removeprefix(TODO_PREFIX).partition(":")
+    try:
+        return action, UUID(raw)
+    except ValueError:
+        return None
+
+
+def _tomorrow(row: Commitment, now: datetime, tz: str) -> dict[str, Any]:
+    """Tomorrow, at the same local time if it had one."""
+    zone = zone_of(tz)
+    day = now.astimezone(zone).date() + timedelta(days=1)
+    if row.due_kind == "datetime" and row.due_at is not None:
+        clock = row.due_at.astimezone(zone).time()
+        return {"due_at": datetime.combine(day, clock, zone), "due_kind": "datetime"}
+    return {"due_at": local_start(day, tz), "due_kind": "date"}
+
+
+async def answer_press(scope: SessionScope, service: CommitmentService, job: Job) -> str:
+    """Do what the pressed ``todo:`` button says. Returns the status line for the user."""
+    parsed = _parse(str(job.get("data") or ""))
+    async with scope() as db:
+        user = await repo.user_by_telegram(db, int(job.get("from_id") or job["chat_id"]))
+        row = await store.get(db, user.id, parsed[1]) if user and parsed else None
+    if user is None or parsed is None or row is None:
+        return GONE
+    action, title, tz, now = parsed[0], row.title, user.timezone, service.now()
+    if row.status == "done":
+        return ALREADY_DONE
+    if action == KEEP:
+        return f"Keeping it: {title}"
+    if action == DROP:
+        await service.remove(user.id, row.id)
+        return f"Dropped: {title}"
+    if action == DONE:
+        done = await service.complete(user.id, row.id, tz=tz)
+        if done is None:
+            return GONE
+        await _outcome(scope, user.id, row.id, "done")
+        following = done[1]
+        if following is None or following.due_at is None:
+            return f"Done: {title} ✅"
+        when = when_text(following.due_at, following.due_kind, now, tz)
+        return f"Done: {title} ✅ Next: {when}"
+    if action == SNOOZE:
+        until = now + SNOOZE_FOR
+        if await service.snooze(user.id, row.id, until) is None:
+            return GONE
+        await _outcome(scope, user.id, row.id, "snoozed")
+        return f"Snoozed until {when_text(until, 'datetime', now, tz)}: {title}"
+    if action == TOMORROW:
+        try:
+            moved = await service.update(user.id, row.id, _tomorrow(row, now, tz))
+        except DuplicateCommitment:
+            return CLASH
+        if moved is None or moved.due_at is None:
+            return GONE
+        await _outcome(scope, user.id, row.id, "snoozed")
+        return f"Moved to {when_text(moved.due_at, moved.due_kind, now, tz)}: {title}"
+    return GONE
+
+
+async def _outcome(scope: SessionScope, user_id: UUID, ref_id: UUID, outcome: str) -> None:
+    async with scope() as db:
+        await activity.set_outcome(db, user_id, ref_id, outcome)
+
+
+def compose_edit(job: Job, line: str) -> Edit:
+    """Add the status line and take away the pressed to-do's buttons, keeping the others."""
+    original = job.get("message_text")
+    if original is None:
+        return Edit(line, None)
+    parsed = _parse(str(job.get("data") or ""))
+    saved: list[list[list[str]]] = job.get("message_buttons") or []
+    rows: Buttons = []
+    for row in saved:
+        kept = [(t, d) for t, d in row if parsed is None or not d.endswith(str(parsed[1]))]
+        if kept:
+            rows.append(kept)
+    extended = f"{original}\n\n{line}"
+    if len(extended) <= TG_MESSAGE_LIMIT:
+        return Edit(extended, rows or None)
+    return Edit(str(original), rows or None, followup=line)

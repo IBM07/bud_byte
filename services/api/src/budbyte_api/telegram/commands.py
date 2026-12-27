@@ -6,7 +6,7 @@ import contextlib
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -15,10 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from budbyte_api import repo
 from budbyte_api.auth import codes
+from budbyte_api.commitments.service import CommitmentService
 from budbyte_api.queue import Job
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
-from budbyte_api.telegram import memory_buttons
+from budbyte_api.telegram import memory_buttons, todo_buttons
 from budbyte_api.telegram.client import TelegramClient, TelegramError
 from budbyte_api.telegram.text import split_message
 
@@ -176,6 +177,9 @@ async def handle_callback(ctx: CommandContext, job: Job) -> None:
     if data.startswith((memory_buttons.MEMORY_PREFIX, memory_buttons.PROFILE_PREFIX)):
         await _memory_press(ctx, job, chat_id)
         return
+    if data.startswith(todo_buttons.TODO_PREFIX):
+        await _todo_press(ctx, job, chat_id)
+        return
     if not data.startswith(CALLBACK_PREFIX):
         return
     code, sep, choice = data.removeprefix(CALLBACK_PREFIX).rpartition(":")
@@ -214,7 +218,27 @@ async def _memory_press(ctx: CommandContext, job: Job, chat_id: int) -> None:
     press = await memory_buttons.answer_press(ctx.session_scope, ctx.memory, job)
     if press is None:
         return
-    edit = memory_buttons.compose_edit(job, press)
+    await _apply_edit(ctx, job, chat_id, memory_buttons.compose_edit(job, press), press.line)
+
+
+def commitment_service(ctx: CommandContext) -> CommitmentService | None:
+    if ctx.session_scope is None:
+        return None
+    return CommitmentService(ctx.session_scope, ctx.redis, ctx.keys, lambda: datetime.now(UTC))
+
+
+async def _todo_press(ctx: CommandContext, job: Job, chat_id: int) -> None:
+    service = commitment_service(ctx)
+    if service is None or ctx.session_scope is None:
+        await ctx.tg.send_message(chat_id, DB_DOWN)
+        return
+    line = await todo_buttons.answer_press(ctx.session_scope, service, job)
+    await _apply_edit(ctx, job, chat_id, todo_buttons.compose_edit(job, line), line)
+
+
+async def _apply_edit(
+    ctx: CommandContext, job: Job, chat_id: int, edit: memory_buttons.Edit, line: str
+) -> None:
     try:
         if edit.buttons:
             await ctx.tg.edit_message_text(
@@ -223,7 +247,7 @@ async def _memory_press(ctx: CommandContext, job: Job, chat_id: int) -> None:
         else:
             await ctx.tg.edit_message_text(chat_id, int(job["message_id"]), edit.text)
     except TelegramError:  # too old to edit: say it in a new message
-        await ctx.tg.send_message(chat_id, press.line)
+        await ctx.tg.send_message(chat_id, line)
         return
     if edit.followup:
         await ctx.tg.send_message(chat_id, edit.followup)

@@ -92,6 +92,16 @@ async def test_create_is_idempotent_until_done(env: Env) -> None:
     assert third.id != first.id
 
 
+async def test_creating_works_with_a_cached_plan(env: Env) -> None:
+    """Postgres switches to a generic plan after a few runs; the upsert must survive it."""
+    async with env.sessions() as db, db.begin():
+        await db.execute(text("SET LOCAL plan_cache_mode = force_generic_plan"))
+        new = NewCommitment("Pay rent", "web", "manual")
+        first, created = await store.create(db, env.user, new, now=NOW)
+        again, repeated = await store.create(db, env.user, new, now=NOW)
+    assert (created, repeated, again.id) == (True, False, first.id)
+
+
 async def test_concurrent_creates_make_one_row(env: Env) -> None:
     got = await asyncio.gather(*(env.add("Pay rent") for _ in range(4)))
     assert len({row.id for row, _ in got}) == 1

@@ -9,6 +9,8 @@ def test_every_key_carries_the_prefix() -> None:
         k.processing("w1"),
         k.workers(),
         k.nudge_due(),
+        k.nudge_sent("c", "c1", 5),
+        k.nudge_count("u1", "2026-12-28"),
         k.tg_update(5),
         k.tg_chat_rate(7),
         k.login_code("h"),
