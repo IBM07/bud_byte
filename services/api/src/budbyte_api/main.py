@@ -29,6 +29,7 @@ from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.routes import auth, health, telegram
 from budbyte_api.routes import chat as chat_routes
 from budbyte_api.routes import episodes as episode_routes
+from budbyte_api.routes import internal as internal_routes
 from budbyte_api.routes import memory as memory_routes
 from budbyte_api.routes import profile as profile_routes
 from budbyte_api.routes import settings as settings_routes
@@ -149,6 +150,7 @@ def create_app(
     )
     app.include_router(health.router)
     app.include_router(telegram.router)
+    app.include_router(internal_routes.router)
     app.include_router(settings_routes.router)
     app.include_router(memory_routes.router)
     app.include_router(profile_routes.router)
