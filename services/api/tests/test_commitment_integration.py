@@ -1,0 +1,213 @@
+"""Commitment store against real Postgres. Runs in CI; skipped without BUDBYTE_TEST_* env."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import uuid
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+from budbyte_api.commitments import store
+from budbyte_api.commitments.types import (
+    DuplicateCommitment,
+    InvalidCommitment,
+    NewCommitment,
+    RepeatRule,
+)
+from budbyte_api.db import make_engine, session_factory
+from budbyte_api.migrate import run_migrations
+from budbyte_api.models import Commitment
+
+DB_URL = os.environ.get("BUDBYTE_TEST_DATABASE_URL")
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not DB_URL, reason="integration env not configured"),
+]
+NOW = datetime(2026, 12, 28, 9, 0, tzinfo=UTC)  # a Monday
+DUE = NOW + timedelta(hours=5)
+
+
+@dataclass
+class Env:
+    engine: AsyncEngine
+    sessions: async_sessionmaker[AsyncSession]
+    user: UUID
+    other: UUID
+
+    async def add(self, title: str = "Call Sam", **kw: Any) -> tuple[Commitment, bool]:
+        base: dict[str, Any] = {"title": title, "source_channel": "web", "origin": "manual"}
+        user = kw.pop("user", self.user)
+        async with self.sessions() as db, db.begin():
+            return await store.create(db, user, NewCommitment(**{**base, **kw}), now=NOW)
+
+    async def fetch(self, cid: UUID) -> Commitment | None:
+        async with self.sessions() as db:
+            return await store.get(db, self.user, cid)
+
+    async def complete(self, cid: UUID, now: datetime = NOW) -> Any:
+        async with self.sessions() as db, db.begin():
+            return await store.complete(db, self.user, cid, now=now, tz="UTC")
+
+
+@pytest.fixture
+async def env() -> AsyncIterator[Env]:
+    assert DB_URL
+    await run_migrations(DB_URL)
+    engine = make_engine(DB_URL)
+    ids = [uuid.uuid4(), uuid.uuid4()]
+    async with engine.begin() as conn:
+        for uid in ids:
+            await conn.execute(
+                text("INSERT INTO users (id, display_name) VALUES (:u, 'todo-it')"), {"u": uid}
+            )
+    try:
+        yield Env(engine, session_factory(engine), ids[0], ids[1])
+    finally:
+        async with engine.begin() as conn:
+            await conn.execute(text("DELETE FROM users WHERE id = ANY(:ids)"), {"ids": ids})
+        await engine.dispose()
+
+
+async def test_create_is_idempotent_until_done(env: Env) -> None:
+    first, created = await env.add(due_at=DUE, due_kind="datetime")
+    assert created
+    assert first.next_nudge_at == DUE
+    again, created = await env.add("call  sam", due_at=DUE, due_kind="datetime")
+    assert (again.id, created) == (first.id, False)
+    await env.complete(first.id)
+    third, created = await env.add(due_at=DUE, due_kind="datetime")
+    assert created
+    assert third.id != first.id
+
+
+async def test_concurrent_creates_make_one_row(env: Env) -> None:
+    got = await asyncio.gather(*(env.add("Pay rent") for _ in range(4)))
+    assert len({row.id for row, _ in got}) == 1
+    assert sum(created for _, created in got) == 1
+
+
+async def test_everything_is_scoped_to_the_user(env: Env) -> None:
+    row, _ = await env.add()
+    async with env.sessions() as db, db.begin():
+        assert await store.get(db, env.other, row.id) is None
+        assert await store.update(db, env.other, row.id, {"title": "x"}, now=NOW) is None
+        assert await store.snooze(db, env.other, row.id, DUE, now=NOW) is None
+        assert await store.complete(db, env.other, row.id, now=NOW, tz="UTC") is None
+        assert await store.reopen(db, env.other, row.id, now=NOW) is None
+        assert await store.remove(db, env.other, row.id) is False
+        await store.mark_nudged(db, env.other, [row.id], now=NOW)
+        assert await store.list_unfinished(db, env.other, limit=10) == []
+    kept = await env.fetch(row.id)
+    assert kept is not None
+    assert (kept.title, kept.status, kept.nudge_count) == ("Call Sam", "open", 0)
+
+
+async def test_a_repeat_creates_exactly_one_next_occurrence(env: Env) -> None:
+    rule = RepeatRule(freq="daily", time="14:00")
+    row, _ = await env.add("Take pills", due_at=DUE, due_kind="datetime", recurrence=rule)
+    results = await asyncio.gather(*(env.complete(row.id) for _ in range(3)))
+    following = [nxt for _, nxt in results if nxt is not None]
+    assert len(following) == 1
+    assert following[0].due_at == DUE + timedelta(days=1)
+    assert following[0].next_nudge_at == DUE + timedelta(days=1)
+
+
+async def test_an_overdue_repeat_skips_the_missed_days(env: Env) -> None:
+    rule = RepeatRule(freq="daily", time="14:00")
+    row, _ = await env.add("Take pills", due_at=DUE, due_kind="datetime", recurrence=rule)
+    _, nxt = await env.complete(row.id, NOW + timedelta(days=3))
+    assert nxt.due_at == DUE + timedelta(days=3)
+
+
+async def test_reopen_removes_the_untouched_next_occurrence(env: Env) -> None:
+    rule = RepeatRule(freq="daily", time="14:00")
+    row, _ = await env.add("Take pills", due_at=DUE, due_kind="datetime", recurrence=rule)
+    _, nxt = await env.complete(row.id)
+    async with env.sessions() as db, db.begin():
+        got = await store.reopen(db, env.user, row.id, now=NOW)
+    assert got is not None
+    assert got[1] == nxt.id
+    assert (got[0].status, got[0].next_nudge_at) == ("open", DUE)
+    assert await env.fetch(nxt.id) is None
+
+
+async def test_reopen_refuses_to_duplicate(env: Env) -> None:
+    row, _ = await env.add("Pay rent")
+    await env.complete(row.id)
+    await env.add("Pay rent")
+    with pytest.raises(DuplicateCommitment):
+        async with env.sessions() as db, db.begin():
+            await store.reopen(db, env.user, row.id, now=NOW)
+
+
+async def test_update_moves_the_nudge_and_ends_a_snooze(env: Env) -> None:
+    row, _ = await env.add(due_at=DUE, due_kind="datetime")
+    later = DUE + timedelta(days=1)
+    async with env.sessions() as db, db.begin():
+        snoozed = await store.snooze(db, env.user, row.id, DUE + timedelta(hours=1), now=NOW)
+        assert snoozed is not None
+        assert (snoozed.status, snoozed.next_nudge_at) == ("snoozed", DUE + timedelta(hours=1))
+    async with env.sessions() as db, db.begin():
+        moved = await store.update(
+            db, env.user, row.id, {"due_at": later, "due_kind": "datetime"}, now=NOW
+        )
+        assert moved is not None
+        assert (moved.status, moved.snoozed_until, moved.next_nudge_at) == ("open", None, later)
+    async with env.sessions() as db, db.begin():
+        undated = await store.update(
+            db, env.user, row.id, {"due_at": None, "due_kind": "none"}, now=NOW
+        )
+        assert undated is not None
+        assert undated.next_nudge_at is None
+
+
+async def test_bad_changes_are_rejected(env: Env) -> None:
+    row, _ = await env.add()
+    await env.add("Pay rent")
+    async with env.sessions() as db, db.begin():
+        with pytest.raises(InvalidCommitment):
+            await store.update(db, env.user, row.id, {"due_at": DUE, "due_kind": "none"}, now=NOW)
+        with pytest.raises(InvalidCommitment):
+            await store.update(
+                db, env.user, row.id, {"recurrence": RepeatRule(freq="daily")}, now=NOW
+            )
+    with pytest.raises(DuplicateCommitment):
+        async with env.sessions() as db, db.begin():
+            await store.update(db, env.user, row.id, {"title": "pay rent"}, now=NOW)
+
+
+async def test_mark_nudged_clears_only_what_is_due(env: Env) -> None:
+    row, _ = await env.add(due_at=DUE, due_kind="datetime")
+    async with env.sessions() as db, db.begin():
+        await store.mark_nudged(db, env.user, [row.id], now=NOW)  # mentioned early
+    kept = await env.fetch(row.id)
+    assert kept is not None
+    assert (kept.next_nudge_at, kept.nudge_count) == (DUE, 1)
+    async with env.sessions() as db, db.begin():
+        await store.mark_nudged(db, env.user, [row.id], now=DUE)
+    kept = await env.fetch(row.id)
+    assert kept is not None
+    assert (kept.next_nudge_at, kept.nudge_count) == (None, 2)
+
+
+async def test_checkin_queries(env: Env) -> None:
+    today, _ = await env.add("today", due_at=DUE, due_kind="datetime")
+    overdue, _ = await env.add("late", due_at=NOW - timedelta(days=2), due_kind="date")
+    await env.add("tomorrow", due_at=NOW + timedelta(days=1), due_kind="date")
+    quiet, _ = await env.add("someday")
+    async with env.sessions() as db:
+        end = NOW.replace(hour=0) + timedelta(days=1)
+        due = await store.list_due(db, env.user, before=end, limit=5)
+        assert [r.id for r in due] == [overdue.id, today.id]
+        assert await store.quiet_undated(db, env.user, now=NOW + timedelta(days=6)) is None
+        found = await store.quiet_undated(db, env.user, now=NOW + timedelta(days=8))
+        assert found is not None
+        assert found.id == quiet.id
