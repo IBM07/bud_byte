@@ -5,7 +5,7 @@
 - Remote control: the user must be able to leave the PC and control EVERYTHING from Telegram on their phone (memory, tasks, nudges, desktop actions). Treat Telegram as a first-class client, not an add-on.
 - Clients: Windows desktop app (+ local desktop daemon), web app, Telegram bot.
 - Backend: HOSTED Python service (FastAPI + LangGraph multi-agent, tool calling, RAG). Local-run mode for users comes after launch.
-- Name: BudByte. Repo: `IBM07/bud_byte` (public). Plan: `~/.claude/plans/you-are-s-senior-greedy-zebra.md`. Work ONE phase at a time; stop and report after each.
+- Name: BudByte. Repo: `IBM07/bud_byte` (public). Phase map: `docs/status/current-phase.md` (the original master plan file is lost); each phase has a spec in `.scratch/<phase>/spec.md`. Work ONE phase at a time; stop and report after each.
 - LLMs: only via `budbyte_api.llm.gateway` (ADR 0002). Chain: Groq, Gemini, Mistral, OpenRouter :free, NVIDIA NIM, Cloudflare Workers AI. Cerebras (trial only) and GitHub Models (retired) are NOT free. Never hard-code one provider. Thin in-house gateway, not LiteLLM: ADR 0004. Web login: ADR 0005.
 - Hosting: Render free (api + in-process worker) + Upstash Redis + Neon Postgres/pgvector + Vercel web (ADR 0001). Live details (URLs, IDs, env vars): `docs/services/README.md`. Production values: `.env.prod` (gitignored). Docs keep one home per fact: `docs/status/README.md`.
 - Shared Redis: production uses the dev Upstash database; every key carries `BUDBYTE_REDIS_KEY_PREFIX` (`prod:` / `dev:`). A local worker is OK only with a non-prod prefix; test Telegram locally with the dev bot via `budbyte-dev-poll`, never by pointing the dev bot webhook at a local api. Details: `docs/services/upstash.md`.
@@ -33,6 +33,7 @@ Single-context: `GLOSSARY.md` + `docs/adr/` at the root, created lazily. See `do
 - Git flow: `feat/*` branch -> local gates + /code-review + /security-review -> commit -> USER pushes -> draft PR early (integration tests run only in CI) -> CI + CodeRabbit (`.coderabbit.yaml`; no auto review under 10 stars, tick "Trigger review") -> resolve -> squash-merge.
 
 ## Process levels
+- New phase: plan mode first. If it is off when a whole new phase starts, remind the owner to turn it on; never for work inside an approved phase.
 - Feature (new behaviour, >1 file, any agent/LLM/UI/security change): full spine below.
 - Small fix (typo, copy, config, one-file bug with an obvious cause): skip brainstorm/plan; still write a failing test first when it's a bug, verify, and review the diff.
 
