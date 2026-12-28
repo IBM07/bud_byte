@@ -11,6 +11,14 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 | 3 | Changing quiet hours does not release a held nudge | Medium: a nudge comes hours late | Open |
 | 4 | "I'll remind you in 2 minutes" during quiet hours | Medium: a promise it won't keep | Open |
 | 5 | A to-do mentioned in passing loses "next week" | Low: saved without a date | Open |
+| 6 | Web chat hides the newest message behind the typing box | High: you can't see the reply without scrolling | Open, cause found in code |
+| 7 | On a narrow screen the to-do card in chat hides the to-do's name | Medium: you can't see what was saved | Open, cause found in code |
+| 8 | A dropped Redis connection makes a request fail | Medium: rare, but a wake-up call failed | Open, seen in the logs |
+| 9 | The landing FAQ says BudByte hasn't launched | Medium: it is wrong, and people's data is real | Open, owner picks the words |
+| 10 | "Where was I?" lists things BudByte can't do as loose ends | Low | Open |
+| 11 | Edit is hidden inside the "Move" button on To-dos | Low: hard to find | Open |
+| 12 | The Devices preview gives real-looking pairing steps | Low: the steps lead nowhere | Open |
+| 13 | Screen readers hear "1 to-dos" | Low | Open |
 
 Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-ai-providers-and-quota.md)), memory bugs from Phase 3 ([03](03-phase-3-leftovers.md)).
 
@@ -46,7 +54,54 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 - **Cause:** `parse_commitment.md` says "next week" is next Monday; the background prompt (`extract_memory.md`) has no such rule, and the `extract_commitment` eval set has no such row.
 - **Next step:** add the rule and eval rows. This changes a prompt shared with memory, so about 93 rows need recording again (shared quota, ask first).
 
+## 6. Web chat hides the newest message behind the typing box
+- **Seen:** 2026-12-28, website test with Claude in Chrome, desktop-size window. After sending, the page stopped about 206 px short of the end; after a reload, about 257 px short, with the last message and its reply out of view.
+- **Cause (from the code, not yet reproduced in a test):** the chat scrolls an end marker to the bottom of the window (`endRef.scrollIntoView({ block: "end" })` in `chat/chat-thread.tsx`), but the typing box is sticky and covers that same space. The suggestion chips make the box taller when no reply is running, which fits the bigger gap after a reload.
+- **Next step:** scroll far enough to clear the typing box, also when its height changes. First a failing Playwright test: the newest reply is fully above the typing box after a send and after a reload, on desktop and phone sizes.
+
+## 7. On a narrow screen the to-do card in chat hides the to-do's name
+- **Seen:** same test, 390 px wide frame. The card for "Water the plants" showed only "To-do…" and the time.
+- **Cause (from the code):** in `CapturedChip` (`chat/chat-thread.tsx`) only the name may shrink; the "To-do:" label comes first and the time and pencil never shrink, so the name disappears.
+- **Next step:** let the card wrap to two lines on narrow screens, name first. Check a long name with a date and a time.
+
+## 8. A dropped Redis connection makes a request fail
+- **Seen:** live logs, 2026-12-28. `worker.redis_unavailable` at 6:50 pm and 8:24 pm IST, `nudge.tick_failed` at 8:25 pm, and at 8:30 pm the QStash call to `/internal/tick` got a 500 (`ConnectionError: Connection lost`). The next call, 10 minutes later, was fine.
+- **Effect:** small for nudges, because the worker looks again every minute. Not proven, but likely: any other request that uses Redis at such a moment, such as a chat message, can fail the same way.
+- **Suspected cause:** Upstash closes a quiet connection and the app finds out only when it uses it (`redis_conn.py`).
+- **Next step:** reconnect and retry once when the connection turns out to be dead, without ever running a command twice that must run once (such as queueing a job). Make `/internal/tick` answer 503 instead of crashing. Test with a connection that is cut between two calls.
+
+## 9. The landing FAQ says BudByte hasn't launched
+- **Seen:** same test. "Can I use it today?" answers that BudByte hasn't launched and the preview uses sample data. Signed-in people now save real data. The "Try the preview" buttons say the same thing.
+- **Next step:** the owner decides what the page should promise, then change `landing/faq.tsx`, `landing/closer.tsx` and `landing/story/story.tsx`.
+
+## 10. "Where was I?" lists things BudByte can't do as loose ends
+- **Seen:** same test. After "lock my laptop" and an honest "coming soon", Today listed "Lock laptop" under "Loose ends".
+- **Suspected cause:** `episode_summary.md` never says to leave out a request that BudByte already turned down.
+- **Next step:** add that rule and an eval row. Changes a prompt, so recordings are needed (shared quota, ask first).
+
+## 11. Edit is hidden inside the "Move" button on To-dos
+- **Seen:** same test. Edit is in the menu of the calendar button, whose label is "Move" (`MoveMenu` in `todos/todo-board.tsx`).
+- **Next step:** open the edit form by clicking the to-do's name, or give Edit its own button.
+
+## 12. The Devices preview gives real-looking pairing steps
+- **Seen:** same test. Settings marks Devices "Preview only", but "Pair a new device" shows a code and says to send `/pair` on Telegram. That code is made up and pairing is not built (Phase 6).
+- **Next step:** disable the button or say "Coming later" in the box (`settings/devices-section.tsx`).
+
+## 13. Screen readers hear "1 to-dos"
+- **Seen:** same test. The column count label always uses the plural (`todos/todo-board.tsx`).
+- **Next step:** say "1 to-do".
+
+## Not tested yet on the live site
+The website test on 2026-12-28 stopped changing things halfway, so these are still open. "Not tested" does not mean broken.
+- [ ] To-dos: save an edit, drag, tick, delete, repeat every day
+- [ ] Memory: save an edit, forget, pin
+- [ ] Settings: pause and resume nudges, export
+- [ ] A real phone (narrow layouts were checked only in a 390 px frame)
+- [ ] The live Telegram bot: move, tick, forget, `/where`, `/profile`
+- [ ] The morning after: a nudge and the check-in with the PC off
+
 ## Checked and fine
+- 2026-12-28, website test: landing, Today, Memory search, Activity, Approvals, Settings and Status all open and look right, narrow layout included. The four chat messages got correct replies, all from the main models with no failed attempts (live logs).
 - 2026-12-28: `memory.post_turn_failed step=touch` appeared after every chat turn on the owner's PC, because the database is far away. The live logs have none after the first chat turn. Look again after a few days of use.
 - 2026-12-28: QStash reaches `/internal/tick` (200 at 5:20 pm IST).
 
