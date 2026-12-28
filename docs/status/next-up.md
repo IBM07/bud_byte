@@ -2,20 +2,11 @@
 
 In order. Details and steps for unfinished work: [../open-work/README.md](../open-work/README.md).
 
-1. **Finish Phase 4**: T12: the owner checklist below, then merge, deploy and retro. PR #21. The rest of [Phase 3 ticket 13](../../.scratch/phase-3-memory/issues/13-review-findings.md) (items 2 to 7) is still open.
+1. **Close Phase 4** (live since 2026-12-28): the live issues in [../open-work/production-issues.md](../open-work/production-issues.md), then the retro. Items 2 to 7 of [Phase 3 ticket 13](../../.scratch/phase-3-memory/issues/13-review-findings.md) are still open.
 2. **Phase 3 follow-ups, parked:** skipped code/security reviews for the ambient recall change, prod smoke test, Phase 3 retro and close. Ticket: [../../.scratch/phase-3-memory/issues/12-ambient-followups.md](../../.scratch/phase-3-memory/issues/12-ambient-followups.md).
 3. **Phase 2 leftovers**, any time: optional provider and Langfuse keys (ticket 14, U1-U5); re-check mobile and dark mode.
 4. **Phase 5 ticket 14** quality pass (if the owner wants it before Phase 8).
 5. **Landing polish**, optional: re-run Lighthouse on the live page, measure on a real phone and a discrete GPU, sharper 3D on phones, the leftovers in [known-issues.md](known-issues.md).
-
-## Owner checklist before the Phase 4 deploy
-1. ~~`render login`~~ Done 2026-12-28.
-2. Render variables: owner says set, 2026-12-28.
-3. QStash: signing keys set on Render (US Region), owner, 2026-12-28. After the deploy, create the 10-minute schedule in the same region ([../services/upstash.md](../services/upstash.md)). Stop if it asks for a card.
-4. ~~Battle test on the dev bot~~ Passed 2026-12-28.
-5. BotFather `/setcommands`: dev bot done 2026-12-28; prod bot after the deploy, with the list in [../services/telegram.md](../services/telegram.md).
-6. Approve the merge and the deploy. Migration 0004 runs on production at boot.
-7. ~~Decide on PR #11~~ Closed 2026-12-28; the branch `feat/ui-quality-pass` stays. Redo what is still wanted under Phase 5 ticket 14.
 
 ## Owner pre-merge checklist (Phase 3)
 Do these in order. Claude does the rest.

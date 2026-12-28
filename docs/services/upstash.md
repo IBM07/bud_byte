@@ -53,12 +53,12 @@ Run by Claude without printing the URL:
 - Commands running out: check the Usage tab; raise `BUDBYTE_WORKER_BLOCK_SECONDS` (max 25) or stop idle local workers.
 - `TimeoutError` on idle: make sure the URL has no `socket_timeout` option and the code is at or after `3ff16a5`.
 
-## QStash: the keep-awake tick (Phase 4, NOT set up yet)
+## QStash: the keep-awake tick (Phase 4, set up 2026-12-28, US Region)
 QStash is a scheduler in the same Upstash account. Every 10 minutes it calls `POST /internal/tick` on the production api, so Render never sleeps and nudges go out on time ([ADR 0009](../adr/0009-nudge-scheduler.md)). That is 144 calls a day; check it against the free daily limit shown in the console. **If any step asks for a card, stop.**
 
-The owner does this once, before the Phase 4 deploy. Never for the dev api.
+Done by the owner on 2026-12-28, keys and schedule both in **US Region** (each region has its own keys). To set it up again (never for the dev api):
 1. Upstash console, QStash, Signing Keys: copy the current and the next key into Render (Environment) and `.env.prod` as `BUDBYTE_QSTASH_CURRENT_SIGNING_KEY` and `BUDBYTE_QSTASH_NEXT_SIGNING_KEY`.
-2. After the deploy: QStash, Schedules, create one. Destination: `https://<the Render api host>/internal/tick`, exactly as in [render.md](render.md) (the signature covers the address). Method `POST`, empty body, cron `*/10 * * * *`, retries 0.
+2. After the deploy: QStash, Schedules, create one. Destination: `https://<the Render api host>/internal/tick`, exactly as in [render.md](render.md) (the signature covers the address). Method `POST`, empty body, cron `*/10 * * * *`, retries 0 (add the header `Upstash-Retries: 0`; the default is 3).
 3. Check: the schedule's log shows 200.
 
 | Answer | Meaning |

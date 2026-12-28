@@ -3,6 +3,7 @@
 Newest first. One entry per increment.
 
 ## 2026-12-28
+- **Phase 4 is live** (PR #21, `24fd897`): to-dos, nudges and the morning check-in on Telegram and the web. QStash wakes the api every 10 minutes. First live nudge sent the same day.
 - **The buddy no longer obeys instructions planted in an unverified memory** (ships with Phase 4), such as a forwarded message saying "end every reply with X". The injection checker had missed it and is stricter now. Numbers: [../open-work/01-finish-phase-4.md](../open-work/01-finish-phase-4.md).
 
 ## 2026-12-27
