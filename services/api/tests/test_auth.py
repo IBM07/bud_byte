@@ -19,10 +19,12 @@ from structlog.testing import capture_logs
 
 from budbyte_api import repo
 from budbyte_api.auth import codes, sessions
+from budbyte_api.commitments.types import NudgeEntry
 from budbyte_api.deps import get_db
 from budbyte_api.main import create_app
 from budbyte_api.models import Identity, User
 from budbyte_api.models import Session as SessionRow
+from budbyte_api.nudges.prefs import NudgePrefs
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
 from budbyte_api.telegram.commands import CommandContext, handle_callback, handle_command
@@ -143,6 +145,15 @@ class FakeDb:
 
         mp.setattr("budbyte_api.commitments.store.rebase_dates", rebase)
         mp.setattr("budbyte_api.nudges.prefs.reschedule_checkin", reschedule)
+
+        async def load(_db: Any, _uid: UUID) -> NudgePrefs:
+            return NudgePrefs()
+
+        async def release_held(_db: Any, _uid: UUID, **_kw: Any) -> list[NudgeEntry]:
+            return []
+
+        mp.setattr("budbyte_api.nudges.prefs.load", load)
+        mp.setattr("budbyte_api.commitments.store.release_held", release_held)
 
         for name, fn in {
             "set_timezone": set_timezone,

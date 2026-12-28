@@ -251,6 +251,64 @@ async def test_429_sets_cooldown_then_honoured_then_expires(
 
 
 @respx.mock
+@pytest.mark.parametrize("streamed", [False, True])
+async def test_a_429_logs_which_limit_it_was_and_nothing_else(
+    http: httpx.AsyncClient,
+    clock: Clock,
+    rkeys: RedisKeys,
+    fake_redis: fakeredis.FakeAsyncRedis,
+    capsys: pytest.CaptureFixture[str],
+    streamed: bool,
+) -> None:
+    configure_logging("DEBUG")
+    try:
+        text = f"{PROMPT_TEXT}: Rate limit reached on tokens per minute (TPM): Limit 8000"
+        respx.post(GROQ).mock(return_value=httpx.Response(429, text=text))
+        respx.post(GEMINI).mock(return_value=httpx.Response(500))
+        gw = gateway(http, clock, rkeys, fake_redis)
+
+        async def ask() -> None:
+            if streamed:
+                [e async for e in gw.stream(req())]
+            else:
+                await gw.complete(req())
+
+        with pytest.raises(AllProvidersFailed):
+            await ask()
+    finally:
+        structlog.reset_defaults()
+    out = capsys.readouterr().out
+    assert '"limit": "TPM"' in out
+    assert PROMPT_TEXT not in out
+
+
+@respx.mock
+async def test_a_provider_we_do_not_share_is_only_used_with_a_users_own_key(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    raw = CHAINS.model_copy(deep=True)
+    raw.providers["mistral"] = raw.providers["mistral"].model_copy(update={"shared": False})
+    respx.post(GROQ).mock(return_value=httpx.Response(500))
+    respx.post(GEMINI).mock(return_value=httpx.Response(500))
+    mistral = respx.post(MISTRAL).mock(return_value=ok("mine"))
+    settings = make_settings(mistral_api_key=SecretStr("mis-key"))
+    gw = Gateway(settings, fake_redis, rkeys, chains=raw, http=http, clock=lambda: clock.now)
+    with pytest.raises(AllProvidersFailed):
+        await gw.complete(req(task="agent"))
+    assert mistral.call_count == 0
+    own = Gateway(
+        settings,
+        fake_redis,
+        rkeys,
+        chains=raw,
+        http=http,
+        clock=lambda: clock.now,
+        key_resolver=FakeKeys({"mistral": USER_KEY}),
+    )
+    assert (await own.complete(req(task="agent", user_id="u1"))).text == "mine"
+
+
+@respx.mock
 async def test_429_without_retry_after_defaults_to_60s(
     http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
 ) -> None:

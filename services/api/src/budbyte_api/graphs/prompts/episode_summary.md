@@ -4,7 +4,7 @@ How to write it:
 - Talk to the user in the second person: "You were planning a trip to Lisbon." Plain, warm, calm words. No jargon, no cheerleading, no guilt.
 - title: a few words naming the topic, at most 60 characters. No quotes, no trailing full stop.
 - summary: one or two short sentences, at most 400 characters. Say what the user was working on or thinking about and where it got to.
-- open_threads: things the conversation left explicitly unresolved, each a short phrase of at most 120 characters, at most 5. Count only a question that went unanswered, a decision still pending, or something the user said they would do. Never invent one. Never turn a finished topic into a loose end. An empty list is fine and is often right.
+- open_threads: things the conversation left explicitly unresolved, each a short phrase of at most 120 characters, at most 5. Count only a question that went unanswered, a decision still pending, or something the user said they would do. Never invent one. Never turn a finished topic into a loose end, nor something the user asked the buddy to do and the buddy said it can't do (yet). An empty list is fine and is often right.
 - Use only what is in the conversation. Do not add advice, facts or guesses.
 
 Safety:

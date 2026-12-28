@@ -478,6 +478,8 @@ class Gateway:
         if not exhausted:
             size = "small" if decision.tier == "small" else "full"
             for step in self._chains.chain(req.task, size):
+                if not self._chains.providers[step.provider].shared:
+                    continue  # only for people who bring their own key
                 secret: object = getattr(
                     self._settings, self._chains.providers[step.provider].key, None
                 )
@@ -526,7 +528,13 @@ class Gateway:
         return False
 
     def _note_attempt(
-        self, cand: _Candidate, reason: str, attempts: list[Attempt], req: LLMRequest
+        self,
+        cand: _Candidate,
+        reason: str,
+        attempts: list[Attempt],
+        req: LLMRequest,
+        *,
+        limit: str | None = None,
     ) -> None:
         attempts.append(Attempt(cand.step.provider, cand.step.model, reason))
         log.info(
@@ -534,6 +542,7 @@ class Gateway:
             provider=cand.step.provider,
             model=cand.step.model,
             reason=reason,
+            limit=limit,
             byok=cand.byok,
             task=req.task,
         )
@@ -541,7 +550,8 @@ class Gateway:
     async def _note_failure(
         self, cand: _Candidate, exc: ProviderError, attempts: list[Attempt], req: LLMRequest
     ) -> None:
-        self._note_attempt(cand, exc.reason, attempts, req)
+        limit = exc.limit if isinstance(exc, RateLimited) else None
+        self._note_attempt(cand, exc.reason, attempts, req, limit=limit)
         if cand.byok:  # the user key is theirs: never poison the shared cooldowns
             return
         step = cand.step

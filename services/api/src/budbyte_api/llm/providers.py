@@ -34,6 +34,7 @@ class ProviderSpec(BaseModel):
     key: str  # name of the Settings field holding the shared API key
     family: str  # model family; the judge chain must differ from the agent's first step
     own_keys: bool = True  # whether a user may bring their own key for this provider
+    shared: bool = True  # whether our own key is used; False leaves it to people's own keys
 
     def resolve_base_url(self, settings: Settings) -> str | None:
         """Fill ``{settings_field}`` placeholders (Cloudflare's account id). None if unset."""
@@ -60,8 +61,9 @@ class ProviderError(Exception):
 class RateLimited(ProviderError):  # noqa: N818 - name is part of the ticket contract
     reason = "429"
 
-    def __init__(self, retry_after: float | None = None) -> None:
+    def __init__(self, retry_after: float | None = None, limit: str | None = None) -> None:
         self.retry_after = retry_after
+        self.limit = limit  # which one was hit: requests or tokens, per minute or per day
         super().__init__("rate limited")
 
 
@@ -184,12 +186,24 @@ def _retry_after(response: httpx.Response) -> float | None:
     return value if value > 0 else None
 
 
+_LIMIT = re.compile(r"\b(?:TPM|RPM|TPD|RPD)\b")
+
+
+def _limit(response: httpx.Response) -> str | None:
+    """The limit named in a 429 ("... on tokens per minute (TPM)"), never the message itself."""
+    try:
+        found = _LIMIT.search(response.text[:2000])
+    except httpx.ResponseNotRead:  # a streamed answer nobody read
+        return None
+    return found.group(0) if found else None
+
+
 def raise_for_status(response: httpx.Response) -> None:
     status = response.status_code
     if status < 400:
         return
     if status == 429:
-        raise RateLimited(_retry_after(response))
+        raise RateLimited(_retry_after(response), _limit(response))
     if status in (401, 403):
         raise AuthError(status)
     if status >= 500:
@@ -303,6 +317,8 @@ class OpenAICompatClient:
                 json=_body(model, messages, temperature, max_tokens, False, stream=True),
                 timeout=self._timeout,
             ) as response:
+                if response.status_code == 429:
+                    await response.aread()  # says which limit it was
                 raise_for_status(response)
                 async for line in response.aiter_lines():
                     line = line.strip()
