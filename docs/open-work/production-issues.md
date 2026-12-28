@@ -1,32 +1,44 @@
 # Production Issues
 
-Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budbyte.vercel.app`, @prod_budbyte_bot). Most important first. Last updated: 2026-12-28, the day Phase 4 went live.
+Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budbyte.vercel.app`, @prod_budbyte_bot). Most important first. Last updated: 2026-12-29.
 
-**All 17 are fixed on `fix/production-issues`, not live yet.** After the deploy, check each one and move it to "Fixed".
+**Issues 1 to 17: the fixes are live since 2026-12-28, 11:59 pm IST** (PR #23, `cf86b60`). Check each one on the live app, then move it to "Fixed". **Issue 18 is new and open.**
 
 **Rules:** add an issue the day it is found, with what the user sees, the cause (say if it is only suspected), and the next step. When the fix is live, move it to "Fixed" with the date and PR. Never paste private messages, keys or user ids here: this repo is public.
 
 | # | Issue | How bad | Status |
 |---|---|---|---|
-| 1 | The buddy says it can't set a reminder it just set | High: people stop trusting it | Fixed in the PR, not live |
-| 2 | Quiet hours are easy to set wrong | Medium: nearly all nudges held, with no hint | Fixed in the PR, not live |
-| 3 | Changing quiet hours does not release a held nudge | Medium: a nudge comes hours late | Fixed in the PR, not live |
-| 4 | "I'll remind you in 2 minutes" during quiet hours | Medium: a promise it won't keep | Fixed in the PR, not live |
-| 5 | A to-do mentioned in passing loses "next week" | Low: saved without a date | Fixed in the PR, not live |
-| 6 | Web chat hides the newest message behind the typing box | High: you can't see the reply without scrolling | Fixed in the PR, not live |
-| 7 | On a narrow screen the to-do card in chat hides the to-do's name | Medium: you can't see what was saved | Fixed in the PR, not live |
-| 8 | A dropped Redis connection makes a request fail | Medium: rare, but a wake-up call failed | Fixed in the PR, not live |
-| 9 | The landing FAQ says BudByte hasn't launched | Medium: it is wrong, and people's data is real | Fixed in the PR, not live |
-| 10 | "Where was I?" lists things BudByte can't do as loose ends | Low | Fixed in the PR, not live |
-| 11 | Edit is hidden inside the "Move" button on To-dos | Low: hard to find | Fixed in the PR, not live |
-| 12 | The Devices preview gives real-looking pairing steps | Low: the steps lead nowhere | Fixed in the PR, not live |
-| 13 | Screen readers hear "1 to-dos" | Low | Fixed in the PR, not live |
-| 14 | "Export my data" says it started, but does nothing | Medium: a promise it won't keep | Fixed in the PR, not live |
-| 15 | A finished to-do can't be edited or removed | Low: untick it first | Fixed in the PR, not live |
-| 16 | A few quick messages hit the main AI's short-term limit | Low now, worse with more users: one reply took about 8 s | Fixed in the PR, not live |
-| 17 | The buddy says "nice work!" for moving a to-do | Low: odd wording | Fixed in the PR, not live |
+| 18 | Sign-in can't open Telegram where the network blocks `t.me` | High: these people can't sign in at all | Open, cause found |
+| 1 | The buddy says it can't set a reminder it just set | High: people stop trusting it | Live (PR #23), check it |
+| 2 | Quiet hours are easy to set wrong | Medium: nearly all nudges held, with no hint | Live (PR #23), check it |
+| 3 | Changing quiet hours does not release a held nudge | Medium: a nudge comes hours late | Live (PR #23), check it |
+| 4 | "I'll remind you in 2 minutes" during quiet hours | Medium: a promise it won't keep | Live (PR #23), check it |
+| 5 | A to-do mentioned in passing loses "next week" | Low: saved without a date | Live (PR #23), check it |
+| 6 | Web chat hides the newest message behind the typing box | High: you can't see the reply without scrolling | Live (PR #23), check it |
+| 7 | On a narrow screen the to-do card in chat hides the to-do's name | Medium: you can't see what was saved | Live (PR #23), check it |
+| 8 | A dropped Redis connection makes a request fail | Medium: rare, but a wake-up call failed | Live (PR #23), check it |
+| 9 | The landing FAQ says BudByte hasn't launched | Medium: it is wrong, and people's data is real | Live (PR #23), check it |
+| 10 | "Where was I?" lists things BudByte can't do as loose ends | Low | Live (PR #23), check it |
+| 11 | Edit is hidden inside the "Move" button on To-dos | Low: hard to find | Live (PR #23), check it |
+| 12 | The Devices preview gives real-looking pairing steps | Low: the steps lead nowhere | Live (PR #23), check it |
+| 13 | Screen readers hear "1 to-dos" | Low | Live (PR #23), check it |
+| 14 | "Export my data" says it started, but does nothing | Medium: a promise it won't keep | Live (PR #23), check it |
+| 15 | A finished to-do can't be edited or removed | Low: untick it first | Live (PR #23), check it |
+| 16 | A few quick messages hit the main AI's short-term limit | Low now, worse with more users: one reply took about 8 s | Live (PR #23), check it |
+| 17 | The buddy says "nice work!" for moving a to-do | Low: odd wording | Live (PR #23), check it |
 
 Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-ai-providers-and-quota.md)), memory bugs from Phase 3 ([03](03-phase-3-leftovers.md)).
+
+## 18. Sign-in can't open Telegram where the network blocks `t.me`
+- **Seen:** 2026-12-29, 12:05 am IST, live website on an Android phone. "Open Telegram" opened a browser page instead of the app: "This site can't provide a secure connection. t.me sent an invalid response. ERR_SSL_PROTOCOL_ERROR".
+- **Cause (checked from a PC, which gets the same error):** the network sends `t.me` to a server that isn't Telegram's, also when asked through another DNS server. Telegram itself is fine: `telegram.me`, its other address, opens the same bot link, and `t.me` works when sent to that server. Our server is fine too: every sign-in start in the live logs answered 200.
+- **Not known:** why the phone opened the link in the browser and not in the Telegram app. When the app takes the link, the block should not matter.
+- **Where:** the sign-in link is built in `routes/auth.py` (`deep_link`). Onboarding has its own `t.me` link (`onboarding.tsx`), and `rememberBot` in `lib/telegram-login.ts` only understands `t.me`.
+- **Next step:**
+  1. Use `https://telegram.me/...` in all three places.
+  2. On the "Tap this number" screen, add a way that needs no web page: a `tg://resolve?domain=<bot>&start=login_<code>` link that opens the app directly.
+  3. Test on a phone, on the network that blocks `t.me` and on mobile data.
+- **Until then:** in the browser's address bar, change `t.me` to `telegram.me` and keep the rest. The link works only for a few minutes. Another network may also work.
 
 ## 1. The buddy says it can't set a reminder it just set
 - **Seen:** 2026-12-28, 5:14 pm IST, @prod_budbyte_bot. "remind me to stretch in 2 minutes" got: "I see you added a Stretch task for today at 5:16 pm. I can't set a reminder yet, but I'll note you'd like one in 2 minutes."

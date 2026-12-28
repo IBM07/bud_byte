@@ -1,6 +1,6 @@
 # 2. AI providers and quota
 
-Checked with real calls on 2026-12-27 and 2026-12-28. The new chain is on `fix/production-issues`, not live yet.
+Checked with real calls on 2026-12-27 and 2026-12-28. The new chain is live since 2026-12-28 (PR #23).
 
 | Provider | State | Next step |
 |---|---|---|
@@ -15,7 +15,7 @@ Groq gives each model its own limits, so `qwen/qwen3.8-27b` is the second step f
 
 The chains are in `services/api/src/budbyte_api/llm/chains.yaml`.
 
-- [x] Replace or remove the three dead providers (2026-12-28, `fix/production-issues`).
+- [x] Replace or remove the three dead providers (2026-12-28, PR #23).
 - [ ] **Stop evals from using the live app's quota.** `.env` and `.env.prod` hold the same Groq, Gemini and Cloudflare keys. On 2026-12-27 eval runs used up Groq and Cloudflare for both. **Separate accounts are not an option:** [Groq's AI policy](https://console.groq.com/docs/legal/ai-policy) forbids getting past its limits by "registering multiple accounts", and a ban would stop the live app. No other way chosen yet.
 - [ ] Until that is solved: ask the owner before any large recording, check what is left first, and record only what changed.
 - [ ] A failed full recording leaves a half-empty file. Make `record` write to a temporary file and swap it in only when it is complete (`evals/cassette.py`, `RecordingGateway`).
