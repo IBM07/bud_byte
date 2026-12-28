@@ -149,6 +149,11 @@ async def test_adding_confirms_the_facts_and_offers_undo() -> None:
             "today 2:00 pm (nudges are paused, so the reminder comes today 7:00 pm)",
         ),
         (ParsedItem(op="create", title="Call", date="2026-01-02"), NudgePrefs(), "tomorrow\n"),
+        (  # "Pause until tomorrow" ends at midnight, inside quiet hours: the later end counts.
+            ParsedItem(op="create", title="Call", time="14:00"),
+            NudgePrefs(paused_until=datetime(2026, 1, 2, tzinfo=UTC), checkin_enabled=False),
+            "today 2:00 pm (nudges are paused, so the reminder comes tomorrow 8:00 am)\n",
+        ),
         # Saved, but the settings could not be read: promise nothing about the reminder.
         (ParsedItem(op="create", title="Call", time="14:00"), OSError(), "today 2:00 pm\n"),
     ],
@@ -180,7 +185,9 @@ async def test_a_good_reply_is_kept_and_an_outage_still_confirms() -> None:
     gw.replies = [["Stretch is on ", "for 10:02 am."]]
     assert (await _run(gw, FakeTodos()))[0].text == "Stretch is on for 10:02 am."
     gw.replies = [AllProvidersFailed([])]
-    assert (await _run(gw, FakeTodos()))[0].text.startswith("Got it. Added: Stretch")
+    done, _ = await _run(gw, FakeTodos())
+    assert done.text.startswith("Got it. Added: Stretch")
+    assert done.tier == "no_llm"  # the app shows that no model answered
 
 
 async def test_an_assumed_time_zone_is_mentioned_only_for_clock_times() -> None:

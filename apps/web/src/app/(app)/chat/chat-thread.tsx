@@ -360,7 +360,7 @@ function Message({
       <LogoMark className="mt-0.5 size-7 shrink-0" />
       <div className="flex min-w-0 flex-col gap-2">
         <span className="sr-only">BudByte:</span>
-        <p className="text-[1.0625rem]">{msg.text}</p>
+        <p className="whitespace-pre-line text-[1.0625rem]">{msg.text}</p>
         {msg.chips && msg.chips.length > 0 && (
           <ul className="flex flex-wrap gap-2" aria-label="To-dos BudByte added">
             {msg.chips.map((chip, i) => (

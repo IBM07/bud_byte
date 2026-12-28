@@ -251,6 +251,26 @@ async def test_429_sets_cooldown_then_honoured_then_expires(
 
 
 @respx.mock
+async def test_a_429_whose_body_breaks_off_still_sets_the_cooldown(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    class Broken(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield b"{"
+            raise httpx.ReadTimeout("stalled")
+
+    respx.post(GROQ).mock(
+        return_value=httpx.Response(429, headers={"retry-after": "30"}, stream=Broken())
+    )
+    respx.post(GEMINI).mock(return_value=httpx.Response(500))
+    gw = gateway(http, clock, rkeys, fake_redis)
+    events = gw.stream(req())
+    with pytest.raises(AllProvidersFailed):
+        await anext(events)
+    assert await fake_redis.exists(rkeys.cooldown("groq", "m-a")) == 1
+
+
+@respx.mock
 @pytest.mark.parametrize("streamed", [False, True])
 async def test_a_429_logs_which_limit_it_was_and_nothing_else(
     http: httpx.AsyncClient,

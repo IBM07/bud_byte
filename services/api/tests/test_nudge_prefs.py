@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -15,6 +15,7 @@ from budbyte_api.auth.deps import current_user
 from budbyte_api.commitments.store import rebased
 from budbyte_api.deps import get_db
 from budbyte_api.main import create_app
+from budbyte_api.nudges import changes
 from budbyte_api.nudges import prefs as np
 from budbyte_api.nudges.prefs import NudgePrefs, next_checkin
 from budbyte_api.redis_keys import RedisKeys
@@ -96,6 +97,28 @@ async def test_defaults_then_save(client: httpx.AsyncClient) -> None:
 )
 async def test_bad_settings_are_rejected(client: httpx.AsyncClient, bad: dict[str, Any]) -> None:
     assert (await client.put("/settings/nudges", json=bad)).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("old_days", "new_days", "checkin", "again"),
+    [
+        (7, 1, False, True),  # ends sooner: what it held must not wait for the old end
+        (1, 7, False, False),
+        (7, 1, True, False),  # with check-ins on, a pause holds nothing back
+        (1, None, False, True),
+        (None, 1, False, False),
+    ],
+)
+def test_when_a_changed_pause_decides_held_nudges_again(
+    old_days: int | None, new_days: int | None, checkin: bool, again: bool
+) -> None:
+    now = datetime(2026, 1, 1, 12, tzinfo=UTC)
+
+    def paused(days: int | None) -> NudgePrefs:
+        until = None if days is None else now + timedelta(days=days)
+        return NudgePrefs(paused_until=until, checkin_enabled=checkin)
+
+    assert changes.holds_less(paused(old_days), paused(new_days), now) is again
 
 
 def test_next_checkin_is_local_and_can_be_off() -> None:

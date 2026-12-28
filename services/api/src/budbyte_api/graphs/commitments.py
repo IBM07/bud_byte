@@ -79,6 +79,9 @@ def _due_of(row: Commitment) -> Due:
     return Due(row.due_at, row.due_kind, rule)  # type: ignore[arg-type]
 
 
+MAX_HOLDS = 3
+
+
 async def load_prefs(todos: CommitmentService, user_id: UUID) -> NudgePrefs | None:
     """None when they can't be read: the to-do is saved, so just don't promise a time."""
     try:
@@ -104,10 +107,16 @@ def reminder_note(
         return " (reminder set)"
     if not isinstance(decision, Defer):
         return " (nudges are paused, so it comes in the next daily check-in)"
-    until = when_text(decision.until, "datetime", now, tz)
+    until = decision.until
+    for _ in range(MAX_HOLDS):  # the sender decides again then: a pause can end in quiet hours
+        later = decide(prefs, until, until, tz, 0)
+        if not isinstance(later, Defer):
+            break
+        until = later.until
+    comes = when_text(until, "datetime", now, tz)
     if decision.reason == "paused":
-        return f" (nudges are paused, so the reminder comes {until})"
-    return f" (reminder set, but it comes {until} because of quiet hours)"
+        return f" (nudges are paused, so the reminder comes {comes})"
+    return f" (reminder set, but it comes {comes} because of quiet hours)"
 
 
 def added_context(

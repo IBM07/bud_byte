@@ -83,7 +83,8 @@ def calendar_text(today: date) -> str:
 
 
 _NEXT_WEEK = re.compile(r"\bnext week\b", re.IGNORECASE)
-_THIS_WEEKEND = re.compile(r"\b(?:this|the) weekend\b", re.IGNORECASE)
+_THIS_WEEKEND = re.compile(r"\bthis weekend\b", re.IGNORECASE)
+_WEEKEND_DAY = re.compile(r"\b(?:satur|sun)day\b", re.IGNORECASE)
 
 
 def week_hint(text: str, today: date) -> str:
@@ -93,7 +94,7 @@ def week_hint(text: str, today: date) -> str:
     if _NEXT_WEEK.search(text):
         monday = today + timedelta(days=7 - today.weekday())
         hints.append(f'"next week" with no day named is Monday {monday.isoformat()}')
-    if _THIS_WEEKEND.search(text):
+    if _THIS_WEEKEND.search(text) and not _WEEKEND_DAY.search(text):
         saturday = today + timedelta(days=max(0, 5 - today.weekday()))
         if today.weekday() == 6:
             saturday = today  # Sunday: what is left of it

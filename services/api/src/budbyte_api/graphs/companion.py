@@ -404,6 +404,7 @@ def make_companion_node(
                 emit(guard.flush())
                 _log_guard(guard)
                 if facts is not None:  # the change is saved, whatever happened to the reply
+                    tier = cast(Tier, exc.tier) if isinstance(exc, QuotaExhausted) else "no_llm"
                     log.warning("companion.todo_confirmed_by_code", error=type(exc).__name__)
                     confirm()
                 elif parts:  # cut off mid-reply: keep what the user already saw

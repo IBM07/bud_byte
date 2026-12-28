@@ -40,13 +40,26 @@ async def save_prefs(
     old = await prefs.load(db, user_id)
     at = await prefs.save(db, user_id, new, tz=tz, now=now)
     released: list[NudgeEntry] = []
-    if _holding(old, now) != _holding(new, now) and not _paused(new, now):
+    if holds_less(old, new, now):
         released = await store.release_held(db, user_id, now=now)
     return IndexChange(at, released)
 
 
 def _paused(p: NudgePrefs, now: datetime) -> bool:
     return p.paused_until is not None and p.paused_until > now
+
+
+def holds_less(old: NudgePrefs, new: NudgePrefs, now: datetime) -> bool:
+    """Whether a nudge the old settings held back may be due earlier under the new ones."""
+    if _paused(new, now):
+        # Only without check-ins does a pause hold nudges back, until the end it had then.
+        return (
+            not new.checkin_enabled
+            and old.paused_until is not None
+            and new.paused_until is not None
+            and new.paused_until < old.paused_until
+        )
+    return _holding(old, now) != _holding(new, now)
 
 
 def _holding(p: NudgePrefs, now: datetime) -> tuple[object, ...]:

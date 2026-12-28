@@ -201,6 +201,10 @@ def test_a_vague_week_comes_with_its_date(text: str, today: str, hint: str) -> N
     assert f"is {hint}" in str(req.messages[0]["content"])
 
 
-def test_other_messages_get_no_week_hint() -> None:
-    req = extract_request("call Sam", [], user_id=None, lane=Lane.INGEST, today="2026-01-01")
+@pytest.mark.parametrize(
+    "text",
+    ["call Sam", "I need to call Sam about the weekend", "I'll do it this weekend, on Sunday"],
+)
+def test_other_messages_get_no_week_hint(text: str) -> None:
+    req = extract_request(text, [], user_id=None, lane=Lane.INGEST, today="2026-01-01")
     assert "For this message" not in str(req.messages[0]["content"])

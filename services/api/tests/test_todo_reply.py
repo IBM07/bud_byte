@@ -18,6 +18,11 @@ from budbyte_api.graphs.todo_reply import confirmation, denies
         "Reminders aren't something I can do yet.",
         "I'm not able to add that to your list.",
         "That's coming soon!",
+        "I still can't set reminders, sorry.",
+        "I'm currently unable to set reminders.",
+        "I unfortunately can't remind you.",
+        "Reminders can't be set yet.",
+        "I don't yet have a way to nudge you.",
     ],
 )
 def test_denials(reply: str) -> None:
@@ -32,6 +37,8 @@ def test_denials(reply: str) -> None:
         "Added! I can't wait to hear how it goes.",
         "Done. If you can't make it, just tell me and I'll move it.",
         "Rent is ticked off. Nice work!",
+        "Your reminder is set, so you can't miss it.",
+        "I hope you can't forget it now: the reminder is set.",
         "I\u2019ll nudge you at 3:00 pm so you don't have to remember.",
     ],
 )

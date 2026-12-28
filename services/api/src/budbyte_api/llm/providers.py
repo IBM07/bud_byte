@@ -10,11 +10,12 @@ Bodies and keys are never logged here; callers log provider/model/reason/latency
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import string
 from collections.abc import AsyncIterator, Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import Any
 
@@ -186,6 +187,7 @@ def _retry_after(response: httpx.Response) -> float | None:
     return value if value > 0 else None
 
 
+LIMIT_TEXT_TIMEOUT_S = 2.0
 _LIMIT = re.compile(r"\b(?:TPM|RPM|TPD|RPD)\b")
 
 
@@ -209,6 +211,13 @@ def raise_for_status(response: httpx.Response) -> None:
     if status >= 500:
         raise ServerError(status)
     raise BadResponse(f"http {status}", reason=str(status))
+
+
+async def _read_limit_text(response: httpx.Response) -> None:
+    """Which limit it was, for the log only: a slow or broken body must not hide the 429."""
+    with suppress(httpx.HTTPError, TimeoutError):
+        async with asyncio.timeout(LIMIT_TEXT_TIMEOUT_S):
+            await response.aread()
 
 
 @contextmanager
@@ -318,7 +327,7 @@ class OpenAICompatClient:
                 timeout=self._timeout,
             ) as response:
                 if response.status_code == 429:
-                    await response.aread()  # says which limit it was
+                    await _read_limit_text(response)
                 raise_for_status(response)
                 async for line in response.aiter_lines():
                     line = line.strip()

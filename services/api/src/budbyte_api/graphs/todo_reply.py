@@ -10,14 +10,17 @@ import re
 
 from budbyte_api.graphs.state import TodoContext
 
+# A fixed list: with any word allowed, "I hope you can't forget it" would count as a denial.
+_ADVERB = r"(?:(?:still|currently|unfortunately|sadly|also|just|really|actually|yet)\s+)*"
 _CANNOT = (
-    r"\bi\s*(?:can't|cannot|can not|am not able|'m not able|am unable|'m unable|don't have|"
-    r"won't be able|couldn't|wasn't able)\b(?!\s+wait)"
+    rf"\bi(?:'m|\s+am)?\s+{_ADVERB}(?:can't|cannot|can not|not able|unable|not yet able|"
+    rf"don't\s+{_ADVERB}have|won't be able|couldn't|wasn't able)\b(?!\s+wait)"
 )
 _ABOUT = r"remind|nudge|alert|notif|\bset\b|\badd|schedul|\bmove|\bsave|to-do|\blist\b|\bthat yet\b"
 _DENIALS = (
     re.compile(rf"{_CANNOT}.*(?:{_ABOUT})"),
     re.compile(r"\b(?:reminders?|nudges?)\b.*\b(?:aren't|isn't|are not|is not|not yet)\b"),
+    re.compile(r"\b(?:reminders?|nudges?)\s+(?:can't|cannot|can not)\b"),
     re.compile(r"\bcoming soon\b"),
 )
 _SENTENCE = re.compile(r"[.!?\n]+(?:\s|$)|[;—]")
