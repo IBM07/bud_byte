@@ -9,13 +9,13 @@ In order. Details and steps for unfinished work: [../open-work/README.md](../ope
 5. **Landing polish**, optional: re-run Lighthouse on the live page, measure on a real phone and a discrete GPU, sharper 3D on phones, the leftovers in [known-issues.md](known-issues.md).
 
 ## Owner checklist before the Phase 4 deploy
-1. `render login` (the CLI session expired), then check that only `budbyte-api` uses the free hours.
-2. Render: confirm `BUDBYTE_CLOUDFLARE_ACCOUNT_ID` and `BUDBYTE_CLOUDFLARE_API_TOKEN` are set.
-3. QStash: put both signing keys on Render and create the 10-minute schedule ([../services/upstash.md](../services/upstash.md)). Stop if it asks for a card.
-4. Battle test on the **dev** bot (steps in the Verification section of the [spec](../../.scratch/phase-4-commitments/spec.md)). Claude tested with a fake Telegram client only.
-5. BotFather `/setcommands` for both bots, with the list in [../services/telegram.md](../services/telegram.md).
+1. ~~`render login`~~ Done 2026-12-28.
+2. Render variables: owner says set, 2026-12-28.
+3. QStash: signing keys set on Render (US Region), owner, 2026-12-28. After the deploy, create the 10-minute schedule in the same region ([../services/upstash.md](../services/upstash.md)). Stop if it asks for a card.
+4. ~~Battle test on the dev bot~~ Passed 2026-12-28.
+5. BotFather `/setcommands`: dev bot done 2026-12-28; prod bot after the deploy, with the list in [../services/telegram.md](../services/telegram.md).
 6. Approve the merge and the deploy. Migration 0004 runs on production at boot.
-7. Decide on PR #11 (UI quality pass): it conflicts, and Phase 4 changed the same screens. Rebase or close.
+7. ~~Decide on PR #11~~ Closed 2026-12-28; the branch `feat/ui-quality-pass` stays. Redo what is still wanted under Phase 5 ticket 14.
 
 ## Owner pre-merge checklist (Phase 3)
 Do these in order. Claude does the rest.
