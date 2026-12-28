@@ -6,6 +6,7 @@ import { useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/primitives";
+import { QuietHoursNote } from "@/components/ui/quiet-hours-note";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
 import { actions } from "@/lib/data/actions";
@@ -117,6 +118,7 @@ export function NudgesSection({ initial, timeZone, now }: { initial: NudgePrefs;
               />
             </label>
           </div>
+          <QuietHoursNote start={prefs.quietHours.start} end={prefs.quietHours.end} />
         </fieldset>
 
         <fieldset>

@@ -1,6 +1,6 @@
 # Current phase
 
-**Now: Phase 4 (commitments and nudges), in progress since 2026-12-27.** Spec and tickets: [../../.scratch/phase-4-commitments/spec.md](../../.scratch/phase-4-commitments/spec.md). Phase 3 (memory) is live: PR #19 (2026-12-16) and the ambient recall reranker, PR #20 ([ADR 0008](../adr/0008-ambient-recall-reranker.md)). Phase 3 follow-ups are parked (skipped reviews, smoke test, retro): ticket [12](../../.scratch/phase-3-memory/issues/12-ambient-followups.md). How memory works: [../memory/README.md](../memory/README.md).
+**Now: Phase 4 (commitments and nudges) is live since 2026-12-28; its retro is open.** Spec and tickets: [../../.scratch/phase-4-commitments/spec.md](../../.scratch/phase-4-commitments/spec.md). Phase 3 (memory) is live: PR #19 (2026-12-16) and the ambient recall reranker, PR #20 ([ADR 0008](../adr/0008-ambient-recall-reranker.md)). Phase 3 follow-ups are parked (skipped reviews, smoke test, retro): ticket [12](../../.scratch/phase-3-memory/issues/12-ambient-followups.md). How memory works: [../memory/README.md](../memory/README.md).
 
 ## Phase map
 | # | Phase | Status |
@@ -8,7 +8,7 @@
 | 1 | Foundations | **Done 2026-11-29**: [phase-1-audit.md](phase-1-audit.md) |
 | 2 | Auth, LLM gateway, chat | **Done 2026-12-12**: [deploy log](deploy-log-2026-12-12.md) |
 | 3 | Memory | **Live 2026-12-16** (PR #19, PR #20); follow-ups parked in ticket 12 |
-| 4 | Commitments and nudges | **Built, not merged or deployed**: T0 to T11 done; T12 waits for the owner's battle test. What is left: [../open-work/01-finish-phase-4.md](../open-work/01-finish-phase-4.md) ([../commitments/README.md](../commitments/README.md)) |
+| 4 | Commitments and nudges | **Live 2026-12-28** (PR #21). Left: [../open-work/01-finish-phase-4.md](../open-work/01-finish-phase-4.md) and [../open-work/production-issues.md](../open-work/production-issues.md) |
 | 5 | Design system and app UI | **Merged** (PR #4, 2026-11-28) on mock data. Open: ticket 14 quality pass |
 | 6 | Desktop daemon | Not started |
 | 7 | Self-improving loop and hardening | Not started |

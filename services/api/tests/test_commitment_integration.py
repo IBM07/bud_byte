@@ -271,7 +271,7 @@ async def test_a_zone_change_keeps_dates_and_moments(env: Env) -> None:
     assert b.due_at == DUE
 
 
-async def test_ending_a_pause_early_releases_what_it_held(env: Env) -> None:
+async def test_only_nudges_past_their_own_time_are_released(env: Env) -> None:
     until = DUE + timedelta(days=30)
     held, _ = await env.add("held", due_at=DUE, due_kind="datetime")
     meant, _ = await env.add("meant for then", due_at=until, due_kind="datetime")
@@ -279,7 +279,7 @@ async def test_ending_a_pause_early_releases_what_it_held(env: Env) -> None:
         await store.defer_nudge(db, env.user, held.id, until)
     later = DUE + timedelta(days=1)
     async with env.sessions() as db, db.begin():
-        entries = await store.release_paused(db, env.user, until, now=later)
+        entries = await store.release_held(db, env.user, now=later)
     assert [(e.commitment_id, e.at) for e in entries] == [(held.id, later)]
     kept = await env.fetch(meant.id)
     assert kept is not None

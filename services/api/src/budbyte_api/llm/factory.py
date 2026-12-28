@@ -21,6 +21,8 @@ def shared_providers(settings: Settings, chains: ChainConfig) -> set[str]:
     """Providers with a server-side key (and a resolvable base URL)."""
     out: set[str] = set()
     for name, spec in chains.providers.items():
+        if not spec.shared:
+            continue
         secret: object = getattr(settings, spec.key, None)
         has_key = isinstance(secret, SecretStr) and bool(secret.get_secret_value())
         if has_key and spec.resolve_base_url(settings) is not None:

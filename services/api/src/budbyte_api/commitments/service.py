@@ -21,6 +21,7 @@ from budbyte_api.commitments.types import NewCommitment, NudgeEntry
 from budbyte_api.memory.store import encode_cursor
 from budbyte_api.models import Commitment
 from budbyte_api.nudges import index, prefs
+from budbyte_api.nudges.prefs import NudgePrefs
 from budbyte_api.redis_keys import RedisKeys
 
 SessionScope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
@@ -63,6 +64,10 @@ class CommitmentService:
         async with self.scope() as db:
             user = await repo.get_user(db, user_id)
         return user is not None and not user.timezone_confirmed
+
+    async def nudge_prefs(self, user_id: UUID) -> NudgePrefs:
+        async with self.scope() as db:
+            return await prefs.load(db, user_id)
 
     async def update(
         self, user_id: UUID, commitment_id: UUID, changes: dict[str, Any], *, tz: str | None = None

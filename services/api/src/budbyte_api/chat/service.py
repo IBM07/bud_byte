@@ -224,6 +224,8 @@ class ChatService:
         while True:
             if await self._redis.set(key, token, nx=True, px=self._ttl_ms):
                 return token
+            if await self._redis.get(key) == token:
+                return token  # taken, but the answer was lost and the client asked again
             if self._clock() >= deadline:
                 raise TurnBusy
             await self._sleep(delay)

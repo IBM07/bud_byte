@@ -185,3 +185,26 @@ async def test_falls_back_to_the_json_text_when_not_parsed() -> None:
         cast(LLMGateway, Raw()), "m", [], user_id=None, lane=Lane.INGEST, today="2026-01-01"
     )
     assert [g.content for g in got.memories] == ["Likes tea"]
+
+
+@pytest.mark.parametrize(
+    ("text", "today", "hint"),
+    [
+        ("I should renew my passport next week", "2026-01-01", "Monday 2026-01-05"),
+        ("Next week I'll call Sam", "2026-01-05", "Monday 2026-01-12"),
+        ("I'll fix it this weekend", "2026-01-01", "Saturday 2026-01-03"),
+        ("I'll fix it this weekend", "2026-01-04", "Sunday 2026-01-04"),
+    ],
+)
+def test_a_vague_week_comes_with_its_date(text: str, today: str, hint: str) -> None:
+    req = extract_request(text, [], user_id=None, lane=Lane.INGEST, today=today)
+    assert f"is {hint}" in str(req.messages[0]["content"])
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["call Sam", "I need to call Sam about the weekend", "I'll do it this weekend, on Sunday"],
+)
+def test_other_messages_get_no_week_hint(text: str) -> None:
+    req = extract_request(text, [], user_id=None, lane=Lane.INGEST, today="2026-01-01")
+    assert "For this message" not in str(req.messages[0]["content"])

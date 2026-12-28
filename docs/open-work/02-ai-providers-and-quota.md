@@ -1,19 +1,22 @@
 # 2. AI providers and quota
 
-Checked with one small call per provider on 2026-12-27.
+Checked with real calls on 2026-12-27 and 2026-12-28. The new chain is on `fix/production-issues`, not live yet.
 
 | Provider | State | Next step |
 |---|---|---|
 | Groq | Works; 100 requests a day per model | Nothing |
 | Gemini | Works; hits its limit under load | Nothing |
 | Cloudflare | Works; 10,000 neurons a day, resets 05:30 IST | Confirm its two variables are set on Render |
-| Mistral | **Dead:** 402, asks for a paid plan | Remove, or owner finds a free plan |
-| NVIDIA | **Dead:** `openai/gpt-oss-120b` retired 2026-09-03 (410) | Pick another free model or remove |
-| OpenRouter | **Dead:** `gpt-oss-120b:free` and `gpt-oss-20b:free` are no longer free (404) | Pick another `:free` model |
+| Mistral | 402, asks for a paid plan | Used only with a person's own key |
+| NVIDIA | Works with `nvidia/nemotron-3.5-super-vl-120b-a12b` (2.8 s and 10.3 s) | Nothing |
+| OpenRouter | Free models answered 429 | Used only with a person's own key |
+
+Groq gives each model its own limits, so `qwen/qwen3.8-27b` is the second step for `route` and `extract`. `shared: false` in the chains file means "only with a person's own key".
 
 The chains are in `services/api/src/budbyte_api/llm/chains.yaml`.
 
-- [ ] **Replace or remove the three dead providers.** Until then, when Groq and Gemini are out, only Cloudflare is left. Needs the owner's OK. Use free models only, check each with a real call, then run the evals: a different model can reply differently.
-- [ ] **Stop evals from using the live app's quota.** `.env` and `.env.prod` hold the same Groq, Gemini and Cloudflare keys. On 2026-12-27 eval runs used up Groq and Cloudflare for both. The owner creates separate free accounts for evals and puts those keys in `.env` only.
-- [ ] Until that is done: ask the owner before any large recording, check what is left first, and record only what changed.
+- [x] Replace or remove the three dead providers (2026-12-28, `fix/production-issues`).
+- [ ] **Stop evals from using the live app's quota.** `.env` and `.env.prod` hold the same Groq, Gemini and Cloudflare keys. On 2026-12-27 eval runs used up Groq and Cloudflare for both. **Separate accounts are not an option:** [Groq's AI policy](https://console.groq.com/docs/legal/ai-policy) forbids getting past its limits by "registering multiple accounts", and a ban would stop the live app. No other way chosen yet.
+- [ ] Until that is solved: ask the owner before any large recording, check what is left first, and record only what changed.
 - [ ] A failed full recording leaves a half-empty file. Make `record` write to a temporary file and swap it in only when it is complete (`evals/cassette.py`, `RecordingGateway`).
+- [ ] Groq `gpt-oss-20b` answered 400 to 4 recap questions on 2026-12-28, 3 of them the same question. The backup model answered each time, about 1 s in all. Cause not looked into; watch `llm_attempt_failed` with `reason=400` after the deploy.

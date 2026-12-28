@@ -92,7 +92,7 @@ function Ctas({ where }: { where: "ch1" | "ch9" }) {
   return (
     <div className={cn(T.gapCta, "flex flex-wrap items-center gap-x-2 gap-y-2")}>
       <Link href="/sign-in" data-cta={`${where}-primary`} className={cn(buttonVariants({ size: "lg" }), "min-h-11 px-6")}>
-        Try the preview
+        Try BudByte
       </Link>
       <a
         href={GITHUB_URL}

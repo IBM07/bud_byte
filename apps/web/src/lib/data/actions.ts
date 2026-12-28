@@ -188,8 +188,6 @@ export const actions = {
   },
   setDevicePaused: (_deviceId: string, _paused: boolean) => delay(),
   removeDevice: (_deviceId: string) => delay(),
-  requestExport: () => delay(),
-  deleteAccount: () => delay(800),
   /** Email magic link (feature-flagged off: NEXT_PUBLIC_EMAIL_LOGIN). Still preview-only. */
   requestSignInLink: (_email: string) => delay(900),
 };

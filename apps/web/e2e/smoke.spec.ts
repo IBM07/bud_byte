@@ -33,7 +33,7 @@ test("landing page: headline, primary action and no console errors", async ({ pa
   });
   await page.goto("/?debug");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("You said you’d call Sam.");
-  await expect(page.getByRole("link", { name: "Try the preview" }).first()).toHaveAttribute("href", "/sign-in");
+  await expect(page.getByRole("link", { name: "Try BudByte" }).first()).toHaveAttribute("href", "/sign-in");
   await page.waitForFunction(() => window.__story !== undefined);
   // Each station's heading is really shown (its card faded in) once the page is scrolled there.
   const stations = [

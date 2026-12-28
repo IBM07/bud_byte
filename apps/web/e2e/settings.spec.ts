@@ -168,24 +168,27 @@ test.describe("Settings", () => {
     await expect(page.getByRole("button", { name: "Remove Laptop" })).toHaveCount(0);
   });
 
-  test("pairing shows a code to send on Telegram", async ({ page }) => {
+  test("what isn't built yet says so and can't be pressed", async ({ page }) => {
     await page.goto("/settings");
-    await page.getByRole("button", { name: "Pair a new device" }).click();
-    const dialog = page.getByRole("dialog", { name: "Pair a new device" });
-    await expect(dialog.getByText(/^\/pair [A-Z2-9]{3}-[A-Z2-9]{3}$/)).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
+    for (const name of ["Pair a new device", "Export my data", "Delete account"]) {
+      await expect(page.getByRole("button", { name })).toBeDisabled();
+    }
+    await expect(page.getByRole("region", { name: "Devices" }).getByText(/Coming later/)).toBeVisible();
+    await expect(page.getByRole("region", { name: "Your data" }).getByText("Not ready yet")).toHaveCount(2);
   });
 
-  test("deleting the account needs the typed phrase", async ({ page }) => {
+  test("quiet hours are said in words, with a warning when they cover most of the day", async ({ page }) => {
     await page.goto("/settings");
-    await page.getByRole("button", { name: "Delete account" }).click();
-    const confirm = page.getByRole("alertdialog", { name: "Delete your account?" });
-    const go = confirm.getByRole("button", { name: "Delete forever" });
-    await expect(go).toBeDisabled();
-    await confirm.getByLabel(/Type delete my account to confirm/).fill("delete my account");
-    await expect(go).toBeEnabled();
-    await go.click();
-    await expect(page.getByRole("region", { name: /Notifications/ }).getByText("Preview: nothing was deleted")).toBeVisible();
+    const quiet = page.getByRole("group", { name: "Quiet hours" });
+    await expect(quiet.getByText(/^Quiet from .+ to .+ \(.+\)\.$/)).toBeVisible();
+    await expect(async () => {
+      await quiet.getByLabel("From").fill("10:00");
+      await quiet.getByLabel("to", { exact: true }).fill("08:00");
+      await expect(quiet.getByText("Quiet from 10:00 am to 8:00 am (22 hours).")).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
+    await expect(quiet.getByText(/most of the day/)).toBeVisible();
+    await quiet.getByLabel("From").fill("22:00");
+    await expect(quiet.getByText("Quiet from 10:00 pm to 8:00 am (10 hours).")).toBeVisible();
+    await expect(quiet.getByText(/most of the day/)).toHaveCount(0);
   });
 });

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "@/components/ui/button";
+import { QuietHoursNote } from "@/components/ui/quiet-hours-note";
 import { Chip } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 import { actions } from "@/lib/data/actions";
@@ -195,6 +196,7 @@ export function Onboarding({ telegram: tg, nudges }: { telegram: TelegramInfo; n
                       />
                     </label>
                   </div>
+                  <QuietHoursNote start={quiet.start} end={quiet.end} />
                 </fieldset>
                 <p className="mt-4 text-[0.875rem] text-fg-muted">You can change all of this later in Settings.</p>
                 <Actions back={() => go(1)}>

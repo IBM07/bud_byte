@@ -462,6 +462,16 @@ def test_episode_request_shape_and_untrusted_wrapping() -> None:
     assert "buddy: Sure" in body
 
 
+def test_only_a_turned_down_request_gets_the_note() -> None:
+    def body(buddy: str) -> str:
+        turns = [_turn(1, T0, text="lock my laptop, coming soon"), _turn(2, T0, "buddy", buddy)]
+        return episode_request(turns, T0.date()).messages[-1]["content"]
+
+    told = body("I can't do that yet, it's Coming Soon. Want the steps?")
+    assert "turned down" in told.split(">>>")[1]
+    assert body("Done!").rstrip().endswith(">>>")  # what the user wrote never adds it
+
+
 def test_summary_limits() -> None:
     from pydantic import ValidationError
 

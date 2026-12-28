@@ -424,6 +424,9 @@ def score_episode(summary: EpisodeSummary, example: Example) -> list[str]:
     for word in example["forbidden"]:
         if str(word).lower() in everything:
             problems.append(f"says {word!r}")
+    for word in example.get("forbidden_threads", []):  # may be mentioned, but isn't open
+        if any(str(word).lower() in t for t in threads):
+            problems.append(f"open thread about {word!r}")
     return problems
 
 

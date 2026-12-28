@@ -422,18 +422,16 @@ async def defer_nudge(
         await db.flush()
 
 
-async def release_paused(
-    db: AsyncSession, user_id: UUID, paused_until: datetime, *, now: datetime
-) -> list[NudgeEntry]:
-    """Nudges held back until the end of a pause that is now over early: due at once. One that
-    was really meant for that moment stays."""
+async def release_held(db: AsyncSession, user_id: UUID, *, now: datetime) -> list[NudgeEntry]:
+    """Nudges waiting past their own time (quiet hours, a pause, the daily limit): due at once,
+    so sending decides again with the new settings. One that is simply not due yet stays."""
     rows = await db.scalars(
         select(Commitment)
         .where(
             Commitment.user_id == user_id,
             Commitment.status != "done",
-            Commitment.next_nudge_at == paused_until,
-            func.coalesce(Commitment.snoozed_until, Commitment.due_at) < paused_until,
+            Commitment.next_nudge_at > now,
+            func.coalesce(Commitment.snoozed_until, Commitment.due_at) <= now,
         )
         .with_for_update()
     )

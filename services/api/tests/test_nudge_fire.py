@@ -25,7 +25,7 @@ from budbyte_api.commitments.types import NewCommitment, RepeatRule
 from budbyte_api.db import make_engine, session_factory
 from budbyte_api.migrate import run_migrations
 from budbyte_api.models import Activity, Commitment
-from budbyte_api.nudges import index, prefs
+from budbyte_api.nudges import changes, index, prefs
 from budbyte_api.nudges.fire import FireContext, fire_checkin, fire_nudge
 from budbyte_api.nudges.prefs import NudgePrefs
 from budbyte_api.redis_keys import RedisKeys
@@ -292,6 +292,58 @@ async def test_an_empty_checkin_is_silent_but_stays_scheduled(w: World) -> None:
     assert w.sent == []
     assert w.turns == {}
     assert len(await w.tick(at + timedelta(days=1))) == 1
+
+
+async def test_changing_quiet_hours_decides_a_held_nudge_again(w: World) -> None:
+    """10:00 typed for 10 pm held a nudge until the next morning; fixing it changed nothing."""
+    cid = await w.add()
+    snoozed = await w.add("Water plants")
+    await w.service.snooze(w.user, snoozed, NOW + timedelta(hours=6))
+    await w.save(quiet_start="10:00", quiet_end="08:00")
+    await w.tick(DUE, only="nudge.fire")
+    assert w.sent == []
+
+    async def change(**new: Any) -> None:
+        async with w.scope() as db:
+            done = await changes.save_prefs(db, w.user, NudgePrefs(**new), tz="UTC", now=w.now)
+        await changes.apply(w.redis, w.keys, w.user, done)
+
+    w.now = DUE + timedelta(minutes=1)
+    await change(quiet_start="11:00", quiet_end="20:00")  # still quiet, but for less long
+    await w.tick(w.now, only="nudge.fire")
+    assert w.sent == []
+    row = await w.row(cid)
+    assert row is not None
+    assert row.next_nudge_at == NOW.replace(hour=20)
+
+    await change(quiet_start="11:00", quiet_end="20:00", tone="direct")  # nothing about holding
+    row = await w.row(cid)
+    assert row is not None
+    assert row.next_nudge_at == NOW.replace(hour=20)
+
+    w.now += timedelta(minutes=1)
+    await change(quiet_start="22:00", quiet_end="08:00")
+    await w.tick(w.now, only="nudge.fire")
+    assert [text for _, text, _ in w.sent if "Call Sam" in text] != []
+    assert len(w.sent) == 1  # the snoozed one keeps its time
+
+
+async def test_a_new_time_zone_decides_a_held_nudge_again(w: World) -> None:
+    late = NOW.replace(hour=23)
+    cid = await w.add(due=late)
+    await w.tick(late, only="nudge.fire")
+    assert w.sent == []
+    async with w.scope() as db:  # 23:00 UTC is 4 in the afternoon in Los Angeles
+        done = await changes.change_timezone(
+            db, w.user, seen="UTC", new="America/Los_Angeles", now=w.now
+        )
+    assert done is not None
+    await changes.apply(w.redis, w.keys, w.user, done)
+    await w.tick(late + timedelta(minutes=1), only="nudge.fire")
+    assert len(w.sent) == 1
+    row = await w.row(cid)
+    assert row is not None
+    assert row.next_nudge_at is None
 
 
 async def test_a_paused_checkin_and_a_stale_one_stay_silent(w: World) -> None:

@@ -32,7 +32,7 @@ export function Closer() {
           </h2>
           <div className="mt-3 flex flex-wrap items-center gap-2 md:mt-0 md:justify-end side:mt-3 side:justify-start">
             <Link href="/sign-in" data-cta="closer-primary" className={cn(buttonVariants({ size: "lg" }), "min-h-11 px-6")}>
-              Try the preview
+              Try BudByte
             </Link>
             <a href={GITHUB_URL} data-cta="closer-github" className={cn(buttonVariants({ variant: "secondary", size: "lg" }), "min-h-11")}>
               Read the code
@@ -72,7 +72,7 @@ export function Footer() {
           </p>
           <div className="mt-6 flex justify-center">
             <Link href="/sign-in" data-cta="footer-primary" className={cn(buttonVariants({ size: "lg" }), "min-h-11 px-6")}>
-              Try the preview
+              Try BudByte
             </Link>
           </div>
           <div className="mt-12 flex flex-wrap items-center justify-between gap-6 border-t border-border pt-6">

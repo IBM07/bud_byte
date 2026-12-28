@@ -4,6 +4,7 @@ The model only copies dates from a calendar it is shown; all arithmetic happens 
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
@@ -79,6 +80,26 @@ def calendar_text(today: date) -> str:
     names = {0: " (today)", 1: " (tomorrow)"}
     days = (today + timedelta(days=i) for i in range(CALENDAR_DAYS))
     return ", ".join(f"{d:%a} {d.isoformat()}{names.get(i, '')}" for i, d in enumerate(days))
+
+
+_NEXT_WEEK = re.compile(r"\bnext week\b", re.IGNORECASE)
+_THIS_WEEKEND = re.compile(r"\bthis weekend\b", re.IGNORECASE)
+_WEEKEND_DAY = re.compile(r"\b(?:satur|sun)day\b", re.IGNORECASE)
+
+
+def week_hint(text: str, today: date) -> str:
+    """The date behind "next week" or "this weekend", only when the message says it. Small
+    models left the date out, and a rule in the shared prompt would touch every message."""
+    hints: list[str] = []
+    if _NEXT_WEEK.search(text):
+        monday = today + timedelta(days=7 - today.weekday())
+        hints.append(f'"next week" with no day named is Monday {monday.isoformat()}')
+    if _THIS_WEEKEND.search(text) and not _WEEKEND_DAY.search(text):
+        saturday = today + timedelta(days=max(0, 5 - today.weekday()))
+        if today.weekday() == 6:
+            saturday = today  # Sunday: what is left of it
+        hints.append(f'"this weekend" is {saturday:%A} {saturday.isoformat()}')
+    return "; ".join(hints)
 
 
 def _rule(repeat: RepeatIn, clock: str | None, day: date) -> RepeatRule | None:
