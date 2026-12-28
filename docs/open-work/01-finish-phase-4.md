@@ -3,11 +3,11 @@
 Built and committed: T0 to T10. Tickets: [../../.scratch/phase-4-commitments/issues/](../../.scratch/phase-4-commitments/issues/). How it works: [../commitments/README.md](../commitments/README.md).
 
 ## Claude
-- [ ] **T11: record the missing eval rows.** `companion` misses 22 of 25 and `injection` 24 of 43, because the free quota ran out on 2026-12-27. The owner approved using the shared accounts once, after the reset (05:30 IST, 2026-12-28).
-  - Run these in order. They keep recorded rows and ask only for missing ones (about 92 calls):
+- [ ] **T11: record the missing eval rows.** 35 rows are left, all in the `train` split: `companion` 17 of 25 and `injection` 18 of 43. The `dev` and `test` splits were recorded on 2026-12-28 with no rate limits; every recorded row passes.
+  - The earlier steps here named only `dev` and `test`. The harness also has `train` (about 70% of the rows), which `--split` did not offer until 2026-12-28.
+  - Needs the owner's OK first (shared accounts, about 70 calls). It keeps recorded rows and asks only for missing ones:
     ```
-    uv run python -m evals.harness --mode record --split dev --tasks companion,injection
-    uv run python -m evals.harness --mode record --split test --tasks companion,injection
+    uv run python -m evals.harness --mode record --split train --tasks companion,injection
     ```
   - **Never use a plain `record` (split "all") here:** it empties the file first.
   - If rows still fail with 429, stop and run the same commands later. Don't change prompts while it runs.

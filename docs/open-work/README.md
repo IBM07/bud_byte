@@ -1,6 +1,6 @@
 # Open work (read this first in a new chat)
 
-Everything that is started, skipped, broken or waiting, so nothing gets lost between chats. Last updated: 2026-12-27.
+Everything that is started, skipped, broken or waiting, so nothing gets lost between chats. Last updated: 2026-12-28.
 
 **Where we are:** Phase 4 (to-dos and nudges) is **built but not done**: not merged, not deployed, and two eval sets are only partly recorded. Branch `feat/phase-4-commitments`, draft PR #21.
 

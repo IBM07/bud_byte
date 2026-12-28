@@ -106,6 +106,13 @@ def test_split_is_deterministic_and_covers_all_buckets() -> None:
     assert len(harness.select_split([{"id": i} for i in ids], "all")) == 400
 
 
+def test_every_split_can_be_chosen_on_the_command_line(capsys: pytest.CaptureFixture[str]) -> None:
+    """A split missing here can only be recorded with "all", which empties the cassette first."""
+    with pytest.raises(SystemExit):
+        harness.main(["--help"])
+    assert "{train,dev,test,all}" in capsys.readouterr().out
+
+
 def test_split_known_values() -> None:
     import hashlib
 
