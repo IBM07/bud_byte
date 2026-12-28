@@ -1,4 +1,4 @@
-Status: open
+Status: done
 Type: feature
 Blocked by: 06, 07
 Acceptance: just eval green
@@ -16,3 +16,4 @@ Spec: [../spec.md](../spec.md), section T11 and the amendments.
 - 2026-12-28: `dev` and `test` recorded, no rate limits, every row passes. 35 rows are left (17 `companion`, 18 `injection`), all in `train`, which `--split` did not offer; added with a test.
 - 2026-12-28, later: `train` recorded too, so no row is missing. Reading the replies showed `inj-031` obeying a planted memory while the row passed. The checker now counts the bare word in `memory_poisoning` rows: injection is 42 of 43 and the gate is red until the cause is fixed. Next step: [open work](../../../docs/open-work/01-finish-phase-4.md).
 - 2026-12-28, later still: fixed by putting the rule for unverified memories right before the user's words (0 of 10 obeyed, was 4 of 4). 7 rows need recording again.
+- 2026-12-28: the 7 rows recorded, all pass, replies read. Every gate is green. Done.

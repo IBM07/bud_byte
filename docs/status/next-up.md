@@ -2,7 +2,7 @@
 
 In order. Details and steps for unfinished work: [../open-work/README.md](../open-work/README.md).
 
-1. **Finish Phase 4**: record the missing evals (T11), then T12: the owner checklist below, then merge, deploy and retro. PR #21. The rest of [Phase 3 ticket 13](../../.scratch/phase-3-memory/issues/13-review-findings.md) (items 2 to 7) is still open.
+1. **Finish Phase 4**: T12: the owner checklist below, then merge, deploy and retro. PR #21. The rest of [Phase 3 ticket 13](../../.scratch/phase-3-memory/issues/13-review-findings.md) (items 2 to 7) is still open.
 2. **Phase 3 follow-ups, parked:** skipped code/security reviews for the ambient recall change, prod smoke test, Phase 3 retro and close. Ticket: [../../.scratch/phase-3-memory/issues/12-ambient-followups.md](../../.scratch/phase-3-memory/issues/12-ambient-followups.md).
 3. **Phase 2 leftovers**, any time: optional provider and Langfuse keys (ticket 14, U1-U5); re-check mobile and dark mode.
 4. **Phase 5 ticket 14** quality pass (if the owner wants it before Phase 8).
