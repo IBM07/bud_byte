@@ -12,6 +12,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from budbyte_api.graphs.commitments import make_commitments_node, wants_commitments
 from budbyte_api.graphs.companion import make_companion_node
 from budbyte_api.graphs.memory import make_memory_node
 from budbyte_api.graphs.prompts import load_prompt, prompt_version
@@ -20,6 +21,7 @@ from budbyte_api.graphs.state import (
     Failure,
     MemoryContext,
     Route,
+    TodoContext,
     Turn,
     TurnDelta,
     TurnDone,
@@ -35,6 +37,7 @@ from budbyte_api.llm.types import (
 )
 
 if TYPE_CHECKING:  # type-only: a runtime import closes the graphs <-> memory cycle
+    from budbyte_api.commitments.service import CommitmentService
     from budbyte_api.memory.service import MemoryService
 
 ROUTE_TEMPERATURE = 0.0
@@ -121,10 +124,21 @@ def make_supervisor_node(gateway: LLMGateway, *, clock: Callable[[], datetime]) 
             "route": route,
             "failure": failure,
             "tier": tier,
-            "memory": None,  # the memory node refills it; never carry last turn's over
+            # Refilled by their nodes; never carry last turn's over.
+            "memory": None,
+            "todo": None,
         }
 
     return supervisor
+
+
+def _after_supervisor(state: AgentState) -> str:
+    return "commitments" if wants_commitments(state) else "memory"
+
+
+def _after_commitments(state: AgentState) -> str:
+    todo = state.get("todo")
+    return "memory" if todo is not None and todo["mode"] == "none" else "companion"
 
 
 def build_graph(
@@ -135,14 +149,20 @@ def build_graph(
     clock: Callable[[], datetime],
     new_id: Callable[[], str] | None = None,
     memory: MemoryService | None = None,
+    todos: CommitmentService | None = None,
 ) -> Graph:
-    """supervisor -> memory -> companion. `clock` stamps turns; `new_id` makes buddy turn ids."""
+    """supervisor -> commitments and/or memory -> companion.
+
+    `clock` stamps turns; `new_id` makes buddy turn ids."""
     builder = StateGraph(AgentState)
     builder.add_node(  # pyright: ignore[reportUnknownMemberType]
         "supervisor", make_supervisor_node(gateway, clock=clock)
     )
     builder.add_node(  # pyright: ignore[reportUnknownMemberType]
-        "memory", make_memory_node(memory, clock=clock)
+        "commitments", make_commitments_node(gateway, todos, memory, clock=clock)
+    )
+    builder.add_node(  # pyright: ignore[reportUnknownMemberType]
+        "memory", make_memory_node(memory, todos, clock=clock)
     )
     builder.add_node(  # pyright: ignore[reportUnknownMemberType]
         "companion",
@@ -151,7 +171,17 @@ def build_graph(
         ),
     )
     builder.add_edge(START, "supervisor")
-    builder.add_edge("supervisor", "memory")
+    builder.add_conditional_edges(
+        "supervisor",
+        _after_supervisor,
+        ["commitments", "memory"],
+    )
+    # Nothing to do with the list after all: an ordinary turn.
+    builder.add_conditional_edges(
+        "commitments",
+        _after_commitments,
+        ["memory", "companion"],
+    )
     builder.add_edge("memory", "companion")
     builder.add_edge("companion", END)
     return builder.compile(checkpointer=checkpointer)  # pyright: ignore[reportUnknownMemberType]
@@ -202,16 +232,33 @@ async def run_turn(
         None,
     )
     mem: MemoryContext | None = final.get("memory")
+    todo: TodoContext | None = final.get("todo")
     yield TurnDone(
         message_id=buddy["id"],
         tier=tier,
         text=buddy["text"],
-        actions=tuple(buddy.get("actions", ())),
+        actions=(*buddy.get("actions", ()), *((todo or {}).get("actions") or ())),
         # False when the node failed (mode unavailable): background ingest retries extraction.
         memory_saved=mem is not None and mem.get("mode") == "saved",
         user_at=sent["at"] if sent else "",
         memory_mode=mem.get("mode") if mem is not None else None,
+        # "unavailable" counts too: the reply said nothing was added, so ingest must not add it.
+        todos_handled=todo is not None and todo["mode"] in ("changed", "list", "unavailable"),
+        other_facts=todo is not None
+        and (todo["mode"] == "unavailable" or todo.get("other_facts", False)),
     )
+
+
+async def append_turn(graph: Graph, user_id: str, turn: Turn) -> None:
+    """Add one finished turn without running the graph. Does nothing if it is there already.
+    The caller holds the user's turn lock."""
+    config = thread_config(user_id)
+    snapshot = await graph.aget_state(config)
+    messages: list[Turn] = snapshot.values.get("messages", []) if snapshot.values else []
+    if any(t["id"] == turn["id"] for t in messages):
+        return
+    # As the companion, the last node: the thread is left finished, with nothing to resume.
+    await graph.aupdate_state(config, {"messages": [turn]}, as_node="companion")
 
 
 async def history(graph: Graph, user_id: str, limit: int = 50) -> list[Turn]:

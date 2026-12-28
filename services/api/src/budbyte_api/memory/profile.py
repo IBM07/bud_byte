@@ -17,7 +17,7 @@ from uuid import UUID
 
 import structlog
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -209,7 +209,8 @@ class _PgTx:
             )
             .on_conflict_do_nothing(
                 index_elements=[ProfileRevision.user_id],
-                index_where=ProfileRevision.status == "proposed",
+                # Literal SQL: a bound value stops a cached plan from matching the partial index.
+                index_where=text("status = 'proposed'"),
             )
             .returning(ProfileRevision.id)
         )

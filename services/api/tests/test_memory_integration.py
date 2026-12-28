@@ -333,6 +333,22 @@ async def test_near_duplicate_vector_reinforces_and_bumps_salience(env: Env) -> 
     assert row[0].salience == pytest.approx(0.6)
 
 
+@pytest.mark.parametrize("old_trust", ["trusted", "untrusted"])
+async def test_a_lookalike_with_another_number_is_its_own_memory(env: Env, old_trust: Any) -> None:
+    first = await _put(env, "Gym locker is 1234", trust=old_trust)
+    async with env.sessions() as db, db.begin():
+        [out] = await ms.store(
+            db,
+            user_id=env.user,
+            items=[_item("Work locker is 5678")],
+            vectors=[await _vec("Gym locker is 1234")],
+            now=NOW,
+        )
+    assert out.id != first
+    assert (await _row(env, out.id)).content == "Work locker is 5678"
+    assert (await _row(env, first)).superseded_by is None
+
+
 async def test_superseding_with_text_that_is_already_active_reinforces_and_retires_the_old_row(
     env: Env,
 ) -> None:

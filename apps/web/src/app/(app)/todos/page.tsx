@@ -27,7 +27,7 @@ export default function TodosPage() {
 
 async function BoardContent() {
   const data = await getTodos();
-  return <TodoBoard initial={data.todos} timeZone={data.timezone} now={data.now} />;
+  return <TodoBoard initial={data.todos} timeZone={data.timezone} now={data.now} olderDone={data.olderDone} />;
 }
 
 function BoardSkeleton() {

@@ -60,6 +60,8 @@ class User(Base):
     id: Mapped[UUID] = _uuid_pk()
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
     timezone: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'UTC'"))
+    # False until a browser or /timezone set it; until then times are read as UTC.
+    timezone_confirmed: Mapped[bool] = mapped_column(nullable=False, server_default=text("false"))
     is_admin: Mapped[bool] = mapped_column(nullable=False, server_default=text("false"))
     created_at: Mapped[datetime] = _now_col()
 
@@ -255,3 +257,109 @@ class Episode(Base):
     )
     summarized_for: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _now_col()
+
+
+class Commitment(Base):
+    """A to-do. ``due_at`` is UTC; a date-only one is stored as local midnight."""
+
+    __tablename__ = "commitments"
+    __table_args__ = (
+        CheckConstraint("char_length(title) BETWEEN 1 AND 200", name="ck_commitments_title_len"),
+        CheckConstraint("char_length(quote) <= 300", name="ck_commitments_quote_len"),
+        CheckConstraint("char_length(context) <= 300", name="ck_commitments_context_len"),
+        CheckConstraint(
+            "source_channel IN ('telegram', 'web', 'desktop')", name="ck_commitments_channel"
+        ),
+        CheckConstraint(
+            "origin IN ('explicit', 'passive', 'manual')", name="ck_commitments_origin"
+        ),
+        CheckConstraint("due_kind IN ('none', 'date', 'datetime')", name="ck_commitments_due_kind"),
+        CheckConstraint("(due_kind = 'none') = (due_at IS NULL)", name="ck_commitments_due"),
+        CheckConstraint("status IN ('open', 'done', 'snoozed')", name="ck_commitments_status"),
+        Index(
+            "uq_commitments_user_dedupe",
+            "user_id",
+            "dedupe_key",
+            unique=True,
+            postgresql_where=text("status <> 'done'"),
+        ),
+        Index("ix_commitments_user_created", "user_id", text("created_at DESC")),
+        Index(
+            "ix_commitments_next_nudge",
+            "next_nudge_at",
+            postgresql_where=text("next_nudge_at IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[UUID] = _uuid_pk()
+    user_id: Mapped[UUID] = _user_fk()
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    context: Mapped[str | None] = mapped_column(Text)
+    quote: Mapped[str | None] = mapped_column(Text)
+    source_channel: Mapped[str] = mapped_column(Text, nullable=False)
+    origin: Mapped[str] = mapped_column(Text, nullable=False)
+    source_message_id: Mapped[str | None] = mapped_column(Text)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    due_kind: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'none'"))
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'open'"))
+    snoozed_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    recurrence: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # The occurrence created when this repeating one was completed (removed again on reopen).
+    next_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("commitments.id", ondelete="SET NULL"), index=True
+    )
+    next_nudge_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_nudged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    nudge_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    dedupe_key: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = _now_col()
+    updated_at: Mapped[datetime] = _now_col()
+
+
+class NudgeSettings(Base):
+    __tablename__ = "nudge_settings"
+    __table_args__ = (
+        CheckConstraint("tone IN ('gentle', 'direct', 'playful')", name="ck_nudge_settings_tone"),
+        CheckConstraint("channel IN ('telegram', 'web')", name="ck_nudge_settings_channel"),
+        CheckConstraint("max_per_day BETWEEN 1 AND 30", name="ck_nudge_settings_max"),
+    )
+
+    user_id: Mapped[UUID] = _user_fk(primary_key=True)
+    quiet_start: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'22:00'"))
+    quiet_end: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'08:00'"))
+    tone: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'gentle'"))
+    channel: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'telegram'"))
+    max_per_day: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("8"))
+    checkin_enabled: Mapped[bool] = mapped_column(nullable=False, server_default=text("true"))
+    checkin_time: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'08:30'"))
+    next_checkin_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    paused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = _now_col()
+
+
+class Activity(Base):
+    """What BudByte did, newest first on the Activity screen."""
+
+    __tablename__ = "activity"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('memory', 'nudge', 'action', 'approval', 'chat')", name="ck_activity_kind"
+        ),
+        CheckConstraint("channel IN ('telegram', 'web', 'desktop')", name="ck_activity_channel"),
+        CheckConstraint(
+            "outcome IN ('done', 'denied', 'expired', 'snoozed', 'ignored')",
+            name="ck_activity_outcome",
+        ),
+        Index("ix_activity_user_at", "user_id", text("at DESC")),
+    )
+
+    id: Mapped[UUID] = _uuid_pk()
+    user_id: Mapped[UUID] = _user_fk()
+    at: Mapped[datetime] = _now_col()
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    detail: Mapped[str | None] = mapped_column(Text)
+    channel: Mapped[str] = mapped_column(Text, nullable=False)
+    outcome: Mapped[str | None] = mapped_column(Text)
+    ref_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True))

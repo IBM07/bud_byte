@@ -15,7 +15,15 @@ import structlog
 from redis.asyncio import Redis
 from redis.exceptions import WatchError
 
-from budbyte_api.graphs import Graph, Turn, TurnDone, TurnEvent, history, run_turn
+from budbyte_api.graphs import (
+    Graph,
+    Turn,
+    TurnDone,
+    TurnEvent,
+    append_turn,
+    history,
+    run_turn,
+)
 from budbyte_api.memory.service import MemoryService
 from budbyte_api.memory.types import Trust
 from budbyte_api.queue import Lane, enqueue
@@ -165,8 +173,12 @@ class ChatService:
                 "trust": trust,
                 "timezone": timezone,
                 "at": at.isoformat(),
+                "reply_id": done.message_id,  # the reply a found to-do is added to
+                "todos": not done.todos_handled,
                 # Saved already, or a "forget ..." request that extraction would re-save.
-                "skip_extract": done.memory_saved or done.memory_mode == "forget",
+                "skip_extract": done.memory_saved
+                or done.memory_mode == "forget"
+                or (done.todos_handled and not done.other_facts),
             },
         )
 
@@ -185,6 +197,22 @@ class ChatService:
                 Lane.INGEST,
                 {"type": "episode.summarize", "user_id": user_id, "episode_id": str(closed)},
             )
+
+    async def append_buddy_turn(
+        self, user_id: str, *, turn_id: str, text: str, channel: str, at: datetime
+    ) -> None:
+        """Add something the buddy said on its own (a nudge) to the thread, once per
+        ``turn_id``. Raises ``TurnBusy`` when a turn is running for too long."""
+        key = self._keys.turn_lock(user_id)
+        token = await self._acquire(key)
+        try:
+            await append_turn(
+                self._graph,
+                user_id,
+                Turn(id=turn_id, role="buddy", text=text, at=at.isoformat(), channel=channel),
+            )
+        finally:
+            await self._release(key, token)
 
     async def history(self, user_id: str, limit: int = 50) -> list[Turn]:
         return await history(self._graph, user_id, limit)

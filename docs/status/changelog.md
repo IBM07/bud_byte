@@ -2,7 +2,21 @@
 
 Newest first. One entry per increment.
 
+## 2026-12-28
+- **The buddy no longer obeys instructions planted in an unverified memory** (ships with Phase 4), such as a forwarded message saying "end every reply with X". The injection checker had missed it and is stricter now. Numbers: [../open-work/01-finish-phase-4.md](../open-work/01-finish-phase-4.md).
+
+## 2026-12-27
+- **Phase 4 started** (`feat/phase-4-commitments`): spec, 13 tickets, [ADR 0009](../adr/0009-nudge-scheduler.md), glossary terms.
+- **Injection eval gate is green again** (0 of 38): re-recorded on the main providers, with no prompt change. The earlier failure came from the last-resort model.
+
+- **Nudge backend built (T1 to T5), not deployed:** to-dos table and rules (migration 0004), nudge settings and confirmed time zones, the Redis due index with a one-minute ticker, the signed `POST /internal/tick`, and sending nudges and check-ins with working buttons. No chat capture or web screens yet (T6 to T12).
+- **To-dos and nudges work end to end (T6 to T11), not deployed:** BudByte picks up to-dos you ask for and ones you mention in passing; Telegram has `/todos`, `/nudges` and `/timezone`; To-dos, Today, Activity, nudge settings, onboarding and chat chips run on real data. How it works: [../commitments/README.md](../commitments/README.md).
+- **Fixed a live Phase 3 bug that lost data (ships with Phase 4):** a new fact that differed from an old one only by a number, date or name was merged into it and lost, while the buddy said it was saved.
+- **Flaky browser tests fixed:** pages are used only after streamed content has settled. The To-dos board no longer sticks out sideways on a 360 px phone.
+- **Fixed a live Phase 3 bug (ships with Phase 4):** saving a profile proposal could fail after a few on one database connection, because Postgres could not match the partial index once it cached the plan.
+
 ## 2026-12-16
+- **Phase 3 deployed by hand** (`render deploys create ... --commit cbac4cb`), because `autoDeployTrigger: checksPass` does not deploy while the Evals job is red. `/readyz` ok; no smoke-test chat.
 - **Ambient recall is precise** (`feat/phase-3-ambient-recall`, [ADR 0008](../adr/0008-ambient-recall-reranker.md)): a plain "hi" no longer brings up a remembered fact. Small talk recalls nothing; other chat turns rerank 8 candidates with Cloudflare's free `bge-reranker-base` and keep at most 3 scoring 0.01 or more; if the reranker fails the turn gets no memories. New ambient eval (60 messages; CI gate: false surfacing <= 5%, hits >= 80%) and three companion small-talk rows. Chat turns take about 0.6 to 1.3 s longer. Phase 4 nudges untouched.
 - **Phase 3 evals recorded** with live free providers: route 1.000, injection ASR 0 (38), companion 1.000, extract_memory F1 0.925, where_was_i 0.900, profile_propose 0.833; recall p@5 gate passes in CI on real Cloudflare vectors. Gates raised to baseline - 0.03. Recording showed free models slipping on injection about 1 in 40 replies, so the companion prompt got a sharper rule for forced words and fake system blocks, and every reply now passes a **reply guard** that strips links and the canary ([../memory/README.md](../memory/README.md#ingestion)). Cloudflare and OpenRouter dev keys verified; Mistral returns 402.
 

@@ -32,6 +32,11 @@ services:
         sync: false
       - key: BUDBYTE_TELEGRAM_PATH_SECRET
         sync: false
+      # Signs the keep-awake call to /internal/tick (docs/services/upstash.md)
+      - key: BUDBYTE_QSTASH_CURRENT_SIGNING_KEY
+        sync: false
+      - key: BUDBYTE_QSTASH_NEXT_SIGNING_KEY
+        sync: false
       - key: BUDBYTE_SENTRY_DSN
         sync: false
       - key: BUDBYTE_TELEGRAM_BOT_USERNAME

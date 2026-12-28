@@ -15,12 +15,13 @@ from asgi_lifespan import LifespanManager
 from budbyte_api import repo
 from budbyte_api.auth.deps import current_user
 from budbyte_api.chat.service import TurnBusy
+from budbyte_api.commitments import store
 from budbyte_api.deps import get_db
 from budbyte_api.graphs import TurnDelta, TurnDone, TurnEvent
-from budbyte_api.graphs.state import TurnAction
+from budbyte_api.graphs.state import ForgetAction
 from budbyte_api.llm.types import AllProvidersFailed, QuotaExhausted
 from budbyte_api.main import create_app
-from budbyte_api.models import User
+from budbyte_api.models import Commitment, User
 from budbyte_api.settings import Settings
 
 USER = User(id=uuid4(), display_name="Ann", timezone="Asia/Dubai", is_admin=False)
@@ -69,6 +70,7 @@ async def web(
         return []
 
     monkeypatch.setattr(repo, "list_provider_keys", no_keys)
+    monkeypatch.setattr(store, "from_messages", no_keys)
     app.dependency_overrides[current_user] = lambda: USER
     app.dependency_overrides[get_db] = no_db
     async with LifespanManager(app):
@@ -182,8 +184,34 @@ async def test_history_items_carry_actions_defaulting_to_empty(
     assert [m["actions"] for m in r.json()["messages"]] == [[], [action]]
 
 
+async def test_history_shows_added_todos_under_the_reply_that_followed(
+    web: httpx.AsyncClient, chat: FakeChat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = {"text": "t", "at": "2026-01-01T00:00:00", "channel": "web"}
+    roles = {"nudge": "buddy", "ask": "user", "reply": "buddy", "later": "buddy"}
+    chat.turns = [{"id": i, "role": r, **base} for i, r in roles.items()]
+    row = Commitment(id=uuid4(), title="Call Sam", due_kind="none", source_message_id="ask")
+
+    async def from_messages(_db: object, user_id: object, ids: list[str]) -> list[Commitment]:
+        assert (user_id, ids) == (USER.id, ["ask"])
+        return [row]
+
+    monkeypatch.setattr(store, "from_messages", from_messages)
+    messages = (await web.get("/chat/messages")).json()["messages"]
+    assert [m["id"] for m in messages if m["actions"]] == ["reply"]
+    assert messages[2]["actions"] == [
+        {
+            "type": "todo",
+            "commitment_id": str(row.id),
+            "label": "Call Sam",
+            "due_at": None,
+            "due_kind": "none",
+        }
+    ]
+
+
 async def test_done_event_carries_the_turn_actions(web: httpx.AsyncClient, chat: FakeChat) -> None:
-    action = TurnAction(type="forget", memory_id="mem-1", label="my old address")
+    action = ForgetAction(type="forget", memory_id="mem-1", label="my old address")
     chat.script = [TurnDone("m1", "full", "ok", actions=(action,))]
     r = await web.post("/chat/messages", json={"text": "hi"})
     [(name, data)] = _events(r.text)

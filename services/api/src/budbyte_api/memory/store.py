@@ -7,6 +7,7 @@ import base64
 import binascii
 import hashlib
 import json
+import re
 from datetime import datetime
 from typing import Any, Literal, cast
 from uuid import UUID
@@ -70,10 +71,53 @@ def decode_cursor(cursor: str) -> tuple[datetime, UUID]:
 # --- store -------------------------------------------------------------------------------
 
 _NEAREST_SQL = text(
-    """SELECT id, trust, 1 - (embedding <=> CAST(:v AS vector)) AS cos FROM memories
+    """SELECT id, trust, content, 1 - (embedding <=> CAST(:v AS vector)) AS cos FROM memories
 WHERE user_id = :uid AND superseded_by IS NULL AND embedding IS NOT NULL
 ORDER BY embedding <=> CAST(:v AS vector) LIMIT 1"""
 )
+
+
+_WORD = re.compile(r"\w+(?:[.,:'\u2019-]\w+)*")
+_DATE_WORDS = frozenset(
+    {
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+        "january",
+        "february",
+        "march",
+        "april",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+        "today",
+        "tomorrow",
+        "yesterday",
+    }
+)
+
+
+def adds_details(new: str, old: str) -> bool:
+    """Whether ``new`` has a number, date or name that ``old`` lacks. Such texts can embed almost
+    identically ("Gym locker is 1234", "Work locker is 5678"), and merging would lose the new one.
+
+    When unsure this says True: an extra memory can be forgotten, a lost one can't be found."""
+    known = {word.casefold() for word in _WORD.findall(old)}
+    for i, word in enumerate(_WORD.findall(new)):
+        # Facts often start with a capitalised verb ("Prefers tea"), which is not a name.
+        name = word[0].isupper() and not (i == 0 and word.endswith("s"))
+        detail = name or word.casefold() in _DATE_WORDS or any(c.isdigit() for c in word)
+        if detail and word.casefold() not in known:
+            return True
+    return False
 
 
 DedupeDecision = Literal["reinforce", "supersede", "skip"]
@@ -308,7 +352,11 @@ async def _store_one(
         nearest = (
             await db.execute(_NEAREST_SQL, {"uid": user_id, "v": to_literal(vector)})
         ).first()
-        if nearest is not None and float(nearest.cos) >= DEDUPE_COS:
+        if (
+            nearest is not None
+            and float(nearest.cos) >= DEDUPE_COS
+            and not adds_details(content, nearest.content)
+        ):
             decision = vector_dedupe_decision(item.trust, nearest.trust)
             if decision == "skip":
                 return StoreOutcome(nearest.id, "skipped")

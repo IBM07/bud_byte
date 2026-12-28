@@ -7,6 +7,7 @@ near-identical memories instead of duplicating them. Never log message text.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Protocol, cast
 from uuid import UUID
 
@@ -15,7 +16,7 @@ from redis.asyncio import Redis
 
 from budbyte_api.llm.types import AllProvidersFailed, QuotaExhausted
 from budbyte_api.memory.extract import worth_extracting
-from budbyte_api.memory.types import Channel, Trust
+from budbyte_api.memory.types import Channel, OnTodos, Trust
 from budbyte_api.queue import Job, Lane, enqueue
 from budbyte_api.redis_keys import RedisKeys
 
@@ -61,6 +62,8 @@ class IngestMemory(Protocol):
         trust: Trust,
         lane: Lane,
         timezone: str,
+        at: datetime | None = None,
+        on_todos: OnTodos | None = None,
     ) -> Sequence[_Saved]: ...
 
 
@@ -74,7 +77,14 @@ def _wants_proposal(saved: Sequence[_Saved]) -> bool:
     )
 
 
-async def handle_ingest(job: Job, memory: IngestMemory, redis: Redis, keys: RedisKeys) -> None:
+async def handle_ingest(
+    job: Job,
+    memory: IngestMemory,
+    redis: Redis,
+    keys: RedisKeys,
+    on_todos: OnTodos | None = None,
+) -> None:
+    """``on_todos`` adds the to-dos found; left out when the turn already handled them."""
     user_id = UUID(str(job["user_id"]))
     text = str(job.get("text") or "")
     await memory.backfill(user_id, BACKFILL_LIMIT)
@@ -91,6 +101,8 @@ async def handle_ingest(job: Job, memory: IngestMemory, redis: Redis, keys: Redi
             trust=trust,
             lane=Lane.INGEST,
             timezone=str(job.get("timezone") or "UTC"),  # jobs queued before this field: UTC
+            at=datetime.fromisoformat(str(job["at"])) if job.get("at") else None,
+            on_todos=on_todos if job.get("todos", True) else None,
         )
     except (QuotaExhausted, AllProvidersFailed) as exc:
         # Retrying would only burn quota; the message simply is not extracted.

@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from typing import Annotated, Any, Literal
 
 import structlog
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from budbyte_api import repo
 from budbyte_api.auth.deps import current_user
 from budbyte_api.chat.service import ChatService, TurnBusy
+from budbyte_api.commitments import store
 from budbyte_api.deps import Db
 from budbyte_api.graphs import TurnDelta
+from budbyte_api.graphs.commitments import todo_action
+from budbyte_api.graphs.state import TodoAction, Turn
 from budbyte_api.llm.quota import RedisQuotaGuard
 from budbyte_api.llm.types import AllProvidersFailed, QuotaExhausted, Tier
 from budbyte_api.models import User
@@ -38,12 +42,26 @@ class ChatIn(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 
 
-class ActionOut(BaseModel):
-    """A button under a buddy reply. Only "forget" exists; the client confirms it."""
+class ForgetActionOut(BaseModel):
+    """A button that forgets one memory; the client confirms it."""
 
     type: Literal["forget"]
     memory_id: str
     label: str
+
+
+class TodoActionOut(BaseModel):
+    """A to-do this message added: the client shows an editable chip with Undo."""
+
+    type: Literal["todo"]
+    commitment_id: str
+    label: str
+    due_at: str | None
+    due_kind: Literal["none", "date", "datetime"]
+
+
+ActionOut = Annotated[ForgetActionOut | TodoActionOut, Field(discriminator="type")]
+_ACTIONS: TypeAdapter[list[ActionOut]] = TypeAdapter(list[ActionOut])
 
 
 class TurnOut(BaseModel):
@@ -112,7 +130,7 @@ async def _produce(
                             message_id=event.message_id,
                             tier=event.tier,
                             chips=[],
-                            actions=[ActionOut(**a) for a in event.actions],
+                            actions=_ACTIONS.validate_python(event.actions),
                         ),
                     )
                 )
@@ -175,6 +193,25 @@ async def post_message(body: ChatIn, request: Request, user: CurrentUser) -> Str
     )
 
 
+async def _added_todos(
+    db: AsyncSession, user: User, turns: Sequence[Turn]
+) -> dict[str, list[TodoAction]]:
+    """Buddy turn id -> the to-dos the message before it added. Read from the to-dos, not kept
+    with the turn: background capture adds them after the reply, and undone ones must go."""
+    asked = [t["id"] for t in turns if t["role"] == "user"]
+    found: dict[str, list[TodoAction]] = {}
+    for row in await store.from_messages(db, user.id, asked):
+        found.setdefault(str(row.source_message_id), []).append(todo_action(row))
+    shown: dict[str, list[TodoAction]] = {}
+    waiting: list[TodoAction] = []
+    for turn in turns:
+        if turn["role"] == "user":
+            waiting = found.get(turn["id"], [])
+        elif waiting:
+            shown[turn["id"]], waiting = waiting, []
+    return shown
+
+
 @router.get("/chat/messages", response_model=HistoryOut)
 async def get_messages(
     request: Request,
@@ -184,6 +221,7 @@ async def get_messages(
 ) -> HistoryOut:
     chat: ChatService = request.app.state.chat
     turns = await chat.history(str(user.id), limit)
+    added = await _added_todos(db, user, turns)
     tier: Tier = "full"
     guard: Any = getattr(request.app.state.gateway, "quota", None)
     if isinstance(guard, RedisQuotaGuard):
@@ -197,7 +235,7 @@ async def get_messages(
                 text=t["text"],
                 at=t["at"],
                 channel=t["channel"],
-                actions=[ActionOut(**a) for a in t.get("actions", [])],
+                actions=_ACTIONS.validate_python([*t.get("actions", []), *added.get(t["id"], [])]),
             )
             for t in turns
         ],

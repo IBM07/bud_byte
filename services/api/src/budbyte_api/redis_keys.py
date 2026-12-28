@@ -32,9 +32,30 @@ class RedisKeys:
         """ZSET of worker_id -> last heartbeat (unix seconds); the reaper reads it."""
         return self._k("workers")
 
+    # --- nudges (ADR 0009) ---
+    def nudge_due(self) -> str:
+        """ZSET of nudges and check-ins -> due time (unix seconds). Rebuildable from Postgres."""
+        return self._k("nudge", "due")
+
+    def nudge_sent(self, kind: str, ident: str, due: int) -> str:
+        """The text of a nudge or check-in already delivered, so a retried job never repeats it."""
+        return self._k("nudge", "sent", kind, ident, due)
+
+    def nudge_count(self, user_id: str, day: str) -> str:
+        """Nudges sent on the user's local ``day``; checked against their daily maximum."""
+        return self._k("nudge", "count", user_id, day)
+
+    def todo_message(self, chat_id: int, message_id: int) -> str:
+        """The latest text and buttons of an edited nudge, for a second press on it."""
+        return self._k("nudge", "message", chat_id, message_id)
+
     # --- telegram webhook ---
     def tg_update(self, update_id: int) -> str:
         return self._k("tg", "update", update_id)
+
+    def tg_reply(self, reply_id: str) -> str:
+        """Where a sent reply is on Telegram, so a to-do found later can be added to it."""
+        return self._k("tg", "reply", reply_id)
 
     def tg_turn_reply(self, update_id: int) -> str:
         """The finished reply and how much of it was sent, kept until delivery succeeds."""

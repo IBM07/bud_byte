@@ -6,24 +6,27 @@ import asyncio
 import contextlib
 import signal
 import uuid
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from datetime import datetime
+from collections.abc import Awaitable, Callable, Sequence
+from datetime import UTC, datetime
 from functools import partial
 
 import sentry_sdk
 import structlog
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from budbyte_api.chat.factory import build_chat_service
 from budbyte_api.chat.service import ChatService
 from budbyte_api.chat.telegram_reply import reply_to_message
+from budbyte_api.commitments.capture import FoundTodo, capture
 from budbyte_api.db import db_now as engine_now
-from budbyte_api.db import make_engine, session_factory
+from budbyte_api.db import make_engine, session_scope
 from budbyte_api.logging import configure_logging
 from budbyte_api.memory.jobs import handle_ingest
+from budbyte_api.memory.types import OnTodos
+from budbyte_api.nudges import index
+from budbyte_api.nudges.fire import FireContext, fire_checkin, fire_nudge
+from budbyte_api.nudges.ticker import run_ticker
 from budbyte_api.observability import init_sentry
 from budbyte_api.queue import (
     Claimed,
@@ -34,7 +37,13 @@ from budbyte_api.redis_conn import close, redis_from_url
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings, secret
 from budbyte_api.telegram.client import TelegramClient
-from budbyte_api.telegram.commands import CommandContext, handle_callback, handle_command
+from budbyte_api.telegram.commands import (
+    CommandContext,
+    commitment_service,
+    handle_callback,
+    handle_command,
+)
+from budbyte_api.telegram.todo_notes import note_added
 
 log = structlog.get_logger()
 
@@ -53,6 +62,8 @@ async def handle_job(job: Job, *, ctx: CommandContext, chat: ChatService | None 
         await reply_to_message(ctx, chat, job)
     elif kind == "tg.callback":
         await handle_callback(ctx, job)
+    elif kind in ("nudge.fire", "checkin.fire"):
+        await _fire(ctx, chat, job)
     elif kind == "memory.ingest":
         await _ingest(ctx, chat, job)
     elif kind == "episode.summarize":
@@ -63,12 +74,64 @@ async def handle_job(job: Job, *, ctx: CommandContext, chat: ChatService | None 
         log.warning("worker.unknown_job", type=kind)
 
 
+async def _fire(ctx: CommandContext, chat: ChatService | None, job: Job) -> None:
+    if ctx.session_scope is None:
+        log.warning("worker.database_unavailable", type=job.get("type"))
+        return
+    fire = FireContext(
+        ctx.session_scope, ctx.redis, ctx.keys, ctx.tg, chat, lambda: datetime.now(UTC)
+    )
+    try:
+        await (fire_nudge if job.get("type") == "nudge.fire" else fire_checkin)(fire, job)
+    except Exception:
+        if int(job.get("_attempts", 0)) + 1 >= MAX_ATTEMPTS:  # about to be dropped
+            await index.retry_later(ctx.redis, ctx.keys, job, now=fire.now().timestamp())
+        raise
+
+
 async def _ingest(ctx: CommandContext, chat: ChatService | None, job: Job) -> None:
     memory = chat.memory if chat is not None else None
     if memory is None:
         log.warning("worker.memory_unavailable", type="memory.ingest")
         return
-    await handle_ingest(job, memory, ctx.redis, ctx.keys)
+    await handle_ingest(job, memory, ctx.redis, ctx.keys, _todo_catcher(ctx, job))
+
+
+def _todo_catcher(ctx: CommandContext, job: Job) -> OnTodos | None:
+    """Adds the to-dos an ordinary message held, then says so on its Telegram reply."""
+    todos = commitment_service(ctx)
+    if todos is None:
+        return None
+    user_id = uuid.UUID(str(job["user_id"]))
+    tz = str(job.get("timezone") or "UTC")
+    at = datetime.fromisoformat(str(job["at"])) if job.get("at") else datetime.now(UTC)
+
+    async def on_todos(found: Sequence[FoundTodo]) -> None:
+        rows = await capture(
+            todos,
+            user_id,
+            found,
+            text=str(job.get("text") or ""),
+            channel=str(job.get("channel") or "web"),
+            message_id=str(job["message_id"]) if job.get("message_id") else None,
+            at=at,
+            tz=tz,
+        )
+        if not rows or not job.get("reply_id"):
+            return
+        timed = any(row.due_kind == "datetime" for row in rows)
+        await note_added(
+            ctx.tg,
+            ctx.redis,
+            ctx.keys,
+            str(job["reply_id"]),
+            rows,
+            datetime.now(UTC),
+            tz,
+            zone_hint=timed and await todos.zone_unconfirmed(user_id),
+        )
+
+    return on_todos
 
 
 async def _summarize_episode(chat: ChatService | None, job: Job) -> None:
@@ -187,17 +250,6 @@ async def _release(consumer: Consumer, claimed: Claimed) -> None:
         log.exception("worker.job_return_failed", type=claimed.job.get("type"))
 
 
-def _session_scope(engine: AsyncEngine) -> Callable[[], AbstractAsyncContextManager[AsyncSession]]:
-    factory = session_factory(engine)
-
-    @asynccontextmanager
-    async def scope() -> AsyncGenerator[AsyncSession]:
-        async with factory() as session, session.begin():  # commits on success
-            yield session
-
-    return scope
-
-
 async def run_worker(
     settings: Settings,
     stop: asyncio.Event,
@@ -222,19 +274,20 @@ async def run_worker(
     worker_id = uuid.uuid4().hex
     consumer = Consumer(redis, keys, worker_id)
     close_chat: Callable[[], Awaitable[None]] | None = None
+    ticker: asyncio.Task[None] | None = None
 
     log.info("worker.started", block_seconds=block_seconds, worker_id=worker_id)
     try:
         if chat is None:
             chat, close_chat = await build_chat_service(settings, redis, keys, engine)
         async with TelegramClient(token) as tg:
-            session_scope = _session_scope(engine) if engine is not None else None
+            scope = session_scope(engine) if engine is not None else None
             ctx = CommandContext(
                 tg=tg,
                 redis=redis,
                 keys=keys,
                 settings=settings,
-                session_scope=session_scope,
+                session_scope=scope,
                 db_now=db_now,
                 memory=getattr(chat, "memory", None),
             )
@@ -242,9 +295,13 @@ async def run_worker(
             async def handler(job: Job) -> None:
                 await handle_job(job, ctx=ctx, chat=chat)
 
+            ticker = asyncio.create_task(run_ticker(redis, keys, scope, stop))
             while not stop.is_set():
                 await process_one(consumer, handler=handler, block_seconds=block_seconds, stop=stop)
     finally:
+        if ticker is not None:
+            ticker.cancel()  # before the connections it uses are closed
+            await asyncio.wait({ticker})
         if close_chat is not None:
             try:
                 await close_chat()

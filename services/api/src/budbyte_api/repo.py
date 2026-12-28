@@ -30,8 +30,18 @@ async def get_user(db: AsyncSession, user_id: UUID) -> User | None:
     return result.scalar_one_or_none()
 
 
+async def lock_timezone(db: AsyncSession, user_id: UUID) -> str:
+    """The user's saved zone, held until commit: two tabs saving a new zone at once must not
+    both move the same dates."""
+    stmt = select(User.timezone).where(User.id == user_id).with_for_update(key_share=True)
+    return (await db.execute(stmt)).scalar_one()
+
+
 async def set_timezone(db: AsyncSession, *, user_id: UUID, timezone: str) -> None:
-    await db.execute(update(User).where(User.id == user_id).values(timezone=timezone))
+    """Saving a zone also confirms it: until then times are read as UTC by default."""
+    await db.execute(
+        update(User).where(User.id == user_id).values(timezone=timezone, timezone_confirmed=True)
+    )
 
 
 async def _user_by_identity(db: AsyncSession, kind: str, subject: str) -> User | None:
@@ -47,6 +57,17 @@ async def _user_by_identity(db: AsyncSession, kind: str, subject: str) -> User |
 async def user_by_telegram(db: AsyncSession, tg_id: int) -> User | None:
     """Lookup only: button presses must never create an account."""
     return await _user_by_identity(db, "telegram", str(tg_id))
+
+
+async def telegram_chat_id(db: AsyncSession, user_id: UUID) -> int | None:
+    """Where to message the user first. A private chat's id is the user's own Telegram id."""
+    subject = await db.scalar(
+        select(Identity.subject)
+        .where(Identity.user_id == user_id, Identity.kind == "telegram")
+        .order_by(Identity.created_at, Identity.id)
+        .limit(1)
+    )
+    return int(subject) if subject is not None else None
 
 
 async def get_or_create_telegram_user(

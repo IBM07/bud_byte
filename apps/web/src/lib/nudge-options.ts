@@ -1,4 +1,4 @@
-import type { Channel, NudgePrefs } from "@/lib/data/types";
+import type { NudgePrefs } from "@/lib/data/types";
 
 /** Shared by Settings and onboarding so the two never drift apart. */
 export const TONES: { value: NudgePrefs["tone"]; label: string; sample: string }[] = [
@@ -7,10 +7,10 @@ export const TONES: { value: NudgePrefs["tone"]; label: string; sample: string }
   { value: "playful", label: "Playful", sample: "Sam's weekend plans won't make themselves. Quick call?" },
 ];
 
-export const CHANNELS: { value: Channel; label: string }[] = [
+/** The desktop app joins in Phase 6; the API does not accept it before then. */
+export const CHANNELS: { value: NudgePrefs["channel"]; label: string }[] = [
   { value: "telegram", label: "Telegram" },
-  { value: "desktop", label: "Desktop app" },
-  { value: "web", label: "Web app" },
+  { value: "web", label: "Web chat" },
 ];
 
 /** A selectable card or pill built on a native radio input. Checked and focus states come from :has(). */

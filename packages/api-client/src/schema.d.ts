@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Activity */
+        get: operations["list_activity_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/logout": {
         parameters: {
             query?: never;
@@ -71,6 +88,48 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/commitments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Commitments
+         * @description ``active`` (open and snoozed) newest first, or ``done`` latest finished first.
+         */
+        get: operations["list_commitments_commitments_get"];
+        put?: never;
+        /**
+         * Create Commitment
+         * @description 201 when added, 200 with the existing one when it is already on the list.
+         */
+        post: operations["create_commitment_commitments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/commitments/{commitment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Commitment */
+        delete: operations["delete_commitment_commitments__commitment_id__delete"];
+        options?: never;
+        head?: never;
+        /** Patch Commitment */
+        patch: operations["patch_commitment_commitments__commitment_id__patch"];
         trace?: never;
     };
     "/episodes/latest": {
@@ -253,6 +312,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/nudges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Nudges */
+        get: operations["get_nudges_settings_nudges_get"];
+        /**
+         * Put Nudges
+         * @description Replace all nudge settings; a field left out goes back to its default.
+         */
+        put: operations["put_nudges_settings_nudges_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings/providers": {
         parameters: {
             query?: never;
@@ -309,20 +389,41 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /**
-         * ActionOut
-         * @description A button under a buddy reply. Only "forget" exists; the client confirms it.
-         */
-        ActionOut: {
-            /** Label */
-            label: string;
-            /** Memory Id */
-            memory_id: string;
+        /** ActivityOut */
+        ActivityOut: {
             /**
-             * Type
-             * @constant
+             * At
+             * Format: date-time
              */
-            type: "forget";
+            at: string;
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "telegram" | "web" | "desktop";
+            /** Detail */
+            detail: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "memory" | "nudge" | "action" | "approval" | "chat";
+            /** Outcome */
+            outcome: ("done" | "denied" | "expired" | "snoozed" | "ignored") | null;
+            /** Title */
+            title: string;
+        };
+        /** ActivityPage */
+        ActivityPage: {
+            /** Items */
+            items: components["schemas"]["ActivityOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
         };
         /** ByokInfo */
         ByokInfo: {
@@ -333,6 +434,125 @@ export interface components {
         ChatIn: {
             /** Text */
             text: string;
+        };
+        /** CommitmentIn */
+        CommitmentIn: {
+            /** Context */
+            context?: string | null;
+            /** Due At */
+            due_at?: string | null;
+            /**
+             * Due Kind
+             * @default none
+             * @enum {string}
+             */
+            due_kind: "none" | "date" | "datetime";
+            recurrence?: components["schemas"]["RepeatRule"] | null;
+            /** Title */
+            title: string;
+        };
+        /** CommitmentOut */
+        CommitmentOut: {
+            /** Completed At */
+            completed_at: string | null;
+            /** Context */
+            context: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Due At */
+            due_at: string | null;
+            /**
+             * Due Kind
+             * @enum {string}
+             */
+            due_kind: "none" | "date" | "datetime";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Quote */
+            quote: string | null;
+            recurrence: components["schemas"]["RepeatRule"] | null;
+            /** Snoozed Until */
+            snoozed_until: string | null;
+            /** Source Channel */
+            source_channel: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "done" | "snoozed";
+            /** Title */
+            title: string;
+        };
+        /** CommitmentPage */
+        CommitmentPage: {
+            /** Items */
+            items: components["schemas"]["CommitmentOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /**
+         * CommitmentPatch
+         * @description Either an edit (title, context, due date, repeat), or ``status``, or ``snoozed_until``.
+         */
+        CommitmentPatch: {
+            /** Context */
+            context?: string | null;
+            /** Due At */
+            due_at?: string | null;
+            /** Due Kind */
+            due_kind?: ("none" | "date" | "datetime") | null;
+            recurrence?: components["schemas"]["RepeatRule"] | null;
+            /** Snoozed Until */
+            snoozed_until?: string | null;
+            /** Status */
+            status?: ("open" | "done") | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** CommitmentPatched */
+        CommitmentPatched: {
+            /** Completed At */
+            completed_at: string | null;
+            /** Context */
+            context: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Due At */
+            due_at: string | null;
+            /**
+             * Due Kind
+             * @enum {string}
+             */
+            due_kind: "none" | "date" | "datetime";
+            following?: components["schemas"]["CommitmentOut"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Quote */
+            quote: string | null;
+            recurrence: components["schemas"]["RepeatRule"] | null;
+            /** Snoozed Until */
+            snoozed_until: string | null;
+            /** Source Channel */
+            source_channel: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "done" | "snoozed";
+            /** Title */
+            title: string;
         };
         /** EpisodeOut */
         EpisodeOut: {
@@ -350,6 +570,21 @@ export interface components {
             summary: string | null;
             /** Title */
             title: string;
+        };
+        /**
+         * ForgetActionOut
+         * @description A button that forgets one memory; the client confirms it.
+         */
+        ForgetActionOut: {
+            /** Label */
+            label: string;
+            /** Memory Id */
+            memory_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "forget";
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -395,6 +630,8 @@ export interface components {
             is_admin: boolean;
             /** Timezone */
             timezone: string;
+            /** Timezone Confirmed */
+            timezone_confirmed: boolean;
         };
         /** MeUpdate */
         MeUpdate: {
@@ -489,6 +726,51 @@ export interface components {
             /** Trust */
             trust: string;
         };
+        /**
+         * NudgePrefs
+         * @description Clock fields are "HH:MM" in the user's local time. Equal quiet times mean no quiet hours.
+         */
+        NudgePrefs: {
+            /**
+             * Channel
+             * @default telegram
+             * @enum {string}
+             */
+            channel: "telegram" | "web";
+            /**
+             * Checkin Enabled
+             * @default true
+             */
+            checkin_enabled: boolean;
+            /**
+             * Checkin Time
+             * @default 08:30
+             */
+            checkin_time: string;
+            /**
+             * Max Per Day
+             * @default 8
+             */
+            max_per_day: number;
+            /** Paused Until */
+            paused_until?: string | null;
+            /**
+             * Quiet End
+             * @default 08:00
+             */
+            quiet_end: string;
+            /**
+             * Quiet Start
+             * @default 22:00
+             */
+            quiet_start: string;
+            /**
+             * Tone
+             * @default gentle
+             * @enum {string}
+             */
+            tone: "gentle" | "direct" | "playful";
+        };
         /** ProfileIn */
         ProfileIn: {
             /** Markdown */
@@ -554,6 +836,23 @@ export interface components {
              */
             status: "ok" | "degraded";
         };
+        /**
+         * RepeatRule
+         * @description How a commitment repeats, in the user's local time. Stored as JSON.
+         */
+        RepeatRule: {
+            /** Day Of Month */
+            day_of_month?: number | null;
+            /** Days */
+            days?: number[] | null;
+            /**
+             * Freq
+             * @enum {string}
+             */
+            freq: "daily" | "weekdays" | "weekly" | "monthly";
+            /** Time */
+            time?: string | null;
+        };
         /** RevisionOut */
         RevisionOut: {
             /** After */
@@ -612,13 +911,35 @@ export interface components {
             status: "pending" | "done" | "expired" | "conflict" | "denied";
             user?: components["schemas"]["Me"] | null;
         };
+        /**
+         * TodoActionOut
+         * @description A to-do this message added: the client shows an editable chip with Undo.
+         */
+        TodoActionOut: {
+            /** Commitment Id */
+            commitment_id: string;
+            /** Due At */
+            due_at: string | null;
+            /**
+             * Due Kind
+             * @enum {string}
+             */
+            due_kind: "none" | "date" | "datetime";
+            /** Label */
+            label: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "todo";
+        };
         /** TurnOut */
         TurnOut: {
             /**
              * Actions
              * @default []
              */
-            actions: components["schemas"]["ActionOut"][];
+            actions: (components["schemas"]["ForgetActionOut"] | components["schemas"]["TodoActionOut"])[];
             /** At */
             at: string;
             /** Channel */
@@ -669,6 +990,38 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_activity_activity_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     logout_auth_logout_post: {
         parameters: {
             query?: never;
@@ -804,6 +1157,147 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_commitments_commitments_get: {
+        parameters: {
+            query?: {
+                status?: "active" | "done";
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitmentPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_commitment_commitments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommitmentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitmentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_commitment_commitments__commitment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                commitment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_commitment_commitments__commitment_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                commitment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommitmentPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitmentPatched"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -1232,6 +1726,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Readiness"];
+                };
+            };
+        };
+    };
+    get_nudges_settings_nudges_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NudgePrefs"];
+                };
+            };
+        };
+    };
+    put_nudges_settings_nudges_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NudgePrefs"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NudgePrefs"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

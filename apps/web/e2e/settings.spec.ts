@@ -16,13 +16,13 @@ test.describe("Settings", () => {
     await expect(meter).toHaveAttribute("aria-valuenow", "37");
     await expect(page.getByText("37 of 120 credits used")).toBeVisible();
     await expect(page.getByRole("region", { name: "Usage today" }).getByText("Full speed").first()).toBeVisible();
-    await expect(page.locator('[aria-current="step"]')).toContainText("Full speed");
+    await expect(page.getByRole("region", { name: "Usage today" }).locator('[aria-current="step"]')).toContainText("Full speed");
   });
 
   test("a degraded tier shows in usage", async ({ page, mock }) => {
     await mock.set({ tier: "small" });
     await page.goto("/settings");
-    await expect(page.locator('[aria-current="step"]')).toContainText("Running lean");
+    await expect(page.getByRole("region", { name: "Usage today" }).locator('[aria-current="step"]')).toContainText("Running lean");
   });
 
   test("adding your own provider key validates, shows the last four and can be removed", async ({ page }) => {
@@ -99,6 +99,62 @@ test.describe("Settings", () => {
     await page.getByRole("button", { name: "Save nudge settings" }).click();
     await expect(page.getByRole("region", { name: /Notifications/ }).getByText("Nudge settings saved")).toBeVisible();
     await expect(page.getByText("You have unsaved changes.")).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole("radio", { name: "Direct" })).toBeChecked();
+  });
+
+  test("the check-in can be moved or turned off, and the desktop app isn't offered yet", async ({ page }) => {
+    await page.goto("/settings");
+    const nudges = page.getByRole("region", { name: "Nudges" });
+    await expect(nudges.getByText("Desktop app")).toHaveCount(0);
+    await expect(async () => {
+      await nudges.getByLabel("Check-in time").fill("07:15");
+      await expect(page.getByText("You have unsaved changes.")).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
+    await nudges.getByLabel("Check-in time").fill("");
+    await expect(page.getByRole("button", { name: "Save nudge settings" })).toBeDisabled();
+    await nudges.getByLabel("Check-in time").fill("07:15");
+    await page.getByRole("button", { name: "Save nudge settings" }).click();
+    await expect(page.getByText("You have unsaved changes.")).toHaveCount(0);
+    await page.reload();
+    await expect(nudges.getByLabel("Check-in time")).toHaveValue("07:15");
+    await nudges.getByRole("checkbox", { name: "Send me a check-in" }).uncheck();
+    await expect(nudges.getByLabel("Check-in time")).toHaveCount(0);
+  });
+
+  test("pausing works at once and keeps unsaved edits", async ({ page }) => {
+    await page.goto("/settings");
+    const nudges = page.getByRole("region", { name: "Nudges" });
+    await nudges.getByRole("radio", { name: "Playful" }).check();
+    await nudges.getByRole("button", { name: "Pause until tomorrow" }).click();
+    await expect(nudges.getByText("Nudges are paused")).toBeVisible();
+    await expect(nudges.getByText("They start again tomorrow, 12 am.")).toBeVisible();
+    await expect(page.getByText("You have unsaved changes.")).toBeVisible();
+    await page.reload();
+    await expect(nudges.getByRole("radio", { name: "Gentle" })).toBeChecked();
+    await nudges.getByRole("button", { name: "Resume nudges" }).click();
+    await expect(nudges.getByText("Nudges are on")).toBeVisible();
+  });
+
+  test("saving keeps a pause made on Telegram meanwhile", async ({ page, mock }) => {
+    await page.goto("/settings");
+    const nudges = page.getByRole("region", { name: "Nudges" });
+    await expect(nudges.getByText("Nudges are on")).toBeVisible();
+    const paused_until = new Date(Date.now() + 86_400_000).toISOString();
+    await mock.set({ nudges: { quiet_start: "22:30", quiet_end: "08:00", tone: "gentle", channel: "telegram", max_per_day: 8, checkin_enabled: true, checkin_time: "08:30", paused_until } });
+    await nudges.getByRole("radio", { name: "Direct" }).check();
+    await page.getByRole("button", { name: "Save nudge settings" }).click();
+    await expect(nudges.getByText("Nudges are paused")).toBeVisible();
+    await expect(nudges.getByRole("radio", { name: "Direct" })).toBeChecked();
+  });
+
+  test("nudge settings that can't be saved stay unsaved", async ({ page, mock }) => {
+    await page.goto("/settings");
+    await mock.set({ failTodoWrites: true });
+    await page.getByRole("radio", { name: "Direct" }).check();
+    await page.getByRole("button", { name: "Save nudge settings" }).click();
+    await expect(page.getByRole("region", { name: /Notifications/ }).getByText("Couldn't save nudge settings")).toBeVisible();
+    await expect(page.getByText("You have unsaved changes.")).toBeVisible();
   });
 
   test("devices can be paused, and removing one asks first", async ({ page }) => {

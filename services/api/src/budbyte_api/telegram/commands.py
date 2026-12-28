@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import contextlib
+import json
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -15,10 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from budbyte_api import repo
 from budbyte_api.auth import codes
+from budbyte_api.commitments.service import CommitmentService
 from budbyte_api.queue import Job
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
-from budbyte_api.telegram import memory_buttons
+from budbyte_api.telegram import memory_buttons, todo_buttons, todo_commands
 from budbyte_api.telegram.client import TelegramClient, TelegramError
 from budbyte_api.telegram.text import split_message
 
@@ -34,6 +36,7 @@ DbNow = Callable[[], Awaitable[datetime]]
 LOGIN_PREFIX = "login_"
 CALLBACK_PREFIX = "login:"
 CANCEL = "no"
+TODO_MESSAGE_TTL_SECONDS = 24 * 3600
 
 CONFIRM_LOGIN = "Someone is signing in to BudByte on the web."
 CONFIRM_LINK = (
@@ -96,7 +99,55 @@ async def handle_command(ctx: CommandContext, job: Job) -> bool:
     if command in ("/where", "/profile"):
         await _memory_command(ctx, command, chat_id, int(job.get("from_id") or chat_id))
         return True
+    if command in ("/todos", "/nudges", "/timezone"):
+        await _todo_command(ctx, command, " ".join(rest.split()), job, chat_id)
+        return True
     return False
+
+
+async def _todo_command(
+    ctx: CommandContext, command: str, query: str, job: Job, chat_id: int
+) -> None:
+    if ctx.session_scope is None:
+        await ctx.tg.send_message(chat_id, DB_DOWN)
+        return
+    from_id, username, first_name = _sender(job, chat_id)
+    async with ctx.session_scope() as db:  # /timezone may be the first thing somebody sends
+        user = await repo.get_or_create_telegram_user(
+            db,
+            tg_id=from_id,
+            username=username,
+            first_name=first_name,
+            is_admin=from_id == ctx.settings.admin_telegram_id,
+        )
+    now = datetime.now(UTC)
+    if command == "/timezone":
+        await ctx.tg.send_message(
+            chat_id, await todo_commands.timezone_message(ctx, user, query, now)
+        )
+        return
+    show = todo_commands.todos_message if command == "/todos" else todo_commands.nudges_message
+    text, buttons = await show(ctx, user, now)
+    if buttons:
+        await ctx.tg.send_message(chat_id, text, buttons=buttons)
+    else:
+        await ctx.tg.send_message(chat_id, text)
+
+
+async def _nudge_press(ctx: CommandContext, job: Job, chat_id: int, data: str) -> None:
+    if ctx.session_scope is None:
+        await ctx.tg.send_message(chat_id, DB_DOWN)
+        return
+    shown = await todo_commands.press_nudges(
+        ctx, int(job.get("from_id") or chat_id), data, datetime.now(UTC)
+    )
+    if shown is None or shown[0] == job.get("message_text"):
+        return  # Telegram refuses an edit that changes nothing
+    text, buttons = shown
+    try:
+        await ctx.tg.edit_message_text(chat_id, int(job["message_id"]), text, buttons=buttons)
+    except TelegramError:  # too old to edit: say it in a new message
+        await ctx.tg.send_message(chat_id, text, buttons=buttons)
 
 
 async def _memory_command(ctx: CommandContext, command: str, chat_id: int, tg_id: int) -> None:
@@ -176,6 +227,12 @@ async def handle_callback(ctx: CommandContext, job: Job) -> None:
     if data.startswith((memory_buttons.MEMORY_PREFIX, memory_buttons.PROFILE_PREFIX)):
         await _memory_press(ctx, job, chat_id)
         return
+    if data.startswith(todo_buttons.TODO_PREFIX):
+        await _todo_press(ctx, job, chat_id)
+        return
+    if data.startswith(todo_commands.NUDGE_PREFIX):
+        await _nudge_press(ctx, job, chat_id, data)
+        return
     if not data.startswith(CALLBACK_PREFIX):
         return
     code, sep, choice = data.removeprefix(CALLBACK_PREFIX).rpartition(":")
@@ -214,7 +271,37 @@ async def _memory_press(ctx: CommandContext, job: Job, chat_id: int) -> None:
     press = await memory_buttons.answer_press(ctx.session_scope, ctx.memory, job)
     if press is None:
         return
-    edit = memory_buttons.compose_edit(job, press)
+    await _apply_edit(ctx, job, chat_id, memory_buttons.compose_edit(job, press), press.line)
+
+
+def commitment_service(ctx: CommandContext) -> CommitmentService | None:
+    if ctx.session_scope is None:
+        return None
+    return CommitmentService(ctx.session_scope, ctx.redis, ctx.keys, lambda: datetime.now(UTC))
+
+
+async def _todo_press(ctx: CommandContext, job: Job, chat_id: int) -> None:
+    service = commitment_service(ctx)
+    if service is None or ctx.session_scope is None:
+        await ctx.tg.send_message(chat_id, DB_DOWN)
+        return
+    line = await todo_buttons.answer_press(ctx.session_scope, service, job)
+    # A press carries the message as it was when tapped. After a quick second tap that is out
+    # of date, so the last edit is kept and built upon.
+    key = ctx.keys.todo_message(chat_id, int(job["message_id"]))
+    saved = await ctx.redis.get(key)
+    if saved is not None:
+        job = {**job, **json.loads(saved)}
+    edit = todo_buttons.compose_edit(job, line)
+    if await _apply_edit(ctx, job, chat_id, edit, line):
+        state = {"message_text": edit.text, "message_buttons": edit.buttons or []}
+        await ctx.redis.set(key, json.dumps(state), ex=TODO_MESSAGE_TTL_SECONDS)
+
+
+async def _apply_edit(
+    ctx: CommandContext, job: Job, chat_id: int, edit: memory_buttons.Edit, line: str
+) -> bool:
+    """True when the message itself was edited."""
     try:
         if edit.buttons:
             await ctx.tg.edit_message_text(
@@ -223,10 +310,11 @@ async def _memory_press(ctx: CommandContext, job: Job, chat_id: int) -> None:
         else:
             await ctx.tg.edit_message_text(chat_id, int(job["message_id"]), edit.text)
     except TelegramError:  # too old to edit: say it in a new message
-        await ctx.tg.send_message(chat_id, press.line)
-        return
+        await ctx.tg.send_message(chat_id, line)
+        return False
     if edit.followup:
         await ctx.tg.send_message(chat_id, edit.followup)
+    return True
 
 
 async def _sign_in(ctx: CommandContext, job: Job, chat_id: int, code: str) -> str:

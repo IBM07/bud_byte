@@ -325,6 +325,26 @@ def test_vector_dedupe_decision(item: str, nearest: str, expected: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("new", "old", "expected"),
+    [
+        ("Work locker is 5678", "Gym locker is 1234", True),  # a different number
+        ("Dentist is on Friday", "The dentist is on Tuesday", True),
+        ("dentist is on friday", "dentist is on tuesday", True),  # as typed on a phone
+        ("Is meeting Priya at noon", "Is meeting Sam at noon", True),
+        ("Priya likes tea", "Sam likes tea", True),
+        ("Rent is $1,250", "Rent is $1,200", True),
+        ("Prefers black coffee", "Likes their coffee black", False),  # only reworded
+        ("Meets Sam", "Meets Sam on Friday 14 March", False),  # nothing new in it
+        ("Lives in PUNE", "Lives in Pune", False),
+    ],
+)
+def test_new_details_are_never_merged_away(new: str, old: str, expected: bool) -> None:
+    from budbyte_api.memory.store import adds_details
+
+    assert adds_details(new, old) is expected
+
+
+@pytest.mark.parametrize(
     ("item", "existing", "expected"),
     [
         ("trusted", "untrusted", "reinforce"),  # byte-identical text: safe to upgrade

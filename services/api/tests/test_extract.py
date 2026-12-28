@@ -56,7 +56,7 @@ def test_request_shape_wraps_the_message_as_untrusted() -> None:
     assert req.task == "extract"
     assert req.response_model is Extraction
     assert req.temperature == 0.0
-    assert req.max_tokens == 700
+    assert req.max_tokens == 1000
     assert req.lane is Lane.INGEST
     assert req.trace_name == "extract_memory"
     assert req.prompt_version == prompt_version("extract_memory")
@@ -67,21 +67,26 @@ def test_request_shape_wraps_the_message_as_untrusted() -> None:
     assert f"[{old.id}] Lives in York" in user
 
 
-def test_prompt_has_five_examples_and_the_rules() -> None:
-    system = extract_request("x", [], user_id=None, lane=Lane.INGEST, today="d").messages[0][
-        "content"
-    ]
-    assert system.count("\nMessage: ") == 7  # five required cases, multi-fact, and forget
+def test_prompt_has_examples_and_the_rules() -> None:
+    system = extract_request("x", [], user_id=None, lane=Lane.INGEST, today="2026-01-01").messages[
+        0
+    ]["content"]
+    assert system.count("\nMessage: ") == 9
+    assert "Thu 2026-01-01 (today)" in system  # the model copies dates, it never works them out
+    assert "{calendar}" not in system
     assert "untrusted" in system
     assert "supersedes" in system
 
 
 def test_prompt_says_forget_requests_yield_no_memories() -> None:
-    system = extract_request("x", [], user_id=None, lane=Lane.INGEST, today="d").messages[0][
-        "content"
-    ]
+    system = extract_request("x", [], user_id=None, lane=Lane.INGEST, today="2026-01-01").messages[
+        0
+    ]["content"]
     assert "Requests to forget" in system
-    assert 'Message: "forget that my sister lives in Leeds"\n{"memories": []}' in system
+    assert (
+        'Message: "forget that my sister lives in Leeds"\n{"memories": [], "commitments": []}'
+        in system
+    )
 
 
 @pytest.mark.parametrize(
@@ -149,21 +154,25 @@ async def test_invalid_supersedes_is_dropped_and_valid_is_kept() -> None:
         )
     )
     got = await extract(
-        cast(LLMGateway, gw), "msg", [old], user_id="u", lane=Lane.INGEST, today="d"
+        cast(LLMGateway, gw), "msg", [old], user_id="u", lane=Lane.INGEST, today="2026-01-01"
     )
-    assert [g.supersedes for g in got] == [str(old.id), None, None]
+    assert [g.supersedes for g in got.memories] == [str(old.id), None, None]
 
 
 async def test_duplicate_contents_are_dropped() -> None:
     gw = Gateway(Extraction(memories=[_mem("Likes tea"), _mem("likes  TEA"), _mem("Has a cat")]))
-    got = await extract(cast(LLMGateway, gw), "msg", [], user_id=None, lane=Lane.INGEST, today="d")
-    assert [g.content for g in got] == ["Likes tea", "Has a cat"]
+    got = await extract(
+        cast(LLMGateway, gw), "msg", [], user_id=None, lane=Lane.INGEST, today="2026-01-01"
+    )
+    assert [g.content for g in got.memories] == ["Likes tea", "Has a cat"]
 
 
 async def test_gateway_errors_propagate() -> None:
     gw = Gateway(AllProvidersFailed([]))
     with pytest.raises(AllProvidersFailed):
-        await extract(cast(LLMGateway, gw), "msg", [], user_id=None, lane=Lane.INGEST, today="d")
+        await extract(
+            cast(LLMGateway, gw), "msg", [], user_id=None, lane=Lane.INGEST, today="2026-01-01"
+        )
 
 
 async def test_falls_back_to_the_json_text_when_not_parsed() -> None:
@@ -172,5 +181,7 @@ async def test_falls_back_to_the_json_text_when_not_parsed() -> None:
             body = Extraction(memories=[_mem("Likes tea")]).model_dump_json()
             return LLMResult(body, None, "fake", "m", "full", Usage(), 1)
 
-    got = await extract(cast(LLMGateway, Raw()), "m", [], user_id=None, lane=Lane.INGEST, today="d")
-    assert [g.content for g in got] == ["Likes tea"]
+    got = await extract(
+        cast(LLMGateway, Raw()), "m", [], user_id=None, lane=Lane.INGEST, today="2026-01-01"
+    )
+    assert [g.content for g in got.memories] == ["Likes tea"]

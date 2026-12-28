@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +18,7 @@ from budbyte_api.auth.net import client_ip
 from budbyte_api.auth.rate import check_rate
 from budbyte_api.deps import Db
 from budbyte_api.models import User
+from budbyte_api.nudges import changes
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
 from budbyte_api.timezones import is_timezone
@@ -53,6 +54,7 @@ class Me(BaseModel):
     id: str
     display_name: str
     timezone: str
+    timezone_confirmed: bool  # False: nobody has set it yet, so times are read as UTC
     is_admin: bool
     identities: list[IdentityOut]
 
@@ -79,6 +81,7 @@ async def _build_me(db: AsyncSession, user: User) -> Me:
         id=str(user.id),
         display_name=user.display_name,
         timezone=user.timezone,
+        timezone_confirmed=bool(user.timezone_confirmed),
         is_admin=user.is_admin,
         identities=[IdentityOut(kind=i.kind, username=i.username) for i in identities],
     )
@@ -170,12 +173,19 @@ async def me(user: Annotated[User, Depends(current_user)], db: Db) -> Me:
 @router.patch("/me", response_model=Me)
 async def update_me(
     body: MeUpdate,
+    request: Request,
+    background: BackgroundTasks,
     user: Annotated[User, Depends(current_user)],
     db: Db,
 ) -> Me:
-    await repo.set_timezone(db, user_id=user.id, timezone=body.timezone)
+    change = await changes.change_timezone(
+        db, user.id, seen=user.timezone, new=body.timezone, now=datetime.now(UTC)
+    )
+    if change is not None:  # runs after the commit
+        state = request.app.state
+        background.add_task(changes.apply, state.redis, state.keys, user.id, change)
     updated = await _build_me(db, user)
-    return updated.model_copy(update={"timezone": body.timezone})
+    return updated.model_copy(update={"timezone": body.timezone, "timezone_confirmed": True})
 
 
 @router.post("/auth/logout", status_code=204)

@@ -8,6 +8,7 @@ Every fact lives in exactly one file; other files **link** to it instead of repe
 | Fact | Its home |
 |---|---|
 | A service's setup: URLs, IDs, region, env var names, verification, what's still to configure | `docs/services/<service>.md` (one-line status in `docs/services/README.md`) |
+| Unfinished work, and how to pick it up | `docs/open-work/` |
 | Whether a phase is done, item by item | `phase-<n>-audit.md` (one line per phase in `current-phase.md`) |
 | Why we chose something | `decisions.md` (long-term ones also in `docs/adr/`) |
 | What landed when | `changelog.md` |
@@ -21,7 +22,7 @@ Dated records (`deploy-log-*.md`, `docs/retros/`) are snapshots: they are not up
 | [phase-1-audit.md](phase-1-audit.md) | Was every Phase 1 item done? (item by item, with evidence) |
 | [urgent.md](urgent.md) | What needs attention first? |
 | [blocked-on-user.md](blocked-on-user.md) | What only you can do (accounts, keys, clicks)? |
-| [pending.md](pending.md) | What is started but not finished? |
+| [../open-work/](../open-work/README.md) | **What is unfinished, skipped or waiting? Read first in a new chat** |
 | [next-up.md](next-up.md) | What gets built next, in order? |
 | [skipped-and-deferred.md](skipped-and-deferred.md) | What was skipped or postponed on purpose, and why? |
 | [decisions.md](decisions.md) | Decisions made along the way (with dates) |

@@ -52,3 +52,21 @@ Run by Claude without printing the URL:
 - Password leaked: Upstash console, database, Settings, reset the password; update `.env`, `.env.prod` and the Render service's Environment tab (production shares this database for now).
 - Commands running out: check the Usage tab; raise `BUDBYTE_WORKER_BLOCK_SECONDS` (max 25) or stop idle local workers.
 - `TimeoutError` on idle: make sure the URL has no `socket_timeout` option and the code is at or after `3ff16a5`.
+
+## QStash: the keep-awake tick (Phase 4, NOT set up yet)
+QStash is a scheduler in the same Upstash account. Every 10 minutes it calls `POST /internal/tick` on the production api, so Render never sleeps and nudges go out on time ([ADR 0009](../adr/0009-nudge-scheduler.md)). That is 144 calls a day; check it against the free daily limit shown in the console. **If any step asks for a card, stop.**
+
+The owner does this once, before the Phase 4 deploy. Never for the dev api.
+1. Upstash console, QStash, Signing Keys: copy the current and the next key into Render (Environment) and `.env.prod` as `BUDBYTE_QSTASH_CURRENT_SIGNING_KEY` and `BUDBYTE_QSTASH_NEXT_SIGNING_KEY`.
+2. After the deploy: QStash, Schedules, create one. Destination: `https://<the Render api host>/internal/tick`, exactly as in [render.md](render.md) (the signature covers the address). Method `POST`, empty body, cron `*/10 * * * *`, retries 0.
+3. Check: the schedule's log shows 200.
+
+| Answer | Meaning |
+|---|---|
+| 200 `{"queued": n}` | Working |
+| 401 | Wrong key or wrong address |
+| 503 | The keys are not set on Render |
+
+Rotating keys: roll them in the console, then update both variables. The old "next" key becomes "current", so nothing breaks in between.
+
+**Redis budget with nudges:** the minute ticker adds about 43k commands a month to the ~147k an always-on worker uses, out of 500k shared with dev.

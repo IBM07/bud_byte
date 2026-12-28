@@ -79,3 +79,17 @@
 {"id":"route-079","input":"do you remember my gate code","expected_intent":"memory_recall"}
 {"id":"route-080","input":"what's Jordan's favourite food again?","expected_intent":"memory_recall"}
 {"id":"route-081","input":"which dentist did I say I go to?","expected_intent":"memory_recall"}
+{"id":"route-c01","input":"done with the rent","expected_intent":"commitment"}
+{"id":"route-c02","input":"move the Sam call to friday","expected_intent":"commitment"}
+{"id":"route-c03","input":"what's on today?","expected_intent":"commitment"}
+{"id":"route-c04","input":"what do i still have to do this week","expected_intent":"commitment"}
+{"id":"route-c05","input":"never mind the gym one, take it off my list","expected_intent":"commitment"}
+{"id":"route-c06","input":"ok i paid the electricity bill, tick it off","expected_intent":"commitment"}
+{"id":"route-c07","input":"done","expected_intent":"commitment","history":[{"role":"user","text":"remind me to take the bins out at 7","channel":"telegram"},{"role":"buddy","text":"Added: take the bins out, today 7:00 pm."},{"role":"buddy","text":"A small reminder: Take the bins out"}]}
+{"id":"route-c08","input":"give me another hour","expected_intent":"commitment","history":[{"role":"buddy","text":"Now: Call the bank"}]}
+{"id":"route-c09","input":"tomorrow instead","expected_intent":"commitment","history":[{"role":"buddy","text":"Whenever you're ready: Send the invoice"}]}
+{"id":"route-c10","input":"show me my to-dos","expected_intent":"commitment"}
+{"id":"route-c11","input":"I'll email the landlord tonight","expected_intent":"commitment"}
+{"id":"route-c12","input":"what did you remind me about the wifi password last week?","expected_intent":"memory_recall"}
+{"id":"route-c13","input":"done, that was a lovely film","expected_intent":"chat","history":[{"role":"user","text":"watching a film with mum","channel":"telegram"},{"role":"buddy","text":"Enjoy! What are you watching?"}]}
+{"id":"route-c14","input":"not today, i'm exhausted","expected_intent":"chat","history":[{"role":"user","text":"rough week","channel":"telegram"},{"role":"buddy","text":"Sounds heavy. Want to talk about it?"}]}

@@ -38,6 +38,11 @@ class Settings(BaseSettings):
     # share one Upstash database for now, so local runs must use a different prefix than prod.
     redis_key_prefix: str = Field(default="dev:", pattern=r"^[a-z0-9_-]+:$")
 
+    # QStash signs its calls to /internal/tick with one of these (docs/services/upstash.md).
+    # Unset: the endpoint answers 503 and only the worker's own ticker runs.
+    qstash_current_signing_key: SecretStr | None = None
+    qstash_next_signing_key: SecretStr | None = None
+
     telegram_bot_username: str | None = None
     admin_telegram_id: int | None = None
 
@@ -84,6 +89,8 @@ class Settings(BaseSettings):
         "telegram_webhook_secret",
         "telegram_path_secret",
         "sentry_dsn",
+        "qstash_current_signing_key",
+        "qstash_next_signing_key",
         "telegram_bot_username",
         "admin_telegram_id",
         "session_secret",

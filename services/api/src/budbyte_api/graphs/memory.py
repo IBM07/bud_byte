@@ -8,7 +8,7 @@ Never log message or memory text: counts and ids only.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
@@ -16,20 +16,24 @@ from uuid import UUID
 import structlog
 from langchain_core.runnables import RunnableConfig
 
+from budbyte_api.commitments.capture import FoundTodo, capture
+from budbyte_api.graphs.commitments import added_context
 from budbyte_api.graphs.state import (
     AgentState,
+    ForgetAction,
     MemoryContext,
     RecalledItem,
     Route,
     Turn,
-    TurnAction,
 )
 from budbyte_api.memory.config import FORGET_K, FORGET_MIN_COS, RECALL_K
-from budbyte_api.memory.types import Channel, Recalled, Trust
+from budbyte_api.memory.types import Channel, OnTodos, Recalled, Trust
+from budbyte_api.models import Commitment
 from budbyte_api.queue import Lane
 from budbyte_api.timezones import zone_of
 
 if TYPE_CHECKING:  # type-only: a runtime import closes the graphs <-> memory cycle
+    from budbyte_api.commitments.service import CommitmentService
     from budbyte_api.memory.service import MemoryService
 
 log = structlog.get_logger()
@@ -65,7 +69,12 @@ def _intent(route: Route | None) -> str:
     return route.intent
 
 
-def make_memory_node(memory: MemoryService | None, *, clock: Callable[[], datetime]) -> Any:
+def make_memory_node(
+    memory: MemoryService | None,
+    todos: CommitmentService | None = None,
+    *,
+    clock: Callable[[], datetime],
+) -> Any:
     async def run(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         failure = state.get("failure")
         turn = _last_user_turn(state)
@@ -73,12 +82,40 @@ def make_memory_node(memory: MemoryService | None, *, clock: Callable[[], dateti
         raw_uid = configurable.get("user_id")
         if failure is not None or memory is None or turn is None or raw_uid is None:
             return {"memory": None}
+        added: list[Commitment] = []
+        user_id = UUID(str(raw_uid))
+        tz = str(configurable.get("timezone") or "UTC")
+
+        async def on_todos(found: Sequence[FoundTodo]) -> None:
+            if todos is None:
+                return
+            added.extend(
+                await capture(
+                    todos,
+                    user_id,
+                    found,
+                    text=turn["text"],
+                    channel=turn["channel"],
+                    message_id=turn["id"],
+                    at=clock(),
+                    tz=tz,
+                )
+            )
+
         try:
-            ctx = await _build(memory, state, turn, UUID(str(raw_uid)), configurable, clock)
+            ctx = await _build(memory, state, turn, user_id, configurable, clock, on_todos)
         except Exception as exc:  # chat must never break because of memory
             log.warning("memory.node_failed", error=type(exc).__name__)
             ctx = MemoryContext(mode="unavailable", profile="", recalled=[])
-        return {"memory": ctx}
+        if not added:
+            return {"memory": ctx}
+        hint = False
+        if todos is not None and any(row.due_kind == "datetime" for row in added):
+            try:
+                hint = await todos.zone_unconfirmed(user_id)
+            except Exception as exc:  # the to-dos are saved: still say so
+                log.warning("memory.zone_check_failed", error=type(exc).__name__)
+        return {"memory": ctx, "todo": added_context(added, clock(), tz, zone_hint=hint)}
 
     return run
 
@@ -90,6 +127,7 @@ async def _build(
     user_id: UUID,
     configurable: dict[str, Any],
     clock: Callable[[], datetime],
+    on_todos: OnTodos,
 ) -> MemoryContext:
     zone = zone_of(configurable.get("timezone") or "UTC")
     text = turn["text"]
@@ -109,6 +147,7 @@ async def _build(
             trust=trust,
             lane=Lane.INTERACTIVE,
             timezone=str(configurable.get("timezone") or "UTC"),
+            on_todos=on_todos,
         )
         # "skipped" stored nothing (an untrusted save that would touch a trusted row).
         stored = [s for s in saved if s.outcome.action != "skipped"]
@@ -123,7 +162,7 @@ async def _build(
         ctx["mode"] = "forget"
         ctx["recalled"] = [_item(h, zone) for h in hits]
         ctx["actions"] = [
-            TurnAction(type="forget", memory_id=str(h.id), label=action_label(h.content))
+            ForgetAction(type="forget", memory_id=str(h.id), label=action_label(h.content))
             for h in hits
         ]
     elif intent == "context_restore":

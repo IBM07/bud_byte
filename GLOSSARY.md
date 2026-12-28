@@ -120,6 +120,32 @@ _Avoid_: Bio, settings
 A pending change to the Profile drafted by BudByte from trusted Memories. The User applies or dismisses it.
 _Avoid_: Suggestion, auto-update
 
+### Follow-through
+
+**Commitment**:
+Something the User said they would do, with or without a due time. Shown to users as a "to-do".
+_Avoid_: Task, reminder
+
+**Nudge**:
+The one message BudByte sends when a Commitment falls due.
+_Avoid_: Notification, alert, reminder
+
+**Check-in**:
+The daily morning message: what is due today or overdue, plus one quiet undated Commitment. Not sent when there is nothing to say.
+_Avoid_: Digest, summary
+
+**Quiet hours**:
+The User's local time window in which no Nudge is sent; one that falls due inside it waits for the end.
+_Avoid_: Do not disturb
+
+**Repeat**:
+A Commitment's rule (daily, weekdays, weekly, monthly). Completing it creates the next one.
+_Avoid_: Recurrence (code only), schedule
+
+**Due index**:
+The Redis sorted set of what fires when. A rebuildable copy: Postgres is the truth.
+_Avoid_: Queue, scheduler table
+
 ### Quality
 
 **Golden set**:

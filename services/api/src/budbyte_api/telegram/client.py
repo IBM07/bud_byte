@@ -14,6 +14,10 @@ class TelegramError(RuntimeError):
     pass
 
 
+class TelegramRefusedError(TelegramError):
+    """Trying again won't help, e.g. the user blocked the bot."""
+
+
 class TelegramClient:
     def __init__(self, token: str, *, timeout: float = 10.0) -> None:
         self._token = token
@@ -43,7 +47,9 @@ class TelegramClient:
         data: dict[str, Any] = resp.json()
         if not data.get("ok"):
             # Never include the token-bearing URL in the error.
-            raise TelegramError(f"{method} failed: {data.get('description', resp.status_code)}")
+            refused = data.get("error_code") in (400, 403)
+            error = TelegramRefusedError if refused else TelegramError
+            raise error(f"{method} failed: {data.get('description', resp.status_code)}")
         return data.get("result")
 
     @staticmethod

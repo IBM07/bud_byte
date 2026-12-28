@@ -6,7 +6,8 @@ test.describe("Today", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(/, Sam\.$/);
     await expect(page.getByRole("heading", { name: "Landing page copy" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Continue in chat" })).toHaveAttribute("href", "/chat");
-    await expect(page.getByRole("link", { name: /waiting for your OK/ })).toBeVisible();
+    await expect(page.getByText(/waiting for your OK/)).toHaveCount(0); // approvals have no backend yet
+    await expect(page.getByText("Preview data")).toHaveCount(0);
     await expect(page.getByRole("checkbox", { name: /Call Sam about the weekend/ })).toBeVisible();
   });
 
@@ -82,6 +83,15 @@ test.describe("Today", () => {
     await expect(notifications.getByText("Nice, that's done")).toBeVisible();
     await notifications.getByRole("button", { name: "Undo" }).click();
     await expect(box).toHaveAttribute("aria-checked", "false");
+  });
+
+  test("finishing a repeating to-do doesn't put tomorrow's in today's list", async ({ page }) => {
+    await page.goto("/today");
+    await expect(page.getByText("4 left")).toBeVisible();
+    await page.getByRole("checkbox", { name: 'Mark "Water the plants" as done' }).click();
+    await expect(page.getByText("3 left")).toBeVisible();
+    await expect(page.getByRole("region", { name: /Notifications/ }).getByText("Nice, that's done")).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: /Water the plants/ })).toHaveCount(1);
   });
 
   test("shows a skeleton while loading, then content", async ({ page }) => {

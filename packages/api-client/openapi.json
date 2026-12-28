@@ -1,29 +1,110 @@
 {
   "components": {
     "schemas": {
-      "ActionOut": {
-        "description": "A button under a buddy reply. Only \"forget\" exists; the client confirms it.",
+      "ActivityOut": {
         "properties": {
-          "label": {
-            "title": "Label",
+          "at": {
+            "format": "date-time",
+            "title": "At",
             "type": "string"
           },
-          "memory_id": {
-            "title": "Memory Id",
+          "channel": {
+            "enum": [
+              "telegram",
+              "web",
+              "desktop"
+            ],
+            "title": "Channel",
             "type": "string"
           },
-          "type": {
-            "const": "forget",
-            "title": "Type",
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "memory",
+              "nudge",
+              "action",
+              "approval",
+              "chat"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "done",
+                  "denied",
+                  "expired",
+                  "snoozed",
+                  "ignored"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "title": {
+            "title": "Title",
             "type": "string"
           }
         },
         "required": [
-          "type",
-          "memory_id",
-          "label"
+          "id",
+          "at",
+          "kind",
+          "title",
+          "detail",
+          "channel",
+          "outcome"
         ],
-        "title": "ActionOut",
+        "title": "ActivityOut",
+        "type": "object"
+      },
+      "ActivityPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "ActivityPage",
         "type": "object"
       },
       "ByokInfo": {
@@ -52,6 +133,450 @@
           "text"
         ],
         "title": "ChatIn",
+        "type": "object"
+      },
+      "CommitmentIn": {
+        "additionalProperties": false,
+        "properties": {
+          "context": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "due_kind": {
+            "default": "none",
+            "enum": [
+              "none",
+              "date",
+              "datetime"
+            ],
+            "title": "Due Kind",
+            "type": "string"
+          },
+          "recurrence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepeatRule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "CommitmentIn",
+        "type": "object"
+      },
+      "CommitmentOut": {
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "due_kind": {
+            "enum": [
+              "none",
+              "date",
+              "datetime"
+            ],
+            "title": "Due Kind",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "recurrence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepeatRule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "snoozed_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snoozed Until"
+          },
+          "source_channel": {
+            "title": "Source Channel",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "done",
+              "snoozed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "context",
+          "due_at",
+          "due_kind",
+          "status",
+          "snoozed_until",
+          "recurrence",
+          "source_channel",
+          "quote",
+          "created_at",
+          "completed_at"
+        ],
+        "title": "CommitmentOut",
+        "type": "object"
+      },
+      "CommitmentPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CommitmentOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "CommitmentPage",
+        "type": "object"
+      },
+      "CommitmentPatch": {
+        "additionalProperties": false,
+        "description": "Either an edit (title, context, due date, repeat), or ``status``, or ``snoozed_until``.",
+        "properties": {
+          "context": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "due_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "none",
+                  "date",
+                  "datetime"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Kind"
+          },
+          "recurrence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepeatRule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "snoozed_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snoozed Until"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "done"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "CommitmentPatch",
+        "type": "object"
+      },
+      "CommitmentPatched": {
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "due_kind": {
+            "enum": [
+              "none",
+              "date",
+              "datetime"
+            ],
+            "title": "Due Kind",
+            "type": "string"
+          },
+          "following": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommitmentOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "recurrence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepeatRule"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "snoozed_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snoozed Until"
+          },
+          "source_channel": {
+            "title": "Source Channel",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "done",
+              "snoozed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "context",
+          "due_at",
+          "due_kind",
+          "status",
+          "snoozed_until",
+          "recurrence",
+          "source_channel",
+          "quote",
+          "created_at",
+          "completed_at"
+        ],
+        "title": "CommitmentPatched",
         "type": "object"
       },
       "EpisodeOut": {
@@ -115,6 +640,31 @@
           "channels"
         ],
         "title": "EpisodeOut",
+        "type": "object"
+      },
+      "ForgetActionOut": {
+        "description": "A button that forgets one memory; the client confirms it.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "memory_id": {
+            "title": "Memory Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "forget",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "memory_id",
+          "label"
+        ],
+        "title": "ForgetActionOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -225,12 +775,17 @@
           "timezone": {
             "title": "Timezone",
             "type": "string"
+          },
+          "timezone_confirmed": {
+            "title": "Timezone Confirmed",
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "display_name",
           "timezone",
+          "timezone_confirmed",
           "is_admin",
           "identities"
         ],
@@ -499,6 +1054,75 @@
         "title": "MemorySearchOut",
         "type": "object"
       },
+      "NudgePrefs": {
+        "additionalProperties": false,
+        "description": "Clock fields are \"HH:MM\" in the user's local time. Equal quiet times mean no quiet hours.",
+        "properties": {
+          "channel": {
+            "default": "telegram",
+            "enum": [
+              "telegram",
+              "web"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "checkin_enabled": {
+            "default": true,
+            "title": "Checkin Enabled",
+            "type": "boolean"
+          },
+          "checkin_time": {
+            "default": "08:30",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Checkin Time",
+            "type": "string"
+          },
+          "max_per_day": {
+            "default": 8,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Max Per Day",
+            "type": "integer"
+          },
+          "paused_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused Until"
+          },
+          "quiet_end": {
+            "default": "08:00",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Quiet End",
+            "type": "string"
+          },
+          "quiet_start": {
+            "default": "22:00",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Quiet Start",
+            "type": "string"
+          },
+          "tone": {
+            "default": "gentle",
+            "enum": [
+              "gentle",
+              "direct",
+              "playful"
+            ],
+            "title": "Tone",
+            "type": "string"
+          }
+        },
+        "title": "NudgePrefs",
+        "type": "object"
+      },
       "ProfileIn": {
         "properties": {
           "markdown": {
@@ -684,6 +1308,66 @@
         "title": "Readiness",
         "type": "object"
       },
+      "RepeatRule": {
+        "additionalProperties": false,
+        "description": "How a commitment repeats, in the user's local time. Stored as JSON.",
+        "properties": {
+          "day_of_month": {
+            "anyOf": [
+              {
+                "maximum": 31.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day Of Month"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days"
+          },
+          "freq": {
+            "enum": [
+              "daily",
+              "weekdays",
+              "weekly",
+              "monthly"
+            ],
+            "title": "Freq",
+            "type": "string"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time"
+          }
+        },
+        "required": [
+          "freq"
+        ],
+        "title": "RepeatRule",
+        "type": "object"
+      },
       "RevisionOut": {
         "properties": {
           "after": {
@@ -825,12 +1509,73 @@
         "title": "StatusResponse",
         "type": "object"
       },
+      "TodoActionOut": {
+        "description": "A to-do this message added: the client shows an editable chip with Undo.",
+        "properties": {
+          "commitment_id": {
+            "title": "Commitment Id",
+            "type": "string"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "due_kind": {
+            "enum": [
+              "none",
+              "date",
+              "datetime"
+            ],
+            "title": "Due Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "type": {
+            "const": "todo",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "commitment_id",
+          "label",
+          "due_at",
+          "due_kind"
+        ],
+        "title": "TodoActionOut",
+        "type": "object"
+      },
       "TurnOut": {
         "properties": {
           "actions": {
             "default": [],
             "items": {
-              "$ref": "#/components/schemas/ActionOut"
+              "discriminator": {
+                "mapping": {
+                  "forget": "#/components/schemas/ForgetActionOut",
+                  "todo": "#/components/schemas/TodoActionOut"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ForgetActionOut"
+                },
+                {
+                  "$ref": "#/components/schemas/TodoActionOut"
+                }
+              ]
             },
             "title": "Actions",
             "type": "array"
@@ -952,6 +1697,67 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/activity": {
+      "get": {
+        "operationId": "list_activity_activity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Activity",
+        "tags": [
+          "activity"
+        ]
+      }
+    },
     "/auth/logout": {
       "post": {
         "operationId": "logout_auth_logout_post",
@@ -1141,6 +1947,223 @@
         "summary": "Post Message",
         "tags": [
           "chat"
+        ]
+      }
+    },
+    "/commitments": {
+      "get": {
+        "description": "``active`` (open and snoozed) newest first, or ``done`` latest finished first.",
+        "operationId": "list_commitments_commitments_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "active",
+              "enum": [
+                "active",
+                "done"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitmentPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Commitments",
+        "tags": [
+          "commitments"
+        ]
+      },
+      "post": {
+        "description": "201 when added, 200 with the existing one when it is already on the list.",
+        "operationId": "create_commitment_commitments_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitmentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Commitment",
+        "tags": [
+          "commitments"
+        ]
+      }
+    },
+    "/commitments/{commitment_id}": {
+      "delete": {
+        "operationId": "delete_commitment_commitments__commitment_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "commitment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Commitment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Commitment",
+        "tags": [
+          "commitments"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_commitment_commitments__commitment_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "commitment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Commitment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitmentPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitmentPatched"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response 409 Patch Commitment Commitments  Commitment Id  Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Commitment",
+        "tags": [
+          "commitments"
         ]
       }
     },
@@ -1721,6 +2744,67 @@
         "summary": "Readyz",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/settings/nudges": {
+      "get": {
+        "operationId": "get_nudges_settings_nudges_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NudgePrefs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Nudges",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "description": "Replace all nudge settings; a field left out goes back to its default.",
+        "operationId": "put_nudges_settings_nudges_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NudgePrefs"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NudgePrefs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Nudges",
+        "tags": [
+          "settings"
         ]
       }
     },

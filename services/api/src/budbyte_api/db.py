@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import ssl
+from collections.abc import AsyncGenerator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -83,6 +85,18 @@ def make_engine(database_url: str) -> AsyncEngine:
 
 def session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     return async_sessionmaker(engine, expire_on_commit=False)
+
+
+def session_scope(engine: AsyncEngine) -> Callable[[], AbstractAsyncContextManager[AsyncSession]]:
+    """Opens sessions that commit on success and roll back on an error."""
+    factory = session_factory(engine)
+
+    @asynccontextmanager
+    async def scope() -> AsyncGenerator[AsyncSession]:
+        async with factory() as session, session.begin():
+            yield session
+
+    return scope
 
 
 async def db_now(engine: AsyncEngine) -> datetime:

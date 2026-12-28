@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+from uuid import UUID
 
 import structlog
 
@@ -18,6 +19,8 @@ from budbyte_api.telegram.client import TelegramError
 from budbyte_api.telegram.commands import DB_DOWN, CommandContext
 from budbyte_api.telegram.memory_buttons import Buttons, forget_buttons
 from budbyte_api.telegram.text import split_message
+from budbyte_api.telegram.todo_buttons import added_buttons
+from budbyte_api.telegram.todo_notes import remember_reply
 
 log = structlog.get_logger()
 
@@ -55,6 +58,7 @@ async def reply_to_message(ctx: CommandContext, chat: ChatService | None, job: J
                 done_key,
                 reply_key,
                 resume or None,
+                pending.get("reply_id"),
             )
             return
     if chat is None or ctx.session_scope is None:
@@ -84,19 +88,28 @@ async def reply_to_message(ctx: CommandContext, chat: ChatService | None, job: J
     typing = asyncio.create_task(_keep_typing(ctx, chat_id))
     try:
         trust: Trust = "untrusted" if job.get("forwarded") else "trusted"
-        reply, actions = await _run(chat, user_id, text[:MAX_INPUT_CHARS], timezone, trust)
+        reply, actions, reply_id = await _run(
+            chat, user_id, text[:MAX_INPUT_CHARS], timezone, trust
+        )
     except TurnBusy:
-        reply, actions = BUSY, []
+        reply, actions, reply_id = BUSY, [], None
     except Exception as exc:
         # Not retried: the turn may already be checkpointed, and a rerun would duplicate it.
         log.error("worker.turn_failed", error=type(exc).__name__)
-        reply, actions = FAILED, []
+        reply, actions, reply_id = FAILED, [], None
     finally:
         typing.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await typing
-    buttons = forget_buttons([(a["label"], a["memory_id"]) for a in actions]) if actions else None
-    await _deliver(ctx, chat_id, split_message(reply), 0, done_key, reply_key, buttons)
+    buttons = _buttons(actions)
+    await _deliver(ctx, chat_id, split_message(reply), 0, done_key, reply_key, buttons, reply_id)
+
+
+def _buttons(actions: list[TurnAction]) -> Buttons | None:
+    forget = [(a["label"], a["memory_id"]) for a in actions if a["type"] == "forget"]
+    added = [(UUID(a["commitment_id"]), a["label"]) for a in actions if a["type"] == "todo"]
+    rows = (forget_buttons(forget) if forget else []) + (added_buttons(added) if added else [])
+    return rows or None
 
 
 async def _deliver(
@@ -107,17 +120,31 @@ async def _deliver(
     done_key: str | None,
     reply_key: str | None,
     buttons: Buttons | None = None,
+    reply_id: str | None = None,
 ) -> None:
     """Send ``parts[sent:]``, recording progress so a retried job repeats nothing. Buttons go
     under the last part only."""
     for index in range(sent, len(parts)):
         if reply_key is not None:
-            progress = json.dumps({"parts": parts, "sent": index, "buttons": buttons})
+            progress = json.dumps(
+                {"parts": parts, "sent": index, "buttons": buttons, "reply_id": reply_id}
+            )
             await ctx.redis.set(reply_key, progress, ex=DONE_TTL_SECONDS)
-        if buttons and index == len(parts) - 1:
-            await ctx.tg.send_message(chat_id, parts[index], buttons=buttons)
+        last = index == len(parts) - 1
+        if buttons and last:
+            message = await ctx.tg.send_message(chat_id, parts[index], buttons=buttons)
         else:
-            await ctx.tg.send_message(chat_id, parts[index])
+            message = await ctx.tg.send_message(chat_id, parts[index])
+        if last and reply_id is not None:
+            await remember_reply(
+                ctx.redis,
+                ctx.keys,
+                reply_id,
+                chat_id=chat_id,
+                sent=message,
+                text=parts[index],
+                buttons=buttons,
+            )
     await _mark_done(ctx, done_key)
     if reply_key is not None:
         await ctx.redis.delete(reply_key)
@@ -137,17 +164,19 @@ async def _keep_typing(ctx: CommandContext, chat_id: int) -> None:
 
 async def _run(
     chat: ChatService, user_id: str, text: str, timezone: str, trust: Trust
-) -> tuple[str, list[TurnAction]]:
+) -> tuple[str, list[TurnAction], str | None]:
     streamed: list[str] = []
     final: str | None = None
     actions: list[TurnAction] = []
+    reply_id: str | None = None
     async for event in chat.turn(user_id, "telegram", text, timezone=timezone, trust=trust):
         if isinstance(event, TurnDelta):
             streamed.append(event.text)
         else:
             final = event.text
             actions = list(event.actions)
-    return (final if final is not None else "".join(streamed)), actions
+            reply_id = event.message_id
+    return (final if final is not None else "".join(streamed)), actions, reply_id
 
 
 async def _mark_done(ctx: CommandContext, done_key: str | None) -> None:

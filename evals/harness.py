@@ -203,7 +203,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="evals.harness")
     parser.add_argument("--mode", choices=["replay", "record"], required=True)
     parser.add_argument("--tasks", required=True, help="comma-separated, e.g. route,injection")
-    parser.add_argument("--split", choices=["dev", "test", "all"], default="all")
+    parser.add_argument("--split", choices=["train", "dev", "test", "all"], default="all")
     parser.add_argument("--allow-missing", action="store_true")
     parser.add_argument(
         "--prune",

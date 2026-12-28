@@ -9,9 +9,12 @@ import { useTodos } from "@/components/todos/use-todos";
 import { EmptyState } from "@/components/ui/states";
 import type { Commitment } from "@/lib/data/types";
 import { spring, stagger } from "@/lib/motion";
+import { columnOf } from "@/lib/todos";
 
 export function TodayTodos({ initial, timeZone, now }: { initial: Commitment[]; timeZone: string; now: number }) {
-  const { todos, toggle } = useTodos(initial);
+  const { todos: all, toggle } = useTodos(initial);
+  // Finishing a repeating to-do adds its next one to the list: that isn't for today.
+  const todos = all.filter((t) => t.status === "done" || columnOf(t, now, timeZone) === "today");
   // Open items first (by time), done items sink to the bottom.
   const sorted = [...todos].sort(
     (a, b) => Number(a.status === "done") - Number(b.status === "done") || (a.dueAt ?? "").localeCompare(b.dueAt ?? ""),

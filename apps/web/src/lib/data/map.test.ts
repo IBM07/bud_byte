@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { mapChatMessage, mapEpisode, mapMemory, mapProfile, mapUser } from "./map.ts";
+import { applyEdits, mapChatMessage, mapEpisode, mapMemory, mapNudgePrefs, mapProfile, mapUser, toApiNudgePrefs } from "./map.ts";
 
 test("mapMemory renames the snake_case fields", () => {
   const m = mapMemory({
@@ -106,7 +106,34 @@ test("mapChatMessage reads actions and defaults to none", () => {
   assert.equal(mapChatMessage({ ...base, actions: [] }).actions, undefined);
 });
 
-const me = { id: "u1", display_name: "Sam", timezone: "Asia/Tokyo", is_admin: false, identities: [] };
+const me = { id: "u1", display_name: "Sam", timezone: "Asia/Tokyo", timezone_confirmed: true, is_admin: false, identities: [] };
+
+test("a to-do action becomes a chip, not a button", () => {
+  const m = mapChatMessage({
+    id: "b1",
+    role: "buddy",
+    text: "Added.",
+    at: "2026-12-01T10:00:00Z",
+    channel: "web",
+    actions: [{ type: "todo", commitment_id: "c1", label: "Call Sam", due_at: null, due_kind: "none" }],
+  });
+  assert.equal(m.actions, undefined);
+  assert.deepEqual(m.chips, [{ type: "commitment", id: "c1", label: "Call Sam", dueAt: null, dueKind: "none" }]);
+});
+
+test("nudge settings survive the round trip", () => {
+  const api = {
+    quiet_start: "22:00",
+    quiet_end: "08:00",
+    tone: "direct" as const,
+    channel: "web" as const,
+    max_per_day: 3,
+    checkin_enabled: false,
+    checkin_time: "07:15",
+    paused_until: "2026-12-29T00:00:00Z",
+  };
+  assert.deepEqual(toApiNudgePrefs(mapNudgePrefs(api)), api);
+});
 
 test("mapUser takes the name and time zone from /me", () => {
   const u = mapUser(me);
@@ -117,4 +144,11 @@ test("mapUser takes the name and time zone from /me", () => {
 
 test("mapUser gives an empty name when the account has none", () => {
   assert.equal(mapUser({ ...me, display_name: "  " }).name, "");
+});
+
+test("saving settings keeps what was changed elsewhere meanwhile", () => {
+  const loaded = { tone: "gentle", max: 8, pausedUntil: null as string | null };
+  const now = { tone: "direct", max: 8, pausedUntil: "2026-12-28T00:00:00.000Z" };
+  assert.deepEqual(applyEdits(loaded, { ...loaded, max: 3 }, now), { ...now, max: 3 });
+  assert.deepEqual(applyEdits(loaded, loaded, now), now);
 });

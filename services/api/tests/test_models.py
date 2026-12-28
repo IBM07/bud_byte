@@ -21,7 +21,7 @@ def test_every_per_user_table_cascades_from_users() -> None:
         assert fks[0].column.name == "id"
         assert fks[0].ondelete == "CASCADE", name
         checked += 1
-    assert checked == 8  # + memories, profiles, profile_revisions, episodes
+    assert checked == 11
 
 
 def test_expected_tables_exist() -> None:
@@ -36,6 +36,9 @@ def test_expected_tables_exist() -> None:
         "profiles",
         "profile_revisions",
         "episodes",
+        "commitments",
+        "nudge_settings",
+        "activity",
     }
 
 

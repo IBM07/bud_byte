@@ -31,3 +31,14 @@ test.describe("Time zone already saved", () => {
     expect((await mock.me()).timezone).toBe("Europe/London");
   });
 });
+
+test.describe("Time zone never confirmed", () => {
+  test.use({ timezoneId: "Europe/London" });
+
+  test("a matching zone is still sent once, so the account counts as confirmed", async ({ page, mock }) => {
+    await mock.set({ timezoneConfirmed: false });
+    const saved = page.waitForRequest((r) => r.method() === "PATCH" && r.url().endsWith("/api/me"));
+    await page.goto("/chat");
+    expect((await saved).postDataJSON()).toEqual({ timezone: "Europe/London" });
+  });
+});

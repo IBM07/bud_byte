@@ -17,5 +17,5 @@ export async function SessionGuard() {
     return null;
   }
   if (!me) redirect("/sign-in?expired=1");
-  return <TimezoneSync saved={me.timezone} />;
+  return <TimezoneSync saved={me.timezone} confirmed={me.timezone_confirmed} />;
 }

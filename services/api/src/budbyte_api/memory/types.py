@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
+
+if TYPE_CHECKING:
+    from budbyte_api.commitments.capture import FoundTodo
 
 Kind = Literal["fact", "preference", "person", "place", "routine"]
 Trust = Literal["trusted", "untrusted"]
 Channel = Literal["telegram", "web", "desktop"]
 # "skipped": an untrusted save that would touch a trusted row; nothing was stored or changed.
 Action = Literal["inserted", "reinforced", "superseded", "skipped"]
+OnTodos = Callable[[Sequence["FoundTodo"]], Awaitable[None]]
 
 
 @dataclass(frozen=True, slots=True)

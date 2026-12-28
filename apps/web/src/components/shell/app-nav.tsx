@@ -16,7 +16,7 @@ import { NAV_ITEMS } from "./nav-items";
 const isActive = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
 /** Desktop / tablet: a left rail with labels. */
-export function SideNav({ approvalsBadge, footer }: { approvalsBadge: React.ReactNode; footer: React.ReactNode }) {
+export function SideNav({ footer }: { footer: React.ReactNode }) {
   const pathname = usePathname();
   return (
     <nav aria-label="Main" className="flex h-full flex-col gap-6 px-4 py-6">
@@ -45,7 +45,6 @@ export function SideNav({ approvalsBadge, footer }: { approvalsBadge: React.Reac
                 )}
                 <Icon className="relative size-5" aria-hidden="true" />
                 <span className="relative font-medium">{label}</span>
-                {href === "/approvals" && <span className="relative ml-auto">{approvalsBadge}</span>}
               </Link>
             </li>
           );
@@ -57,7 +56,7 @@ export function SideNav({ approvalsBadge, footer }: { approvalsBadge: React.Reac
 }
 
 /** Mobile: a bottom tab bar with four destinations plus "More". */
-export function BottomNav({ approvalsBadge }: { approvalsBadge: React.ReactNode }) {
+export function BottomNav() {
   const pathname = usePathname();
   const moreItems = NAV_ITEMS.filter((i) => !i.mobile);
   const moreActive = moreItems.some((i) => isActive(pathname, i.href));
@@ -101,10 +100,7 @@ export function BottomNav({ approvalsBadge }: { approvalsBadge: React.ReactNode 
                 moreActive && "text-primary",
               )}
             >
-              <span className="relative">
-                <Ellipsis className="size-5" aria-hidden="true" />
-                <span className="absolute -right-3 -top-2">{approvalsBadge}</span>
-              </span>
+              <Ellipsis className="size-5" aria-hidden="true" />
               More
             </Dialog.Trigger>
             <Dialog.Portal>
@@ -124,7 +120,6 @@ export function BottomNav({ approvalsBadge }: { approvalsBadge: React.ReactNode 
                         >
                           <Icon className="size-5" aria-hidden="true" />
                           {label}
-                          {href === "/approvals" && <span className="ml-auto">{approvalsBadge}</span>}
                         </Link>
                       </Dialog.Close>
                     </li>

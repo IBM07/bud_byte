@@ -45,7 +45,40 @@ test.describe("Chat", () => {
     const field = page.getByLabel("Edit to-do");
     await field.fill("Buy oat milk and tea");
     await page.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByRole("button", { name: /To-do: Buy oat milk and tea/ })).toBeVisible();
+    const chip = page.getByRole("button", { name: /To-do: Buy oat milk and tea/ });
+    await expect(chip).toBeVisible();
+    await page.goto("/todos");
+    await expect(page.getByRole("main").getByText("Buy oat milk and tea")).toBeVisible();
+
+    await page.goto("/chat");
+    await chip.click();
+    await page.getByRole("button", { name: "Remove" }).click();
+    await expect(chip).toHaveCount(0);
+    await page.goto("/todos");
+    await expect(page.getByRole("region", { name: "Upcoming" }).getByText(/coffee beans/)).toBeVisible();
+    await expect(page.getByRole("main").getByText("Buy oat milk and tea")).toHaveCount(0);
+  });
+
+  test("a promise in passing gets its chip a moment after the reply", async ({ page }) => {
+    await page.goto("/chat");
+    const input = page.getByLabel("Message BudByte");
+    await input.fill("I'll call the plumber");
+    await input.press("Enter");
+    // Found in the background: the next refresh (5 s) brings it.
+    await expect(page.getByRole("button", { name: /To-do: call the plumber/ })).toBeVisible({ timeout: 12_000 });
+  });
+
+  test("a chip comes back when its change can't be saved", async ({ page, mock }) => {
+    await page.goto("/chat");
+    const input = page.getByLabel("Message BudByte");
+    await input.fill("remind me to buy oat milk");
+    await input.press("Enter");
+    const chip = page.getByRole("button", { name: /To-do: buy oat milk/ });
+    await chip.click();
+    await mock.set({ failTodoWrites: true });
+    await page.getByRole("button", { name: "Remove" }).click();
+    await expect(page.getByRole("region", { name: /Notifications/ }).getByText("Couldn't remove that to-do")).toBeVisible();
+    await expect(chip).toBeVisible();
   });
 
   test("a reply that saved something offers Forget and Keep", async ({ page }) => {

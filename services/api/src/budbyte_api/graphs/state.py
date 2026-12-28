@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import operator
 from dataclasses import dataclass
-from typing import Annotated, Literal, NotRequired, TypedDict
+from typing import Annotated, Literal, NotRequired, Required, TypedDict
 
 from pydantic import BaseModel, Field
 
@@ -22,12 +22,25 @@ Intent = Literal[
 ]
 
 
-class TurnAction(TypedDict):
-    """A button the buddy offers under a reply. Only "forget" exists; the client confirms it."""
+class ForgetAction(TypedDict):
+    """A button that forgets one memory; the client confirms it."""
 
     type: Literal["forget"]
     memory_id: str
     label: str  # the memory's content, truncated for a button
+
+
+class TodoAction(TypedDict):
+    """A to-do this turn added: the client offers Undo and quick edits."""
+
+    type: Literal["todo"]
+    commitment_id: str
+    label: str  # the title
+    due_at: str | None  # ISO 8601
+    due_kind: str
+
+
+TurnAction = ForgetAction | TodoAction
 
 
 class Turn(TypedDict):
@@ -71,6 +84,16 @@ class MemoryContext(TypedDict, total=False):
     actions: list[TurnAction]
 
 
+class TodoContext(TypedDict, total=False):
+    """What the commitments node did this turn. ``lines`` are facts the companion may repeat."""
+
+    mode: Required[Literal["changed", "list", "none", "untrusted", "unavailable"]]
+    lines: Required[list[str]]
+    actions: list[TodoAction]
+    other_facts: bool  # the message also holds something worth remembering
+    zone_hint: bool  # a time was used but the user's time zone is only assumed
+
+
 class Route(BaseModel):
     intent: Intent
     confidence: float = Field(ge=0.0, le=1.0)
@@ -95,6 +118,7 @@ class AgentState(TypedDict, total=False):
     tier: Tier
     failure: Failure | None
     memory: MemoryContext | None
+    todo: TodoContext | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +135,8 @@ class TurnDone:
     user_at: str = ""  # ISO 8601 stamp of the user's turn, for the episode tracker
     actions: tuple[TurnAction, ...] = ()
     memory_mode: str | None = None  # the memory node's mode this turn ("forget" skips ingest)
+    todos_handled: bool = False  # to-dos were read already: ingest must not add them again
+    other_facts: bool = False  # ... but the message still holds something to remember
 
 
 TurnEvent = TurnDelta | TurnDone
