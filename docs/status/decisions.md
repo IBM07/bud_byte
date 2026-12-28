@@ -2,6 +2,8 @@
 
 Newest first. Architecture decisions with long-term weight also get an ADR in `docs/adr/`.
 
+- **2026-12-28** Owner: the landing page calls BudByte "an early version" and its buttons say "Try BudByte" (replaces "Try the preview").
+- **2026-12-28** No extra provider accounts to get more free quota, neither for the live app nor for evals: Groq's AI policy forbids it, and a ban would stop the live app. More models on the same account instead. Details: [../open-work/02-ai-providers-and-quota.md](../open-work/02-ai-providers-and-quota.md).
 - **2026-12-27** Phase 4 build: to-dos said in passing come out of the memory extraction call, so they cost nothing extra. Nudges are written from templates, not by a model. Chat history looks to-dos up instead of storing them. The fake approvals count is hidden until Phase 6. Details: [../commitments/README.md](../commitments/README.md).
 - **2026-12-27** Memory: a near-duplicate merges only when the new text adds no number, date or name. When unsure, keep both: an extra memory can be forgotten, a lost one can't be found.
 - **2026-12-15** Owner decision: background memory extraction keeps charging the user's credits (about 1 extra credit per message of 12+ characters, about 3 per turn instead of 2, about 50 turns a day on 150 credits). Embeddings stay free to the user.

@@ -14,3 +14,7 @@
 - [ ] Sentry on production, optional: [../services/observability.md](../services/observability.md).
 - [ ] Secret-scan false positive on `services/api/tests/test_logging.py`: add a `.gitleaksignore` entry.
 - [ ] Leftover local git state, not checked for unmerged work: a worktree on `docs/landing-closeout`, one stash ("hook ask fix"), and old local branches. Look before deleting, and ask the owner.
+
+## Buttons that wait for real features
+- [ ] **Before real users:** build data export and account deletion. Both buttons in Settings are disabled ("Not ready yet", `settings/data-section.tsx`). Deletion must cover every table, Redis and active sessions.
+- [ ] **Phase 6:** pairing a computer. The button in Settings > Devices is disabled ("Coming later").

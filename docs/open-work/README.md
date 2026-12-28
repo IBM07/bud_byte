@@ -6,9 +6,9 @@ Everything that is started, skipped, broken or waiting, so nothing gets lost bet
 
 | Order | File | What is in it | Who |
 |---|---|---|---|
-| 0 | [production-issues.md](production-issues.md) | **Production Issues:** what is wrong in the live app right now | Claude, owner approves |
+| 0 | [production-issues.md](production-issues.md) | **Production Issues:** 17 found on launch day, all fixed on `fix/production-issues`, not live yet | Claude, owner approves |
 | 1 | [01-finish-phase-4.md](01-finish-phase-4.md) | What is left to close Phase 4 | Claude |
-| 2 | [02-ai-providers-and-quota.md](02-ai-providers-and-quota.md) | Three dead AI fallbacks; evals use the live app's free quota | Owner decides, Claude does |
+| 2 | [02-ai-providers-and-quota.md](02-ai-providers-and-quota.md) | Evals use the live app's free quota | Owner decides, Claude does |
 | 3 | [03-phase-3-leftovers.md](03-phase-3-leftovers.md) | Memory bugs that are live, skipped reviews, smoke test, retro | Claude |
 | 4 | [04-older-leftovers.md](04-older-leftovers.md) | Phase 2, UI and landing leftovers, and what must happen before real users | Mixed |
 

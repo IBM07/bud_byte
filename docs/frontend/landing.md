@@ -9,6 +9,8 @@ The whole page is ONE scroll journey: a fixed full-bleed 3D office behind everyt
 2. **Epilogue** (stations, `chapters.ts` EPILOGUE): Trust, How it works (3 steps), FAQ, Closer. Driven by `q`. Same world, evening to next morning.
 3. Footer.
 
+Copy: BudByte is "an early version"; the main button says "Try BudByte" (owner, 2026-12-28).
+
 Copy rules (unchanged): no testimonials, stats or logos; demos are labelled "Demo"; the story never shows a T3 action.
 
 ## Architecture
