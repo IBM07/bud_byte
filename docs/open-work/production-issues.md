@@ -21,6 +21,8 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 | 13 | Screen readers hear "1 to-dos" | Low | Open |
 | 14 | "Export my data" says it started, but does nothing | Medium: a promise it won't keep | Open, cause confirmed |
 | 15 | A finished to-do can't be edited or removed | Low: untick it first | Open |
+| 16 | A few quick messages hit the main AI's short-term limit | Low now, worse with more users: one reply took about 8 s | Open, seen in the logs |
+| 17 | The buddy says "nice work!" for moving a to-do | Low: odd wording | Open |
 
 Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-ai-providers-and-quota.md)), memory bugs from Phase 3 ([03](03-phase-3-leftovers.md)).
 
@@ -103,13 +105,23 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 - **Cause (from the code):** `MoveMenu` in `todos/todo-board.tsx` shows Edit only when the to-do is not done, and removing lives inside the edit form.
 - **Next step:** add Remove to the menu of finished to-dos. Best done together with issue 11.
 
+## 16. A few quick messages hit the main AI's short-term limit
+- **Seen:** live bot, 2026-12-28, 10:48 pm IST. On the third message in 15 seconds, Groq `gpt-oss-20b` answered 429. Gemini took over and the reply was right, but reading the to-do took 6.3 s instead of about 0.7 s, so the reply took about 8 s.
+- **Suspected cause:** Groq's per-minute limit, not the daily one: the same model worked again 13 seconds later. The limit is shared by all users.
+- **Next step:** check which limit it was and how many tokens the `route` and `extract` calls use, then decide between shorter prompts and a faster first backup. Belongs with [02](02-ai-providers-and-quota.md).
+
+## 17. The buddy says "nice work!" for moving a to-do
+- **Seen:** same test. "Move the milk to Saturday" got "Buy milk is now scheduled for Saturday, 2 Jan 2027, nice work!". The move itself was right.
+- **Next step:** praise only when something is finished. Do it with issue 1: same reply prompt, same recordings.
+
 ## Not tested yet on the live site
 "Not tested" does not mean broken.
 - [ ] A real phone (narrow layouts were checked only in a 390 px frame)
-- [ ] The live Telegram bot: move, tick, forget, `/where`, `/profile`
+- [ ] The live Telegram bot: forgetting a memory
 - [ ] The morning after: a nudge and the check-in with the PC off
 
 ## Checked and fine
+- 2026-12-28, live Telegram bot: add, move and tick a to-do, `/where`, `/profile`. The messages also show up in web chat. No warnings or errors in the live logs.
 - 2026-12-28, second website test, each checked after a reload: to-do edit, drag, tick, delete and daily repeat; memory edit, pin and forget; pause and resume nudges. The live logs show no warnings or errors during it.
 - 2026-12-28, website test: landing, Today, Memory search, Activity, Approvals, Settings and Status all open and look right, narrow layout included. The four chat messages got correct replies, all from the main models with no failed attempts (live logs).
 - 2026-12-28: `memory.post_turn_failed step=touch` appeared after every chat turn on the owner's PC, because the database is far away. The live logs have none after the first chat turn. Look again after a few days of use.
