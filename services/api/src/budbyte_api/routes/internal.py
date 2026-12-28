@@ -7,6 +7,7 @@ import time
 import structlog
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel
+from redis.exceptions import RedisError
 
 from budbyte_api.nudges import index
 from budbyte_api.nudges.qstash import verify
@@ -49,4 +50,9 @@ async def tick(request: Request, upstash_signature: str = Header(default="")) ->
         log.warning("internal.tick_rejected")
         raise HTTPException(status_code=401)
     state = request.app.state
-    return TickOut(queued=await index.dispatch_due(state.redis, state.keys, now=time.time()))
+    try:
+        queued = await index.dispatch_due(state.redis, state.keys, now=time.time())
+    except (RedisError, OSError) as exc:  # the worker's own clock catches up within a minute
+        log.warning("internal.tick_failed", error=type(exc).__name__)
+        raise HTTPException(status_code=503, detail="try again") from exc
+    return TickOut(queued=queued)

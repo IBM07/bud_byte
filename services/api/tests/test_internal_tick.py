@@ -15,6 +15,7 @@ import httpx
 import pytest
 from asgi_lifespan import LifespanManager
 from pydantic import SecretStr
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from budbyte_api.commitments.types import NudgeEntry
 from budbyte_api.main import create_app
@@ -126,3 +127,13 @@ async def test_unsigned_oversized_and_unconfigured(
     ).status_code == 401
     assert (await api.post(PATH, content=b"x" * 5000)).status_code == 413
     assert (await client.post(PATH, headers={"Upstash-Signature": sign()})).status_code == 503
+
+
+async def test_a_redis_outage_answers_503(
+    api: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def down(*_: Any, **__: Any) -> int:
+        raise RedisConnectionError("Connection lost")
+
+    monkeypatch.setattr(index, "dispatch_due", down)
+    assert (await api.post(PATH, headers={"Upstash-Signature": sign()})).status_code == 503

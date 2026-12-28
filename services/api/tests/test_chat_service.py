@@ -505,3 +505,19 @@ async def test_a_stream_failing_after_a_delta_enqueues_nothing(
     assert await _queued(fake_redis, keys) == []
     assert mem.episodes.touches == []
     assert await fake_redis.exists(keys.turn_lock(USER)) == 0
+
+
+async def test_a_lock_we_took_but_were_not_told_about_is_ours(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The answer to SET NX was lost with the connection, and the client sent it again."""
+    real = fake_redis.set
+
+    async def answered_twice(*args: Any, **kwargs: Any) -> Any:
+        await real(*args, **kwargs)
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(fake_redis, "set", answered_twice)
+    svc = _svc(fake_redis, keys, FakeTime(), lock_timeout=5)
+    token = await svc._acquire(keys.turn_lock("u1"))
+    assert await fake_redis.get(keys.turn_lock("u1")) == token
