@@ -19,6 +19,8 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 | 11 | Edit is hidden inside the "Move" button on To-dos | Low: hard to find | Open |
 | 12 | The Devices preview gives real-looking pairing steps | Low: the steps lead nowhere | Open |
 | 13 | Screen readers hear "1 to-dos" | Low | Open |
+| 14 | "Export my data" says it started, but does nothing | Medium: a promise it won't keep | Open, cause confirmed |
+| 15 | A finished to-do can't be edited or removed | Low: untick it first | Open |
 
 Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-ai-providers-and-quota.md)), memory bugs from Phase 3 ([03](03-phase-3-leftovers.md)).
 
@@ -91,16 +93,24 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 - **Seen:** same test. The column count label always uses the plural (`todos/todo-board.tsx`).
 - **Next step:** say "1 to-do".
 
+## 14. "Export my data" says it started, but does nothing
+- **Seen:** second website test, 2026-12-28. The message says "Export started. BudByte will send you a download link on Telegram when it's ready."
+- **Cause (confirmed in the code and live logs):** export is not built. The button only waits and shows the message; no request reaches the server. The section is marked "Preview only", but the message still promises a link. "Delete account" is not built either, though its message does say nothing was deleted.
+- **Next step:** now, say "Export isn't ready yet" or disable the button (`settings/data-section.tsx`). Building real export and account deletion is separate work with no ticket found yet; the owner decides when. Do it before real users join.
+
+## 15. A finished to-do can't be edited or removed
+- **Seen:** same test. The menu of a finished to-do only offers moving it back to Today or Tomorrow.
+- **Cause (from the code):** `MoveMenu` in `todos/todo-board.tsx` shows Edit only when the to-do is not done, and removing lives inside the edit form.
+- **Next step:** add Remove to the menu of finished to-dos. Best done together with issue 11.
+
 ## Not tested yet on the live site
-The website test on 2026-12-28 stopped changing things halfway, so these are still open. "Not tested" does not mean broken.
-- [ ] To-dos: save an edit, drag, tick, delete, repeat every day
-- [ ] Memory: save an edit, forget, pin
-- [ ] Settings: pause and resume nudges, export
+"Not tested" does not mean broken.
 - [ ] A real phone (narrow layouts were checked only in a 390 px frame)
 - [ ] The live Telegram bot: move, tick, forget, `/where`, `/profile`
 - [ ] The morning after: a nudge and the check-in with the PC off
 
 ## Checked and fine
+- 2026-12-28, second website test, each checked after a reload: to-do edit, drag, tick, delete and daily repeat; memory edit, pin and forget; pause and resume nudges. The live logs show no warnings or errors during it.
 - 2026-12-28, website test: landing, Today, Memory search, Activity, Approvals, Settings and Status all open and look right, narrow layout included. The four chat messages got correct replies, all from the main models with no failed attempts (live logs).
 - 2026-12-28: `memory.post_turn_failed step=touch` appeared after every chat turn on the owner's PC, because the database is far away. The live logs have none after the first chat turn. Look again after a few days of use.
 - 2026-12-28: QStash reaches `/internal/tick` (200 at 5:20 pm IST).
