@@ -519,5 +519,5 @@ async def test_a_lock_we_took_but_were_not_told_about_is_ours(
 
     monkeypatch.setattr(fake_redis, "set", answered_twice)
     svc = _svc(fake_redis, keys, FakeTime(), lock_timeout=5)
-    token = await svc._acquire(keys.turn_lock("u1"))
+    token = await svc._acquire(keys.turn_lock("u1"))  # pyright: ignore[reportPrivateUsage]
     assert await fake_redis.get(keys.turn_lock("u1")) == token

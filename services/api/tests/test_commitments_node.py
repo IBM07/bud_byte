@@ -18,6 +18,7 @@ from budbyte_api.graphs.companion import build_messages
 from budbyte_api.graphs.state import TodoContext, Turn
 from budbyte_api.llm.types import AllProvidersFailed, LLMRequest, LLMResult, Usage
 from budbyte_api.models import Commitment
+from budbyte_api.nudges.prefs import NudgePrefs
 
 from .test_graph import CANARY, FakeGateway
 
@@ -46,6 +47,12 @@ class FakeTodos:
     def __init__(self, *rows: Commitment, unconfirmed: bool = False) -> None:
         self.rows, self.unconfirmed = list(rows), unconfirmed
         self.log: list[tuple[str, Any]] = []
+        self.prefs: NudgePrefs | Exception = NudgePrefs()
+
+    async def nudge_prefs(self, _user: UUID) -> NudgePrefs:
+        if isinstance(self.prefs, Exception):
+            raise self.prefs
+        return self.prefs
 
     async def unfinished(self, _user: UUID, *, limit: int) -> list[Commitment]:
         return self.rows[:limit]
@@ -116,6 +123,64 @@ async def test_adding_confirms_the_facts_and_offers_undo() -> None:
         NOW.replace(hour=14),
     )
     assert "UTC because" not in system
+
+
+@pytest.mark.parametrize(
+    ("item", "prefs", "line"),
+    [
+        (
+            ParsedItem(op="create", title="Call", time="14:00"),
+            NudgePrefs(),
+            "today 2:00 pm (reminder set)",
+        ),
+        (
+            ParsedItem(op="create", title="Call", time="23:00"),
+            NudgePrefs(),
+            "today 11:00 pm (reminder set, but it comes tomorrow 8:00 am because of quiet hours)",
+        ),
+        (
+            ParsedItem(op="create", title="Call", time="14:00"),
+            NudgePrefs(paused_until=NOW + timedelta(hours=9)),
+            "today 2:00 pm (nudges are paused, so it comes in the next daily check-in)",
+        ),
+        (
+            ParsedItem(op="create", title="Call", time="14:00"),
+            NudgePrefs(paused_until=NOW + timedelta(hours=9), checkin_enabled=False),
+            "today 2:00 pm (nudges are paused, so the reminder comes today 7:00 pm)",
+        ),
+        (ParsedItem(op="create", title="Call", date="2026-01-02"), NudgePrefs(), "tomorrow\n"),
+        # Saved, but the settings could not be read: promise nothing about the reminder.
+        (ParsedItem(op="create", title="Call", time="14:00"), OSError(), "today 2:00 pm\n"),
+    ],
+)
+async def test_the_note_says_when_the_reminder_really_comes(
+    item: ParsedItem, prefs: NudgePrefs | Exception, line: str
+) -> None:
+    todos = FakeTodos()
+    todos.prefs = prefs
+    _, system = await _run(Gw(item), todos)
+    assert f"- Added: Call · {line}" in system
+
+
+async def test_a_move_says_the_reminder_moved_too() -> None:
+    sam = todo("Call Sam", NOW.replace(hour=15), "datetime")
+    _, system = await _run(Gw(ParsedItem(op="reschedule", target=1, time="16:00")), FakeTodos(sam))
+    assert "- Moved: Call Sam · today 4:00 pm (reminder set)" in system
+
+
+async def test_a_reply_that_denies_the_change_is_replaced() -> None:
+    gw = Gw(ParsedItem(op="create", title="Stretch", in_minutes=2))
+    gw.replies = [["Stretch added. I can't set a ", "reminder yet, that's coming soon."]]
+    done, _ = await _run(gw, FakeTodos())
+    assert done.text == "Got it. Added: Stretch · today 10:02 am (reminder set)"
+
+
+async def test_a_good_reply_is_kept_and_an_outage_still_confirms() -> None:
+    gw = Gw(ParsedItem(op="create", title="Stretch", in_minutes=2))
+    gw.replies = [["Stretch is on ", "for 10:02 am."]]
+    assert (await _run(gw, FakeTodos()))[0].text == "Stretch is on for 10:02 am."
+    gw.replies = [AllProvidersFailed([])]
+    assert (await _run(gw, FakeTodos()))[0].text.startswith("Got it. Added: Stretch")
 
 
 async def test_an_assumed_time_zone_is_mentioned_only_for_clock_times() -> None:

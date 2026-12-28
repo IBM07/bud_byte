@@ -17,7 +17,7 @@ import structlog
 from langchain_core.runnables import RunnableConfig
 
 from budbyte_api.commitments.capture import FoundTodo, capture
-from budbyte_api.graphs.commitments import added_context
+from budbyte_api.graphs.commitments import added_context, load_prefs
 from budbyte_api.graphs.state import (
     AgentState,
     ForgetAction,
@@ -109,13 +109,15 @@ def make_memory_node(
             ctx = MemoryContext(mode="unavailable", profile="", recalled=[])
         if not added:
             return {"memory": ctx}
-        hint = False
+        hint, prefs = False, None
         if todos is not None and any(row.due_kind == "datetime" for row in added):
             try:
                 hint = await todos.zone_unconfirmed(user_id)
             except Exception as exc:  # the to-dos are saved: still say so
                 log.warning("memory.zone_check_failed", error=type(exc).__name__)
-        return {"memory": ctx, "todo": added_context(added, clock(), tz, zone_hint=hint)}
+            prefs = await load_prefs(todos, user_id)
+        todo = added_context(added, clock(), tz, zone_hint=hint, prefs=prefs)
+        return {"memory": ctx, "todo": todo}
 
     return run
 

@@ -26,6 +26,8 @@ from budbyte_api.graphs.commitment_parser import MAX_ITEMS, ParsedItem, parse, p
 from budbyte_api.graphs.state import AgentState, MemoryContext, TodoAction, TodoContext, Turn
 from budbyte_api.llm.types import LLMGateway
 from budbyte_api.models import Commitment
+from budbyte_api.nudges.policy import Defer, Send, decide
+from budbyte_api.nudges.prefs import NudgePrefs
 from budbyte_api.nudges.templates import when_text
 from budbyte_api.timezones import zone_of
 
@@ -77,19 +79,54 @@ def _due_of(row: Commitment) -> Due:
     return Due(row.due_at, row.due_kind, rule)  # type: ignore[arg-type]
 
 
-def _passed(due: Due, now: datetime) -> str:
-    late = due.kind == "datetime" and due.at is not None and due.at <= now
-    return " (that time has already passed)" if late else ""
+async def load_prefs(todos: CommitmentService, user_id: UUID) -> NudgePrefs | None:
+    """None when they can't be read: the to-do is saved, so just don't promise a time."""
+    try:
+        return await todos.nudge_prefs(user_id)
+    except Exception as exc:
+        log.warning("commitments.prefs_failed", error=type(exc).__name__)
+        return None
+
+
+def reminder_note(
+    at: datetime | None, kind: str, prefs: NudgePrefs | None, now: datetime, tz: str
+) -> str:
+    """What will really happen at a clock time. Asks the sender's own rule (`decide`), so the
+    reply never promises 2 minutes when quiet hours or a pause will hold the nudge back."""
+    if kind != "datetime" or at is None:
+        return ""
+    if at <= now:
+        return " (that time has already passed)"
+    if prefs is None:
+        return ""
+    decision = decide(prefs, at, at, tz, 0)
+    if isinstance(decision, Send):
+        return " (reminder set)"
+    if not isinstance(decision, Defer):
+        return " (nudges are paused, so it comes in the next daily check-in)"
+    until = when_text(decision.until, "datetime", now, tz)
+    if decision.reason == "paused":
+        return f" (nudges are paused, so the reminder comes {until})"
+    return f" (reminder set, but it comes {until} because of quiet hours)"
 
 
 def added_context(
-    rows: Sequence[Commitment], now: datetime, tz: str, *, zone_hint: bool
+    rows: Sequence[Commitment],
+    now: datetime,
+    tz: str,
+    *,
+    zone_hint: bool,
+    prefs: NudgePrefs | None = None,
 ) -> TodoContext:
     """To-dos picked up while saving something else ("remember to call Sam tomorrow")."""
     return TodoContext(
         zone_hint=zone_hint,
         mode="changed",
-        lines=[f"Added: {describe(row, now, tz)}" for row in rows],
+        lines=[
+            f"Added: {describe(row, now, tz)}"
+            f"{reminder_note(row.due_at, row.due_kind, prefs, now, tz)}"
+            for row in rows
+        ],
         actions=[todo_action(row) for row in rows],
     )
 
@@ -112,6 +149,13 @@ class _Run:
         self.actions: list[TodoAction] = []
         self.timed = False
         self.listed = False
+        self._prefs: NudgePrefs | None = None
+        self._prefs_read = False
+
+    async def _note(self, due: Due) -> str:
+        if due.kind == "datetime" and not self._prefs_read:
+            self._prefs, self._prefs_read = await load_prefs(self.todos, self.user_id), True
+        return reminder_note(due.at, due.kind, self._prefs, self.now, self.tz)
 
     async def apply(self, item: ParsedItem) -> None:
         if item.op == "create":
@@ -140,7 +184,7 @@ class _Run:
         if not created:
             self.lines.append(f"Already on the list: {text}")
             return
-        self.lines.append(f"Added: {text}{_passed(due, self.now)}")
+        self.lines.append(f"Added: {text}{await self._note(due)}")
         self.actions.append(todo_action(row))
         self.timed |= due.kind == "datetime"
 
@@ -175,7 +219,7 @@ class _Run:
         if moved is None:
             self.lines.append(f"Not found any more: {row.title}")
             return
-        self.lines.append(f"Moved: {describe(moved, self.now, self.tz)}{_passed(due, self.now)}")
+        self.lines.append(f"Moved: {describe(moved, self.now, self.tz)}{await self._note(due)}")
         self.timed |= due.kind == "datetime"
 
     async def _list(self, item: ParsedItem) -> None:

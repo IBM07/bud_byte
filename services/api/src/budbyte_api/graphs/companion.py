@@ -21,6 +21,7 @@ from budbyte_api.graphs.state import (
     TodoContext,
     Turn,
 )
+from budbyte_api.graphs.todo_reply import confirmation, denies
 from budbyte_api.llm.types import (
     AllProvidersFailed,
     ChatMessage,
@@ -374,11 +375,19 @@ def make_companion_node(
                 todo=state.get("todo"),
             )
             guard = ReplyGuard(canary)
+            # A saved to-do must not be denied, and what was streamed can't be taken back: hold
+            # these short replies until they are complete.
+            facts = confirmation(state.get("todo"))
 
             def emit(text: str) -> None:
                 if text:
                     parts.append(text)
-                    write({"delta": text})
+                    if facts is None:
+                        write({"delta": text})
+
+            def confirm() -> None:
+                safe = ReplyGuard(canary)
+                parts[:] = [safe.feed(facts or "") + safe.flush()]
 
             try:
                 async for event in gateway.stream(req):
@@ -388,10 +397,16 @@ def make_companion_node(
                         tier = event.result.tier
                 emit(guard.flush())
                 _log_guard(guard)
+                if facts is not None and denies("".join(parts)):
+                    log.warning("companion.denied_todo")  # a count, never the text
+                    confirm()
             except (QuotaExhausted, AllProvidersFailed) as exc:
                 emit(guard.flush())
                 _log_guard(guard)
-                if parts:  # cut off mid-reply: keep what the user already saw
+                if facts is not None:  # the change is saved, whatever happened to the reply
+                    log.warning("companion.todo_confirmed_by_code", error=type(exc).__name__)
+                    confirm()
+                elif parts:  # cut off mid-reply: keep what the user already saw
                     log.warning("companion.stream_cut", error=type(exc).__name__)
                 elif isinstance(exc, QuotaExhausted):
                     tier = cast(Tier, exc.tier)
@@ -402,6 +417,8 @@ def make_companion_node(
                     tier = "no_llm"
                     write({"delta": APOLOGY_TEMPLATE})
                     parts.append(APOLOGY_TEMPLATE)
+            if facts is not None:
+                write({"delta": "".join(parts)})
 
         buddy: Turn = {
             "id": new_id(),

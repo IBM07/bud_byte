@@ -22,7 +22,7 @@ class CuttingServer:
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
             while line := await reader.readline():
-                args = []
+                args: list[bytes] = []
                 for _ in range(int(line[1:])):
                     size = int((await reader.readline())[1:])
                     args.append((await reader.readexactly(size + 2))[:-2].upper())
