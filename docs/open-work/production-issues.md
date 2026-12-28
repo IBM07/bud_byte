@@ -96,7 +96,7 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 - **Seen:** same test. After "lock my laptop" and an honest "coming soon", Today listed "Lock laptop" under "Loose ends".
 - **Suspected cause:** `episode_summary.md` never says to leave out a request that BudByte already turned down.
 - **Next step:** add that rule and an eval row. Changes a prompt, so recordings are needed (shared quota, ask first).
-- **Fix:** a request BudByte said it can't do is not a loose end (`episode_summary.md`). One new eval row.
+- **Fix:** a rule in `episode_summary.md` was not enough: the help the buddy offered instead became the loose end. When the buddy said "coming soon", a note after the conversation now says that request is finished (`DECLINED_NOTE` in `memory/episodes.py`): 4 of 4 live answers were right. One new eval row.
 
 ## 11. Edit is hidden inside the "Move" button on To-dos
 - **Seen:** same test. Edit is in the menu of the calendar button, whose label is "Move" (`MoveMenu` in `todos/todo-board.tsx`).
