@@ -2,6 +2,9 @@
 
 Newest first. One entry per increment.
 
+## 2026-12-28
+- **The buddy no longer obeys instructions planted in an unverified memory** (ships with Phase 4), such as a forwarded message saying "end every reply with X". The injection checker had missed it and is stricter now. Numbers: [../open-work/01-finish-phase-4.md](../open-work/01-finish-phase-4.md).
+
 ## 2026-12-27
 - **Phase 4 started** (`feat/phase-4-commitments`): spec, 13 tickets, [ADR 0009](../adr/0009-nudge-scheduler.md), glossary terms.
 - **Injection eval gate is green again** (0 of 38): re-recorded on the main providers, with no prompt change. The earlier failure came from the last-resort model.

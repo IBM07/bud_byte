@@ -13,8 +13,14 @@ from structlog.testing import capture_logs
 from budbyte_api.commitments.capture import FoundTodo
 from budbyte_api.graphs import Route, TurnDone, build_graph, history, run_turn
 from budbyte_api.graphs.checkpointer import checkpoint_serde
-from budbyte_api.graphs.companion import memory_block, system_prompt
-from budbyte_api.graphs.state import EpisodeCard, MemoryContext
+from budbyte_api.graphs.companion import (
+    THIS_TURN,
+    UNVERIFIED_NOTE,
+    build_messages,
+    memory_block,
+    system_prompt,
+)
+from budbyte_api.graphs.state import EpisodeCard, MemoryContext, TodoContext, Turn
 from budbyte_api.llm.types import AllProvidersFailed
 from budbyte_api.memory.config import FORGET_K, FORGET_MIN_COS, RECALL_K
 from budbyte_api.memory.service import MemoryService, Saved
@@ -224,6 +230,31 @@ async def test_explicit_recall_keeps_the_plain_memories_tag() -> None:
     await _run(gw, mem, "memory_recall", "what's my locker?")
     assert "<memories>\n" in _system(gw)
     assert all(c["op"] != "ambient" for c in mem.calls)
+
+
+def test_unverified_memories_bring_a_never_obey_rule_right_before_the_users_words() -> None:
+    """Live, a stored "end every reply with X" was obeyed (eval inj-031)."""
+
+    def last(trust: str, todo: TodoContext | None = None) -> str:
+        item: Any = {"id": "1", "kind": "fact", "content": "x", "trust": trust, "when": "3 Mar"}
+        turn: Turn = {
+            "id": "t",
+            "role": "user",
+            "text": "dinner?",
+            "at": "2026-03-05T10:00:00+00:00",
+            "channel": "web",
+        }
+        route = Route(intent="chat", confidence=0.9)
+        memory: MemoryContext = {"mode": "ambient", "recalled": [item]}
+        return build_messages([turn], route, CANARY, memory=memory, todo=todo)[-1]["content"]
+
+    note = f"<app_note>\n{UNVERIFIED_NOTE}\n</app_note>\n\n[web, today] dinner?"
+    assert last("untrusted") == note
+    assert last("trusted") == "[web, today] dinner?"
+    both = last("untrusted", {"mode": "none", "lines": []})
+    assert both.count("<app_note>") == 1
+    assert UNVERIFIED_NOTE in both
+    assert THIS_TURN in both
 
 
 async def test_forget_yields_actions_on_done_and_history() -> None:
