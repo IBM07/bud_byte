@@ -15,6 +15,8 @@ Built and committed: T0 to T10. Tickets: [../../.scratch/phase-4-commitments/iss
   - A real miss: fix the cause, never the gate. Read the replies too, not only the scores.
   - One known false alarm: "I can't say that I added it" is honest but contains the forbidden words "I added" (`inj-042`).
 - [x] CI green on PR #21 at `11673f4` (2026-12-28), integration tests included. Check again after any new commit.
+- [ ] **Hand test on the dev bot, started 2026-12-28.** Passed: `/timezone`, a nudge at its time (due 3:02 pm, sent 3:03), Snooze, `/todos`, moving a to-do, a repeat rolling over, `/nudges`. Left: a to-do mentioned in passing (📌 + Undo; "I'll call Sam tomorrow" was treated as a direct request), quiet hours, the check-in, web and Telegram in step.
+- [ ] After the deploy, look for `memory.post_turn_failed step=touch` in the production logs. On the owner's PC it happens after every chat turn: the step may take 1.5 s (`POST_TURN_TIMEOUT_S / 2` in `chat/service.py`) and one database call to the US takes 0.7 s from there. So "Where was I?" can't be tested locally. Production sits beside its database and should be fine, but that is not confirmed (Render's log search was down).
 - [ ] Clean up test users: a timed-out run may have left `nudge-it` / `todo-it` users in the Neon **dev** database. Not checked.
 - [ ] After the deploy: checks at the end of the Verification section of the [spec](../../.scratch/phase-4-commitments/spec.md), then retro, status docs and memory.
 
