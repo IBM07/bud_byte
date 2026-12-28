@@ -36,13 +36,22 @@ async def apply(redis: Redis, keys: RedisKeys, user_id: UUID, change: IndexChang
 async def save_prefs(
     db: AsyncSession, user_id: UUID, new: NudgePrefs, *, tz: str, now: datetime
 ) -> IndexChange:
-    """Replace the settings. Ending a pause early lets the nudges it held back go out."""
-    held = (await prefs.load(db, user_id)).paused_until
+    """Replace the settings. Nudges the old ones held back are decided again with the new ones."""
+    old = await prefs.load(db, user_id)
     at = await prefs.save(db, user_id, new, tz=tz, now=now)
     released: list[NudgeEntry] = []
-    if held is not None and held > now and (new.paused_until is None or new.paused_until < held):
-        released = await store.release_paused(db, user_id, held, now=now)
+    if _holding(old, now) != _holding(new, now) and not _paused(new, now):
+        released = await store.release_held(db, user_id, now=now)
     return IndexChange(at, released)
+
+
+def _paused(p: NudgePrefs, now: datetime) -> bool:
+    return p.paused_until is not None and p.paused_until > now
+
+
+def _holding(p: NudgePrefs, now: datetime) -> tuple[object, ...]:
+    """The settings that can hold a nudge back."""
+    return p.quiet_start, p.quiet_end, p.max_per_day, _paused(p, now)
 
 
 async def change_timezone(
@@ -55,6 +64,9 @@ async def change_timezone(
     if new != old:
         await store.rebase_dates(db, user_id, old_tz=old, new_tz=new, now=now)
         at = await prefs.reschedule_checkin(db, user_id, tz=new, now=now)
-        change = IndexChange(at) if at is not None else None
+        # Quiet hours end at another moment now. While paused, nothing goes out anyway.
+        paused = _paused(await prefs.load(db, user_id), now)
+        released = [] if paused else await store.release_held(db, user_id, now=now)
+        change = IndexChange(at, released) if at is not None or released else None
     await repo.set_timezone(db, user_id=user_id, timezone=new)
     return change

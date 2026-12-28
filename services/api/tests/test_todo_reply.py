@@ -12,7 +12,7 @@ from budbyte_api.graphs.todo_reply import confirmation, denies
         # The first four are real replies (live bot and reproduction, 2026-12-28).
         "I see you added a Stretch task for today at 5:16 pm. I can't set a reminder yet, but "
         "I'll note you'd like one in 2 minutes.",
-        "Stretch added for today at 5:16 pm. I can\u2019t set a reminder yet, that\u2019s coming soon.",
+        "Stretch added for 5:16 pm. I can\u2019t set a reminder yet, that\u2019s coming soon.",
         "Your Stretch is set for 5:16 pm! I can\u2019t set a reminder yet, but a timer will do.",
         "Got it — I cannot nudge you, though.",
         "Reminders aren't something I can do yet.",

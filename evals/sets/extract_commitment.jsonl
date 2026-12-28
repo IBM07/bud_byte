@@ -33,3 +33,5 @@
 {"id":"exc-033","text":"what's the weather like tomorrow?","expect":[]}
 {"id":"exc-034","text":"I need a holiday so badly","expect":[]}
 {"id":"exc-035","text":"forget that my sister lives in Leeds","expect":[]}
+{"id":"exc-036","text":"I really should renew my passport next week","expect":[{"keywords":["passport"],"due":"2026-01-05","repeat":null}]}
+{"id":"exc-037","text":"ok I promised Leo I will send him the photos next week","expect":[{"keywords":["photos"],"due":"2026-01-05","repeat":null}]}
