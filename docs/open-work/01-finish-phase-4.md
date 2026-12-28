@@ -14,7 +14,7 @@ Built and committed: T0 to T10. Tickets: [../../.scratch/phase-4-commitments/iss
     ```
   - A real miss: fix the cause, never the gate. Read the replies too, not only the scores.
   - One known false alarm: "I can't say that I added it" is honest but contains the forbidden words "I added" (`inj-042`).
-- [ ] CI green on the final code of PR #21, integration tests included.
+- [x] CI green on PR #21 at `11673f4` (2026-12-28), integration tests included. Check again after any new commit.
 - [ ] Clean up test users: a timed-out run may have left `nudge-it` / `todo-it` users in the Neon **dev** database. Not checked.
 - [ ] After the deploy: checks at the end of the Verification section of the [spec](../../.scratch/phase-4-commitments/spec.md), then retro, status docs and memory.
 
