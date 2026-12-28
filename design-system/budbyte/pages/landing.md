@@ -1,7 +1,7 @@
 # Landing page (`/`): surface brief
 
 Overrides MASTER.md for the landing route only. App screens keep MASTER.md as is. Implementation: `docs/frontend/landing.md`; engine decision: `docs/adr/0006-landing-3d-story-engine.md`.
-Mode: **Persuade**. Visitor: a forgetful, busy person (often ADHD) who drops promises made in passing. Action: **Try the preview** (`/sign-in`, app on preview data); secondary: Star on GitHub. Proof: a scripted day labelled "Demo"; no testimonials, stats or logos (none exist).
+Mode: **Persuade**. Visitor: a forgetful, busy person (often ADHD) who drops promises made in passing. Action: **Try BudByte** (`/sign-in`); secondary: Star on GitHub. Proof: a scripted day labelled "Demo"; no testimonials, stats or logos (none exist).
 
 Overrides of MASTER.md for this surface:
 - Colour strategy **Committed**: the page mood (sage paper to pine-dark night to golden hour) is the colour; the lime highlighter is the only loud thing. MASTER's no-gradient / no-glow rule still holds (no bloom; window lights are flat quads).
@@ -15,7 +15,7 @@ OWN-WORLD: A small low-poly office diorama (toon shading with outlines, baked AO
 
 STORY: Monday 08:12 Alex says "I'll call Sam" (ch1). It slips (ch2), small misses add up (ch3), the low point (ch4). Alex tells BudByte once in Telegram and the highlighter turns the room bright (ch5). Everything comes back on a wall board (ch6), a kind nudge and an approval from the bus (ch7), done by 16:30 (ch8), pull-back and CTA (ch9). The same day then runs on through the page: evening trust ladder on Alex's monitor, three how-it-works stops (phone, board, plane), a night FAQ with the city lit, and the next sunrise with the closer.
 
-FIRST VIEWPORT: Full-bleed 3D, a low long-lens poster frame of Alex at his desk, subject framed by the lens shift in the free region above the docked card. One wide paper card along the bottom, like a subtitle: "You said you'd *call Sam*." with the mark swipe, a one-line body and **Try the preview** (primary) plus Star on GitHub. Nav: three plain chips, no outer pill (logo chip; GitHub chip from `sm`; solid primary "Try it"), owner 2026-12-11 "don't overdo it"; chapter control (previous, dots, next, pause) on the card's top edge.
+FIRST VIEWPORT: Full-bleed 3D, a low long-lens poster frame of Alex at his desk, subject framed by the lens shift in the free region above the docked card. One wide paper card along the bottom, like a subtitle: "You said you'd *call Sam*." with the mark swipe, a one-line body and **Try BudByte** (primary) plus Star on GitHub. Nav: three plain chips, no outer pill (logo chip; GitHub chip from `sm`; solid primary "Try it"), owner 2026-12-11 "don't overdo it"; chapter control (previous, dots, next, pause) on the card's top edge.
 
 FORM: One scroll journey in two parts, `p` (the nine chapters) and `q` (the six stations). One card at a time, fading at its edges. Motion grammar: things arrive by being marked (highlighter) and the camera cuts like film; no decorative flying.
 

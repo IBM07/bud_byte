@@ -32,7 +32,7 @@ const FAQ = [
   },
   {
     q: "Can I use it today?",
-    a: "BudByte hasn't launched yet. The preview lets you explore every screen with sample data, so you can see how it works.",
+    a: "Yes, it's an early version. To-dos, reminders and memory work now; helping on your PC comes later.",
   },
 ];
 

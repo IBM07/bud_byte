@@ -19,12 +19,15 @@ export function TodoRow({
   todo,
   timeZone,
   onToggle,
+  onEdit,
   showDay = false,
   now,
 }: {
   todo: Commitment;
   timeZone: string;
   onToggle: (todo: Commitment) => void;
+  /** Makes the name a button that opens the edit form. */
+  onEdit?: (todo: Commitment) => void;
   showDay?: boolean;
   now: number;
 }) {
@@ -73,7 +76,18 @@ export function TodoRow({
             done && "text-fg-muted line-through decoration-fg-muted/50",
           )}
         >
-          {todo.title}
+          {onEdit ? (
+            <button
+              type="button"
+              aria-label={`Edit "${todo.title}"`}
+              onClick={() => onEdit(todo)}
+              className="cursor-pointer rounded-sm text-left [overflow-wrap:anywhere] hover:text-primary"
+            >
+              {todo.title}
+            </button>
+          ) : (
+            todo.title
+          )}
         </p>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.875rem] text-fg-muted">
           {when && (

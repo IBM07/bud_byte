@@ -44,7 +44,7 @@ export function ChatThread({
   const [busy, setBusy] = useState(false);
   const [savingChips, setSavingChips] = useState(0);
   const [freshIds, setFreshIds] = useState<Set<string>>(new Set());
-  const endRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const toast = useToast();
   // Follow new messages only while the reader is at the bottom (or sending), so someone reading
@@ -70,8 +70,8 @@ export function ChatThread({
     // to the end only ever moves down, so it never counts as leaving.
     let lastY = window.scrollY;
     const measure = () => {
-      const end = endRef.current?.getBoundingClientRect().top ?? 0;
-      if (end <= window.innerHeight + 120) atBottomRef.current = true;
+      const below = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+      if (below <= 120) atBottomRef.current = true;
       else if (window.scrollY < lastY) atBottomRef.current = false;
       lastY = window.scrollY;
     };
@@ -79,12 +79,24 @@ export function ChatThread({
     return () => window.removeEventListener("scroll", measure);
   }, []);
 
-  useEffect(() => {
+  // To the real end of the page: only there does the sticky typing box cover no message.
+  const follow = () => {
     if (!atBottomRef.current && !sendingRef.current) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     atBottomRef.current = true;
-    endRef.current?.scrollIntoView({ block: "end", behavior: reduce ? "auto" : "smooth" });
-  }, [messages]);
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: reduce ? "instant" : "smooth" });
+  };
+
+  useEffect(follow, [messages]);
+
+  // The typing box growing, the suggestions coming back or a card changing height also move the end.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const observer = new ResizeObserver(follow);
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, []);
 
   const recover = async (code: ChatErrorCode, body: string, sentId: string, started: boolean, shown: ReadonlySet<string>) => {
     // A failure before the reply started says nothing about whether the server saved the message
@@ -198,7 +210,7 @@ export function ChatThread({
   const waiting = busy && messages.at(-1)?.role === "user";
 
   return (
-    <div className="flex flex-col">
+    <div ref={rootRef} className="flex flex-col">
       <div role="log" aria-live="polite" aria-label="Conversation" className="flex flex-col gap-5 pb-6">
         {messages.length === 0 && (
           <p className="rounded-lg border border-dashed border-border p-6 text-fg-muted">
@@ -248,7 +260,6 @@ export function ChatThread({
             </motion.div>
           )}
         </AnimatePresence>
-        <div ref={endRef} />
       </div>
 
       <form
@@ -465,21 +476,24 @@ function CapturedChip({
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         className={cn(
-          "group inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-full border border-border bg-surface px-3.5 text-left text-[0.875rem] shadow-sm transition-colors duration-(--duration-fast) hover:border-primary",
+          "group inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-lg border border-border bg-surface px-3.5 py-2 text-left text-[0.875rem] shadow-sm transition-colors duration-(--duration-fast) hover:border-primary",
         )}
         aria-label={`To-do: ${chip.label}${due ? `, ${due}` : ""}. Edit`}
       >
         <ListChecks className="size-4 shrink-0 text-primary" aria-hidden="true" />
-        <span className="truncate">
-          <span className="text-fg-muted">To-do: </span>
-          {fresh ? <Highlight delay={delay + 0.1}>{chip.label}</Highlight> : chip.label}
-        </span>
-        {due && (
-          <span className="inline-flex shrink-0 items-center gap-1 text-fg-muted">
-            <Clock className="size-3.5" aria-hidden="true" />
-            {due}
+        {/* The name comes first and whole; the time drops below it when there is no room beside it. */}
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            <span className="text-fg-muted">To-do: </span>
+            {fresh ? <Highlight delay={delay + 0.1}>{chip.label}</Highlight> : chip.label}
           </span>
-        )}
+          {due && (
+            <span className="inline-flex items-center gap-1 text-fg-muted">
+              <Clock className="size-3.5 shrink-0" aria-hidden="true" />
+              {due}
+            </span>
+          )}
+        </span>
         <Pencil className="size-3.5 shrink-0 text-fg-muted opacity-60 group-hover:opacity-100" aria-hidden="true" />
       </Popover.Trigger>
       <Popover.Portal>

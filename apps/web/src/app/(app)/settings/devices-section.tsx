@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog, Modal } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
 import { actions } from "@/lib/data/actions";
@@ -21,17 +21,9 @@ const STATUS: Record<Device["status"], { label: string; dot: string }> = {
   paused: { label: "Paused: BudByte won't act on it", dot: "bg-warning" },
 };
 
-/** Pairing code shape from plan §6 (shown for 5 minutes). Preview only: not a real code. */
-function makeCode() {
-  const chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-  const pick = () => chars[Math.floor(Math.random() * chars.length)];
-  return `${pick()}${pick()}${pick()}-${pick()}${pick()}${pick()}`;
-}
-
 export function DevicesSection({ initial, now }: { initial: Device[]; now: number }) {
   const [devices, setDevices] = useState(initial);
   const [removing, setRemoving] = useState<Device | null>(null);
-  const [pairCode, setPairCode] = useState<string | null>(null);
   const toast = useToast();
 
   const togglePause = async (d: Device) => {
@@ -118,30 +110,15 @@ export function DevicesSection({ initial, now }: { initial: Device[]; now: numbe
         </AnimatePresence>
       </ul>
 
-      <Button variant="secondary" className="mt-3" onClick={() => setPairCode(makeCode())}>
-        <Plus aria-hidden="true" />
-        Pair a new device
-      </Button>
-
-      <Modal
-        open={pairCode !== null}
-        onOpenChange={(open) => !open && setPairCode(null)}
-        title="Pair a new device"
-        description="Install the BudByte desktop app on the computer, then send this code to BudByte on Telegram. The code works for 5 minutes."
-      >
-        <p className="rounded-md bg-surface-2 py-4 text-center font-mono text-[2rem] font-semibold tracking-[0.15em]" aria-label={`Pairing code ${pairCode?.split("").join(" ")}`}>
-          {pairCode}
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Button variant="secondary" disabled aria-describedby="pair-later">
+          <Plus aria-hidden="true" />
+          Pair a new device
+        </Button>
+        <p id="pair-later" className="text-[0.9375rem] text-fg-muted">
+          Coming later, with the desktop app.
         </p>
-        <p className="mt-3 text-[0.9375rem] text-fg-muted">
-          On Telegram, send <span className="font-mono text-fg">/pair {pairCode}</span>. The desktop app shows the same code so you can
-          check they match.
-        </p>
-        <div className="mt-5 flex justify-end">
-          <Button variant="secondary" onClick={() => setPairCode(null)}>
-            Done
-          </Button>
-        </div>
-      </Modal>
+      </div>
 
       <ConfirmDialog
         open={removing !== null}

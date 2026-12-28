@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Check, GripVertical, Pencil, Plus, RotateCcw } from "lucide-react";
+import { CalendarClock, Check, GripVertical, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, useDragControls, type PanInfo } from "motion/react";
 import { DropdownMenu } from "radix-ui";
 import { useRef, useState } from "react";
@@ -128,7 +128,7 @@ export function TodoBoard({
                 <h2 id={`col-${col.id}`} className="text-[1.1875rem] font-bold">
                   {col.title}
                 </h2>
-                <span className="text-[0.9375rem] tabular-nums text-fg-muted" aria-label={`${items.length} to-dos`}>
+                <span className="text-[0.9375rem] tabular-nums text-fg-muted" aria-label={`${items.length} ${items.length === 1 ? "to-do" : "to-dos"}`}>
                   {items.length}
                 </span>
               </header>
@@ -144,6 +144,7 @@ export function TodoBoard({
                       onToggle={toggle}
                       onMove={move}
                       onEdit={openForm}
+                      onRemove={(t) => void remove(t)}
                       onDragOver={setOver}
                       onDrop={drop}
                     />
@@ -174,6 +175,7 @@ function BoardCard({
   onToggle,
   onMove,
   onEdit,
+  onRemove,
   onDragOver,
   onDrop,
 }: {
@@ -184,6 +186,7 @@ function BoardCard({
   onToggle: (t: Commitment) => void;
   onMove: (t: Commitment, target: MoveTarget) => void;
   onEdit: (t: Commitment) => void;
+  onRemove: (t: Commitment) => void;
   onDragOver: (c: Column | null) => void;
   onDrop: (t: Commitment, c: Column | null) => void;
 }) {
@@ -235,9 +238,16 @@ function BoardCard({
         <GripVertical className="size-4" />
       </div>
       <div className="min-w-0 flex-1">
-        <TodoRow todo={todo} timeZone={timeZone} onToggle={onToggle} now={now} showDay={column === "upcoming"} />
+        <TodoRow
+          todo={todo}
+          timeZone={timeZone}
+          onToggle={onToggle}
+          onEdit={column === "done" ? undefined : onEdit}
+          now={now}
+          showDay={column === "upcoming"}
+        />
       </div>
-      <MoveMenu todo={todo} column={column} onMove={onMove} onEdit={onEdit} />
+      <MoveMenu todo={todo} column={column} onMove={onMove} onEdit={onEdit} onRemove={onRemove} />
     </motion.li>
   );
 }
@@ -247,11 +257,13 @@ function MoveMenu({
   column,
   onMove,
   onEdit,
+  onRemove,
 }: {
   todo: Commitment;
   column: Column;
   onMove: (t: Commitment, target: MoveTarget) => void;
   onEdit: (t: Commitment) => void;
+  onRemove: (t: Commitment) => void;
 }) {
   const targets: MoveTarget[] =
     column === "done" ? ["today", "tomorrow"] : (["today", "tomorrow", "next-week", "no-date"] as MoveTarget[]).filter(
@@ -286,6 +298,18 @@ function MoveMenu({
               {TARGET_LABEL[t]}
             </DropdownMenu.Item>
           ))}
+          {column === "done" && (
+            <>
+              <DropdownMenu.Separator className="my-1 h-px bg-border" />
+              <DropdownMenu.Item
+                onSelect={() => onRemove(todo)}
+                className="flex min-h-11 cursor-pointer items-center gap-2 rounded-sm px-3 text-danger outline-none data-highlighted:bg-danger-soft"
+              >
+                <Trash2 className="size-4" aria-hidden="true" />
+                Remove
+              </DropdownMenu.Item>
+            </>
+          )}
           {column !== "done" && (
             <>
               <DropdownMenu.Separator className="my-1 h-px bg-border" />

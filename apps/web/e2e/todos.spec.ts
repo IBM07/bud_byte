@@ -116,6 +116,34 @@ test.describe("To-dos board", () => {
     await expect(column(page, "Upcoming").getByText("Call Sam", { exact: true })).toBeVisible();
   });
 
+  test("clicking a to-do's name edits it, and a finished one can be removed", async ({ page }) => {
+    await page.goto("/todos");
+    await page.getByRole("button", { name: 'Edit "Call Sam about the weekend"' }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit to-do" });
+    await expect(dialog.getByLabel("What do you need to do?")).toHaveValue("Call Sam about the weekend");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+
+    await page.getByRole("checkbox", { name: 'Mark "Call Sam about the weekend" as done' }).click();
+    const done = column(page, "Done");
+    await expect(done.getByText("Call Sam about the weekend")).toBeVisible();
+    await expect(page.getByRole("button", { name: 'Edit "Call Sam about the weekend"' })).toHaveCount(0);
+    await done.getByRole("button", { name: 'Move "Call Sam about the weekend"' }).click();
+    await page.getByRole("menuitem", { name: "Remove" }).click();
+    await expect(page.getByRole("main").getByText("Call Sam about the weekend")).toHaveCount(0);
+    await page.reload();
+    await expect(done).toBeVisible();
+    await expect(page.getByRole("main").getByText("Call Sam about the weekend")).toHaveCount(0);
+  });
+
+  test("one to-do is counted as one", async ({ page }) => {
+    await page.goto("/todos");
+    const counts = page.getByRole("main").locator("header [aria-label]");
+    for (const label of await counts.evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")))) {
+      expect(label).toMatch(/^(1 to-do|(0|[2-9]|\d{2,}) to-dos)$/);
+    }
+  });
+
   test("a change that can't be saved goes back", async ({ page, mock }) => {
     await page.goto("/todos");
     await mock.set({ failTodoWrites: true });

@@ -59,6 +59,59 @@ test.describe("Chat", () => {
     await expect(page.getByRole("main").getByText("Buy oat milk and tea")).toHaveCount(0);
   });
 
+  test("the newest message is never hidden behind the typing box", async ({ page, mock }) => {
+    const now = Date.now();
+    const many = Array.from({ length: 30 }, (_, i) => ({
+      id: `h${i}`,
+      role: i % 2 ? ("buddy" as const) : ("user" as const),
+      text: `older message number ${i}`,
+      at: new Date(now - 3_600_000 + i * 60_000).toISOString(),
+      channel: "telegram",
+    }));
+    await mock.set({ messages: many });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const log = page.getByRole("log", { name: "Conversation" });
+    const box = page.locator("form").filter({ has: page.getByLabel("Message BudByte") });
+    const gap = async (text: string) => {
+      const message = await log.getByText(text, { exact: true }).last().boundingBox();
+      const form = await box.boundingBox();
+      return message && form ? form.y - (message.y + message.height) : -999;
+    };
+    for (const size of [{ width: 1280, height: 720 }, { width: 390, height: 780 }]) {
+      await page.setViewportSize(size);
+      await page.goto("/chat");
+      await expect.poll(() => gap("older message number 29")).toBeGreaterThan(0);
+      const input = page.getByLabel("Message BudByte");
+      await input.fill("hello there");
+      await input.press("Enter");
+      await expect(log.getByText("Got it. I'll keep that in mind.").last()).toBeVisible();
+      await expect(input).toBeEnabled();
+      await expect(page.getByLabel("Suggestions")).toBeVisible(); // back once the reply is done
+      await expect.poll(() => gap("Got it. I'll keep that in mind.")).toBeGreaterThan(0);
+      await input.fill("one\ntwo\nthree\nfour\nfive"); // the box grows upwards
+      await expect.poll(() => gap("Got it. I'll keep that in mind.")).toBeGreaterThan(0);
+      await input.fill("");
+    }
+  });
+
+  test("a to-do card shows the to-do's name on a narrow phone", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.goto("/chat");
+    const input = page.getByLabel("Message BudByte");
+    await input.fill("remind me to water all the plants on the balcony and in the kitchen");
+    await input.press("Enter");
+    const card = page.getByRole("button", { name: /To-do: water all the plants/ });
+    await expect(card).toBeVisible();
+    await card.click();
+    await page.getByLabel("Time", { exact: true }).fill("16:30");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(card.getByText(/4:30/)).toBeVisible();
+    const name = card.getByText("water all the plants on the balcony and in the kitchen");
+    expect((await name.boundingBox())?.width).toBeGreaterThan(150);
+    expect(await name.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  });
+
   test("a promise in passing gets its chip a moment after the reply", async ({ page }) => {
     await page.goto("/chat");
     const input = page.getByLabel("Message BudByte");
