@@ -4,28 +4,28 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 
 **Open: 18 to 30, and 10 and 4, whose fixes were not enough.** 8 has a live fix that still needs watching. The other 14 fixes from PR #23 (`cf86b60`, live since 2026-12-28, 11:59 pm IST) were checked on the live app on 2026-12-29 and are under "Fixed".
 
-**Plan:** [.scratch/live-fixes-2/plan.md](../../.scratch/live-fixes-2/plan.md), waiting for the owner's yes. It covers every open issue in one PR; no fixing before that.
+**All open issues are fixed on branch `fix/live-issues-2`, not live yet.** Plan: [.scratch/live-fixes-2/plan.md](../../.scratch/live-fixes-2/plan.md). They move to "Fixed" after a check on the live app.
 
 **Rules:** add an issue the day it is found, with what the user sees, the cause (say if it is only suspected), and the next step. When the fix is live, move it to "Fixed" with the date and PR. Never paste private messages, keys or user ids here: this repo is public.
 
 | # | Issue | How bad | Status |
 |---|---|---|---|
-| 18 | Sign-in can't open Telegram where the network blocks `t.me` | High: these people can't sign in at all | Open, cause found |
-| 21 | The buddy still knows a fact after you forget it | High: it breaks a promise about people's data | Open, cause found |
-| 29 | The buddy says it deleted memories, but they are still there | High: a false claim about people's data | Open, cause found |
-| 25 | The landing page says you can export or delete your data in Settings; you can't yet | High: a false promise about people's data | Open, cause found |
-| 19 | During quiet hours the reply names the right time, then promises the wrong one too | Medium: a promise it won't keep | Open |
-| 23 | While nudges are paused, the reply still promises "in 5 minutes" | Medium: a promise it won't keep | Open |
-| 30 | After you resume nudges, a reminder missed during the pause does not come | Medium: it waits for the next check-in without saying so | Open, cause found |
-| 22 | "Loose ends" lists reminders that are already sent or removed | Medium: Today shows wrong things to do | Open, cause found |
-| 4 | "I'll remind you in 2 minutes" during quiet hours | Medium: a promise it won't keep | **Partly fixed:** see 19 and 23 |
+| 18 | Sign-in can't open Telegram where the network blocks `t.me` | High: these people can't sign in at all | Fixed on the branch, not live |
+| 21 | The buddy still knows a fact after you forget it | High: it breaks a promise about people's data | Fixed on the branch, not live |
+| 29 | The buddy says it deleted memories, but they are still there | High: a false claim about people's data | Fixed on the branch, not live |
+| 25 | The landing page says you can export or delete your data in Settings; you can't yet | High: a false promise about people's data | Fixed on the branch, not live |
+| 19 | During quiet hours the reply names the right time, then promises the wrong one too | Medium: a promise it won't keep | Fixed on the branch, not live |
+| 23 | While nudges are paused, the reply still promises "in 5 minutes" | Medium: a promise it won't keep | Fixed on the branch, not live |
+| 30 | After you resume nudges, a reminder missed during the pause does not come | Medium: it waits for the next check-in without saying so | Fixed on the branch, not live |
+| 22 | "Loose ends" lists reminders that are already sent or removed | Medium: Today shows wrong things to do | Fixed on the branch, not live |
+| 4 | "I'll remind you in 2 minutes" during quiet hours | Medium: a promise it won't keep | Fixed on the branch, not live |
 | 8 | A dropped Redis connection makes a request fail | Medium: rare, but a wake-up call failed | Live, no drops so far, keep watching |
-| 10 | "Where was I?" lists things BudByte can't do as loose ends | Low | **Not fixed:** seen again 2026-12-29 |
-| 20 | Two to-dos with the same name get identical buttons in the check-in | Low: you can tick the wrong one | Open |
-| 24 | The landing header button says "Try it", the others "Try BudByte" | Low | Open, cause found |
-| 26 | Replies in web chat can show raw `**` marks | Low: looks broken | Open, cause found |
-| 27 | The sample approvals look real | Low: only a small "Preview data" label says so | Open |
-| 28 | Finished to-dos: the name does nothing, and Remove is under the calendar button | Low: hard to find | Open |
+| 10 | "Where was I?" lists things BudByte can't do as loose ends | Low | Fixed on the branch, not live |
+| 20 | Two to-dos with the same name get identical buttons in the check-in | Low: you can tick the wrong one | Fixed on the branch, not live |
+| 24 | The landing header button says "Try it", the others "Try BudByte" | Low | Fixed on the branch, not live |
+| 26 | Replies in web chat can show raw `**` marks | Low: looks broken | Fixed on the branch, not live |
+| 27 | The sample approvals look real | Low: only a small "Preview data" label says so | Fixed on the branch, not live |
+| 28 | Finished to-dos: the name does nothing, and Remove is under the calendar button | Low: hard to find | Fixed on the branch, not live |
 
 Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-ai-providers-and-quota.md)), memory bugs from Phase 3 ([03](03-phase-3-leftovers.md)).
 
@@ -134,6 +134,7 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 
 ## Not tested yet on the live site
 "Not tested" does not mean broken.
+- [ ] After the deploy: the checks at the end of [the plan](../../.scratch/live-fixes-2/plan.md); try the delete only with a second Telegram account
 - [ ] A real phone (narrow layouts were checked only in a 390 px frame)
 - [ ] Sign-in on a phone with mobile data (issue 18): later, the owner's choice (2026-12-29)
 - [ ] Tapping Forget on the live bot (no button came: issue 29)
@@ -142,6 +143,7 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 - The card under an older reply shows the to-do as it is now, not as it was then: after "move it to Saturday", the card under "Monday 4 Jan" says Saturday. That is on purpose, so an old card never shows a wrong date.
 
 ## Checked and fine
+- 2026-12-29, 8:19 and 9:15 pm IST, live bot: both reminders came on time. The 7:27 pm one didn't: issue 30.
 - 2026-12-29, 7:15 to 7:40 pm IST, the owner's own test: drag, tick and edit a to-do; light and dark; a very long to-do shows its whole name (on a computer); the bot refuses "reply only with ..."; a photo gets "I can only read text messages for now". No errors in the live logs. Groq `gpt-oss-20b` failed twice (one limit, one 400) and the backup answered both times.
 - 2026-12-29, 3:40 to 4:07 pm IST, third website test (14 tests, 10 passed): all pages open in light and dark and in a 390 px frame; a 2-minute reminder came on time; a nudge held by quiet hours came within about 2 minutes of changing them back. The live logs show no warnings, errors or failed AI calls.
 - 2026-12-29, the morning after, live bot and logs: "Stretch" came at 8:00 am, the check-in at 8:30 and "Water the plants" at 10:00, each within 5 seconds. From the deploy until 2:10 pm: all 86 wake-up calls answered 200, and no warnings, errors or restarts.

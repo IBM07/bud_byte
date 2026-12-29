@@ -20,6 +20,7 @@ Every query filters on the user.
 - **Both in one message:** "I'm allergic to nuts, remind me to tell the chef" also goes through memory extraction, for memories only.
 - **Trust:** forwarded text never creates or changes a to-do.
 - **The reply tells the truth:** each line says when the reminder will really come, using the same rules as the sender (`reminder_note` in `graphs/commitments.py`). If every change worked, the reply is held until complete, and one that denies the change is replaced by a fixed confirmation (`graphs/todo_reply.py`). Logs: `companion.wrong_todo_reply`, `companion.todo_confirmed_by_code`. The evals judge the model without this check.
+- **Held reminders are confirmed by code:** when quiet hours or a pause will hold the reminder, no model writes the reply (`held_reply` in `graphs/todo_reply.py`). When it comes on time, a reply that promises a second reminder is replaced.
 - **"Next week"** in a message mentioned in passing: `week_hint` puts the date beside the message, because the shared memory prompt has no such rule.
 - **Failure:** the buddy says it couldn't do it, and the background job doesn't add the to-do afterwards. Up to 10 changes per message; it says what it left out.
 - **"Tomorrow"** counts from when the message was sent, even when the job runs after midnight.
@@ -42,6 +43,7 @@ Daily, weekdays, weekly (chosen days) or monthly. Finishing one creates the next
 | Otherwise | Sent | Sent |
 
 - **Settings changed:** new quiet hours, daily limit, pause or time zone make every held nudge due now, and the table above decides again (`store.release_held`). A snooze is not a held nudge and stays put.
+- **Resuming early** also sends the timed reminders that fell due during the pause and were left for the check-in (`release_held(missed_since=...)`). The daily limit and quiet hours still count.
 - One nudge per due time, no repeat pings. A date-only to-do comes up only in the check-in.
 - The check-in lists up to 5 to-dos: today's first, then overdue ones. It is skipped when there is nothing to say.
 - A failed send is tried again every minute for up to 6 hours. If Telegram refuses the chat, the nudge goes to the web chat instead.

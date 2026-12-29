@@ -16,7 +16,7 @@
 | A supersede only works if search finds the old memory | "I live in York" then "moved to Leeds" share no words; the keyword leg misses and the vector leg may too | Eval cases without lexical overlap; consider a lower `min_cos` for the extractor's candidate search |
 | Memory scan is exact, with no HNSW index | Slower past about 10k memories per user | Revisit with `hnsw.iterative_scan` ([../memory/README.md](../memory/README.md)) |
 | The keyword search GIN index is global | An OR-ed long message matches across all users' rows before the `user_id` filter applies, so keyword search gets slower as the table grows | Revisit with the HNSW item (partition or a per-user index) |
-| Forget leaves copies elsewhere | Deleting a memory does not remove copies in the checkpoint `memory` channel, forget-button action labels, or episode summaries | Consider keeping `memory` out of the checkpoint; scrub labels and summaries on forget |
+| Forget leaves copies in the chat history | The old messages stay on screen and in the database (owner's decision, 2026-12-29); no AI reads them, and summaries are dropped | Deleting the account erases them |
 | `/readyz` reports `database: timeout` when the api runs on the dev PC | Local only. The PC is ~200 ms from Neon US East, a fresh connection takes ~4.6 s, and the 2 s check cancels it every time, so the pool never warms. Migrations and real queries work. On Render (Virginia, same region) a round trip is a few ms. | Ignore locally. If it ever shows up when hosted: warm the pool at startup, or don't cancel an in-progress connect. Found 2026-11-29. |
 | CodeRabbit's free open-source review limit | Several PRs or re-reviews in a short time get "Review rate limited" (2026-12-12, PR #16: about an hour's wait). Its "changes requested" status stays until it reviews again; it doesn't block merging | Wait for the reset and re-trigger with `@coderabbitai review`, or rely on Sourcery and the local reviews. Found 2026-12-12 |
 | sentry-sdk deprecates `send_default_pii` (use `data_collection`) | A DeprecationWarning in one test; no effect while Sentry is off | Switch the option when Sentry is set up |
@@ -40,7 +40,7 @@
 | Preview data adds 600 ms latency on purpose | `/today` LCP ~1.2 to 1.5 s in probes | Goes away when real data lands (Phase 2+) |
 | Mobile at 4x CPU throttle: one ~150 ms hydration task on `/`, scroll tasks 59-81 ms | Slight jank risk on low-end phones | Revisit in ticket 14 (split the stacked story's in-view work) |
 | No standalone axe run yet (app or landing) | Contrast and focus checked by eye and probe; Lighthouse accessibility is 100 on the landing, which runs only a subset of axe rules | Ticket 14 (landing ticket 06 waived it) |
-| Approvals, and Devices in Settings, still run on sample data | Their changes are not saved; they carry a "Preview data" badge | Phase 6 |
+| Devices in Settings still run on sample data | Changes are not saved; the section says "Preview only" | Phase 6 |
 | A shutdown in the middle of a Telegram turn can record the message twice | Rare: the redelivered job runs the turn again | Pass a message id derived from the update into the graph (Phase 3) |
 | A Telegram message sent while a web reply is still running (over 30 s) is not processed | The bot asks the user to send it again | Queue it instead, if it happens in practice |
 | Chat never reports the `quota` or `providers_down` error events | Both show as a template reply, which reads fine | Drop the codes or emit them (Phase 3) |

@@ -1,6 +1,6 @@
 # Plan: fix all open live issues, and build data export and account deletion
 
-**Status: step 4 tested with real AI questions (2026-12-29, results below). Nothing is implemented yet: the owner turns on plan mode first.** Written 2026-12-29.
+**Status: approved and built 2026-12-29 on `fix/live-issues-2`; waits for CI, merge and deploy.** Written 2026-12-29.
 
 Issue details and evidence: [production-issues.md](../../docs/open-work/production-issues.md) (4, 10, 18 to 30).
 
