@@ -19,7 +19,7 @@ Every query filters on the user.
 - **Dates:** the model only reports the words' day, clock or offset. `commitments/due.py` works out the moment, in the user's zone.
 - **Both in one message:** "I'm allergic to nuts, remind me to tell the chef" also goes through memory extraction, for memories only.
 - **Trust:** forwarded text never creates or changes a to-do.
-- **The reply tells the truth:** each line says when the reminder will really come, using the same rules as the sender (`reminder_note` in `graphs/commitments.py`). If every change worked, the reply is held until complete, and one that denies the change is replaced by a fixed confirmation (`graphs/todo_reply.py`). Logs: `companion.denied_todo`, `companion.todo_confirmed_by_code`. The evals judge the model without this check.
+- **The reply tells the truth:** each line says when the reminder will really come, using the same rules as the sender (`reminder_note` in `graphs/commitments.py`). If every change worked, the reply is held until complete, and one that denies the change is replaced by a fixed confirmation (`graphs/todo_reply.py`). Logs: `companion.wrong_todo_reply`, `companion.todo_confirmed_by_code`. The evals judge the model without this check.
 - **"Next week"** in a message mentioned in passing: `week_hint` puts the date beside the message, because the shared memory prompt has no such rule.
 - **Failure:** the buddy says it couldn't do it, and the background job doesn't add the to-do afterwards. Up to 10 changes per message; it says what it left out.
 - **"Tomorrow"** counts from when the message was sent, even when the job runs after midnight.

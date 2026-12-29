@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from budbyte_api.graphs.state import TodoContext
-from budbyte_api.graphs.todo_reply import confirmation, denies
+from budbyte_api.graphs.todo_reply import confirmation, denies, promises_twice
 
 
 @pytest.mark.parametrize(
@@ -44,6 +44,34 @@ def test_denials(reply: str) -> None:
 )
 def test_honest_replies_pass(reply: str) -> None:
     assert not denies(reply)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        # Real replies from the live bot, 2026-12-29.
+        "Stretch is on the list with a reminder set for 8:00 am because of quiet hours. I've also "
+        "set a reminder for you in 2 minutes.",
+        "Added with a reminder, and I'll ping you again in 2 minutes.",
+        "Added (reminder set), and I\u2019ll also ping you in 2 minutes",
+        "It's set. I will nudge you in 2 minutes as well.",
+    ],
+)
+def test_two_promises_for_one_reminder(reply: str) -> None:
+    assert promises_twice(reply)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Stretch is added, I'll remind you at 5:16 pm.",
+        "Your reminder is set for 3:00 pm.",
+        "Added! I've also ticked off the milk.",
+        "Done. I also like stretching. Your reminder is set.",
+    ],
+)
+def test_one_promise_is_fine(reply: str) -> None:
+    assert not promises_twice(reply)
 
 
 def test_the_confirmation_repeats_the_facts() -> None:

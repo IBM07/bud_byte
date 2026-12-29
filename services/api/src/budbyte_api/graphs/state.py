@@ -97,6 +97,7 @@ class TodoContext(TypedDict, total=False):
     actions: list[TodoAction]
     other_facts: bool  # the message also holds something worth remembering
     zone_hint: bool  # a time was used but the user's time zone is only assumed
+    held: bool  # a reminder will not come at the time asked: code writes the reply
 
 
 class Route(BaseModel):

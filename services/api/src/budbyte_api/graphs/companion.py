@@ -24,7 +24,7 @@ from budbyte_api.graphs.state import (
     TurnAction,
     readable,
 )
-from budbyte_api.graphs.todo_reply import confirmation, denies
+from budbyte_api.graphs.todo_reply import confirmation, denies, held_reply, promises_twice
 from budbyte_api.llm.types import (
     AllProvidersFailed,
     ChatMessage,
@@ -355,7 +355,7 @@ def make_companion_node(
         failure = state.get("failure")
         tier: Tier = state.get("tier", "full")
         parts: list[str] = []
-        memory = state.get("memory")
+        memory, todo = state.get("memory"), state.get("todo")
         actions: list[TurnAction] = []
         if memory is not None and failure is None:
             actions = list(memory.get("actions", []))
@@ -380,6 +380,9 @@ def make_companion_node(
             labels = [a["label"] for a in actions]
             by_code(forget_reply(labels, in_profile=memory.get("in_profile", False)))
             write({"delta": "".join(parts)})
+        elif todo is not None and todo.get("held"):
+            by_code(held_reply(todo, (memory or {}).get("saved", [])))
+            write({"delta": "".join(parts)})
         else:
             configurable = config.get("configurable") or {}
             req = companion_request(
@@ -389,13 +392,13 @@ def make_companion_node(
                 configurable.get("user_id"),
                 timezone=configurable.get("timezone") or "UTC",
                 memory=memory,
-                todo=state.get("todo"),
+                todo=todo,
             )
             guard = ReplyGuard(canary)
             # A saved to-do must not be denied, and what was streamed can't be taken back: hold
             # these short replies until they are complete. The same goes for replies soon after
             # a forget request, which claimed deletions that never happened.
-            facts = confirmation(state.get("todo"))
+            facts = confirmation(todo)
             offer = memory.get("offer") if memory is not None else None
             held = facts is not None or offer is not None
 
@@ -413,8 +416,9 @@ def make_companion_node(
                         tier = event.result.tier
                 emit(guard.flush())
                 _log_guard(guard)
-                if facts is not None and denies("".join(parts)):
-                    log.warning("companion.denied_todo")  # a count, never the text
+                reply = "".join(parts)
+                if facts is not None and (denies(reply) or promises_twice(reply)):
+                    log.warning("companion.wrong_todo_reply")  # a count, never the text
                     by_code(facts)
             except (QuotaExhausted, AllProvidersFailed) as exc:
                 emit(guard.flush())

@@ -87,6 +87,7 @@ def _due_of(row: Commitment) -> Due:
 
 
 MAX_HOLDS = 3
+PAUSED_NOTE = " (nudges are paused, so it comes when you resume them, or"
 
 
 async def load_prefs(todos: CommitmentService, user_id: UUID) -> NudgePrefs | None:
@@ -100,20 +101,21 @@ async def load_prefs(todos: CommitmentService, user_id: UUID) -> NudgePrefs | No
 
 def reminder_note(
     at: datetime | None, kind: str, prefs: NudgePrefs | None, now: datetime, tz: str
-) -> str:
-    """What will really happen at a clock time. Asks the sender's own rule (`decide`), so the
-    reply never promises 2 minutes when quiet hours or a pause will hold the nudge back."""
+) -> tuple[str, bool]:
+    """What will really happen at a clock time, and whether the reminder is held back. Asks the
+    sender's own rule (`decide`), so the reply never promises 2 minutes when quiet hours or a
+    pause will hold the nudge back."""
     if kind != "datetime" or at is None:
-        return ""
+        return "", False
     if at <= now:
-        return " (that time has already passed)"
+        return " (that time has already passed)", False
     if prefs is None:
-        return ""
+        return "", False
     decision = decide(prefs, at, at, tz, 0)
     if isinstance(decision, Send):
-        return " (reminder set)"
+        return " (reminder set)", False
     if not isinstance(decision, Defer):
-        return " (nudges are paused, so it comes in the next daily check-in)"
+        return f"{PAUSED_NOTE} in the next daily check-in)", True
     until = decision.until
     for _ in range(MAX_HOLDS):  # the sender decides again then: a pause can end in quiet hours
         later = decide(prefs, until, until, tz, 0)
@@ -122,8 +124,8 @@ def reminder_note(
         until = later.until
     comes = when_text(until, "datetime", now, tz)
     if decision.reason == "paused":
-        return f" (nudges are paused, so the reminder comes {comes})"
-    return f" (reminder set, but it comes {comes} because of quiet hours)"
+        return f"{PAUSED_NOTE} {comes})", True
+    return f" (reminder set, but it comes {comes} because of quiet hours)", True
 
 
 def added_context(
@@ -135,13 +137,14 @@ def added_context(
     prefs: NudgePrefs | None = None,
 ) -> TodoContext:
     """To-dos picked up while saving something else ("remember to call Sam tomorrow")."""
+    notes = [reminder_note(row.due_at, row.due_kind, prefs, now, tz) for row in rows]
     return TodoContext(
         zone_hint=zone_hint,
         mode="changed",
+        held=any(held for _, held in notes),
         lines=[
-            f"Added: {describe(row, now, tz)}"
-            f"{reminder_note(row.due_at, row.due_kind, prefs, now, tz)}"
-            for row in rows
+            f"Added: {describe(row, now, tz)}{note}"
+            for row, (note, _) in zip(rows, notes, strict=True)
         ],
         actions=[todo_action(row) for row in rows],
     )
@@ -165,13 +168,16 @@ class _Run:
         self.actions: list[TodoAction] = []
         self.timed = False
         self.listed = False
+        self.held = False
         self._prefs: NudgePrefs | None = None
         self._prefs_read = False
 
     async def _note(self, due: Due) -> str:
         if due.kind == "datetime" and not self._prefs_read:
             self._prefs, self._prefs_read = await load_prefs(self.todos, self.user_id), True
-        return reminder_note(due.at, due.kind, self._prefs, self.now, self.tz)
+        note, held = reminder_note(due.at, due.kind, self._prefs, self.now, self.tz)
+        self.held |= held
+        return note
 
     async def apply(self, item: ParsedItem) -> None:
         if item.op == "create":
@@ -326,6 +332,7 @@ async def _handle(
         lines=run.lines,
         actions=run.actions,
         other_facts=parsed.has_other_facts,
+        held=run.held,
     )
     if run.timed and await todos.zone_unconfirmed(user_id):
         todo["zone_hint"] = True
