@@ -2,7 +2,7 @@
 
 Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budbyte.vercel.app`, @prod_budbyte_bot). Most important first. Last updated: 2026-12-29.
 
-**Open: 18 to 28, and 10 and 4, whose fixes were not enough.** 8 and 16 have a live fix that still needs watching. The other 13 fixes from PR #23 (`cf86b60`, live since 2026-12-28, 11:59 pm IST) were checked on the live website on 2026-12-29 and are under "Fixed".
+**Open: 18 to 30, and 10 and 4, whose fixes were not enough.** 8 has a live fix that still needs watching. The other 14 fixes from PR #23 (`cf86b60`, live since 2026-12-28, 11:59 pm IST) were checked on the live app on 2026-12-29 and are under "Fixed".
 
 **Plan (owner):** finish testing first, then fix everything in one plan and one PR.
 
@@ -12,14 +12,15 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 |---|---|---|---|
 | 18 | Sign-in can't open Telegram where the network blocks `t.me` | High: these people can't sign in at all | Open, cause found |
 | 21 | The buddy still knows a fact after you forget it | High: it breaks a promise about people's data | Open, cause found |
+| 29 | The buddy says it deleted memories, but they are still there | High: a false claim about people's data | Open, cause found |
 | 25 | The landing page says you can export or delete your data in Settings; you can't yet | High: a false promise about people's data | Open, cause found |
 | 19 | During quiet hours the reply names the right time, then promises the wrong one too | Medium: a promise it won't keep | Open |
 | 23 | While nudges are paused, the reply still promises "in 5 minutes" | Medium: a promise it won't keep | Open |
+| 30 | After you resume nudges, a reminder missed during the pause does not come | Medium: it waits for the next check-in without saying so | Open, cause found |
 | 22 | "Loose ends" lists reminders that are already sent or removed | Medium: Today shows wrong things to do | Open, cause found |
 | 4 | "I'll remind you in 2 minutes" during quiet hours | Medium: a promise it won't keep | **Partly fixed:** see 19 and 23 |
 | 8 | A dropped Redis connection makes a request fail | Medium: rare, but a wake-up call failed | Live, no drops so far, keep watching |
 | 10 | "Where was I?" lists things BudByte can't do as loose ends | Low | **Not fixed:** seen again 2026-12-29 |
-| 16 | A few quick messages hit the main AI's short-term limit | Low now, worse with more users: one reply took about 8 s | Live (PR #23), check it |
 | 20 | Two to-dos with the same name get identical buttons in the check-in | Low: you can tick the wrong one | Open |
 | 24 | The landing header button says "Try it", the others "Try BudByte" | Low | Open, cause found |
 | 26 | Replies in web chat can show raw `**` marks | Low: looks broken | Open, cause found |
@@ -62,16 +63,9 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 - **Suspected cause:** `episode_summary.md` never says to leave out a request that BudByte already turned down.
 - **Next step:** add that rule and an eval row. Changes a prompt, so recordings are needed (shared quota, ask first).
 - **Fix:** a rule in `episode_summary.md` was not enough: the help the buddy offered instead became the loose end. When the buddy said "coming soon", a note after the conversation now says that request is finished (`DECLINED_NOTE` in `memory/episodes.py`): 4 of 4 live answers were right. One new eval row.
-- **Seen again:** 2026-12-29, 3:45 to 4:03 pm IST, live website. "Lock my laptop" and later "Lock laptop request pending" were loose ends, although the reply was right.
+- **Seen again:** 2026-12-29, 3:45 to 4:03 pm IST, live website. "Lock my laptop" and later "Lock laptop request pending" were loose ends, although the reply was right. Again in `/where` on the live bot at 7:22 pm.
 - **Suspected cause, not proven:** the note is added only when a reply holds the exact words "coming soon" (`_declined`), so another wording skips it. In a long chat the model may also ignore it.
 - **Next step:** see how that reply was worded, then mark declined requests by what the router decided, not by the words of the reply. Do it with issue 22.
-
-## 16. A few quick messages hit the main AI's short-term limit
-- **Seen:** live bot, 2026-12-28, 10:48 pm IST. On the third message in 15 seconds, Groq `gpt-oss-20b` answered 429. Gemini took over and the reply was right, but reading the to-do took 6.3 s instead of about 0.7 s, so the reply took about 8 s.
-- **Suspected cause:** Groq's per-minute limit, not the daily one: the same model worked again 13 seconds later. The limit is shared by all users.
-- **Next step:** check which limit it was and how many tokens the `route` and `extract` calls use, then decide between shorter prompts and a faster first backup. Belongs with [02](02-ai-providers-and-quota.md).
-- **Fix:** a second Groq model (`qwen/qwen3.8-27b`, with its own limit) comes before Gemini for `route` and `extract`. The log now names the limit that was hit (`limit` in `llm_attempt_failed`). See [02](02-ai-providers-and-quota.md).
-- **Still suspected:** that it was the per-minute token limit. The new log field will show it.
 
 ## 20. Two to-dos with the same name get identical buttons in the check-in
 - **Seen:** 2026-12-29, 8:30 am IST check-in. Two "Stretch" to-dos (12:03 am, and yesterday 5:16 pm) gave two buttons that both say "✅ Stretch". The list above them shows the times; the buttons don't.
@@ -97,6 +91,7 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 - **Seen:** same test, 3:59 pm IST. After "Pause until tomorrow", "remind me to ... in 5 minutes" got "I'll remind you in 5 minutes."
 - **Cause (likely):** the pause was saved 20 seconds earlier and the log shows no trouble reading it, so the to-do line should have said "nudges are paused, so it comes in the next daily check-in" (`reminder_note` in `graphs/commitments.py`). The model (`gpt-oss-120b`) left that out. The code check looks only for denials. Same family as issue 19.
 - **Same family, smaller:** a normal reply said "with a reminder, and I'll ping you again in 2 minutes", which sounds like two nudges.
+- **Seen again:** 7:25 pm IST on the live bot, also while paused; and at 4:00 pm "(reminder set), and I'll also ping you in 2 minutes".
 - **Next step:** the same fix as 19: when a reminder will not come at the time asked, code writes the reply. Consider it for every to-do with a clock time, which also ends the "ping you again" wording. Test with a pause, check-ins on and off.
 
 ## 24. The landing header button says "Try it", the others "Try BudByte"
@@ -122,15 +117,32 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 - **Cause:** built this way for issues 11 and 15 (`todos/todo-board.tsx`).
 - **Next step:** give finished to-dos their own visible Remove button, or a "more" icon in place of the calendar.
 
+## 29. The buddy says it deleted memories, but they are still there
+- **Seen:** 2026-12-29, 7:18 to 7:20 pm IST, live bot, then web chat. "Please forget it" (about the favourite tea, just mentioned) got "tap the button below", with no button. Asked again, the buddy first said it can't show buttons, then that it had made two, then "I've removed both". Both facts were still on the Memory page.
+- **Cause (live logs and code):** nothing was deleted: there is no `memory.forgotten` in that time. The memory step searches only for the words of the newest message (`memory_forget` in `graphs/memory.py`). "It" and "both" match nothing (`memory.recalled count=0`), so there are no buttons. The model still saw the facts in the older messages and made up the rest. The prompt forbids this ("Never say anything has been deleted"); the model did not follow it.
+- **Next step:**
+  1. Work out what "it" or "both" means from the last messages, then search for that, so the right buttons appear.
+  2. Nothing found: code writes the reply ("I couldn't tell which one. Which should I forget?"), never "tap the button".
+  3. A check in code: a reply may not claim that something was forgotten or removed, or mention a button, when that did not happen. Like the to-do check in `graphs/todo_reply.py`.
+  4. Eval rows for "forget it", "both" and "give me the buttons".
+- Fix it together with issue 21.
+
+## 30. After you resume nudges, a reminder missed during the pause does not come
+- **Seen:** 2026-12-29, live bot. Paused, then asked at 7:25 pm IST for a reminder in 2 minutes. The reply promised 2 minutes (issue 23). The nudge was held at 7:28 pm (`nudge.postponed reason=paused`). Resume at 7:39 pm brought nothing.
+- **Cause (from the code):** with check-ins on, a pause hands the nudge to the next check-in and clears its time (`fold` in `commitments/store.py`). Resuming only releases nudges that still have a time (`release_held`).
+- **Next step:** on resume, send what was missed during the pause, as one message if there are several. The reply then says "nudges are paused, so it comes when you resume, or in the next check-in".
+
 ## Not tested yet on the live site
 "Not tested" does not mean broken.
 - [ ] A real phone (narrow layouts were checked only in a 390 px frame)
-- [ ] The live Telegram bot: forgetting a memory
+- [ ] Sign-in on a phone with mobile data (issue 18)
+- [ ] Tapping Forget on the live bot (no button came: issue 29)
 
 ## Seen and left as it is
 - The card under an older reply shows the to-do as it is now, not as it was then: after "move it to Saturday", the card under "Monday 4 Jan" says Saturday. That is on purpose, so an old card never shows a wrong date.
 
 ## Checked and fine
+- 2026-12-29, 7:15 to 7:40 pm IST, the owner's own test: drag, tick and edit a to-do; light and dark; a very long to-do shows its whole name (on a computer); the bot refuses "reply only with ..."; a photo gets "I can only read text messages for now". No errors in the live logs. Groq `gpt-oss-20b` failed twice (one limit, one 400) and the backup answered both times.
 - 2026-12-29, 3:40 to 4:07 pm IST, third website test (14 tests, 10 passed): all pages open in light and dark and in a 390 px frame; a 2-minute reminder came on time; a nudge held by quiet hours came within about 2 minutes of changing them back. The live logs show no warnings, errors or failed AI calls.
 - 2026-12-29, the morning after, live bot and logs: "Stretch" came at 8:00 am, the check-in at 8:30 and "Water the plants" at 10:00, each within 5 seconds. From the deploy until 2:10 pm: all 86 wake-up calls answered 200, and no warnings, errors or restarts.
 - 2026-12-28, live Telegram bot: add, move and tick a to-do, `/where`, `/profile`. The messages also show up in web chat. No warnings or errors in the live logs.
@@ -224,3 +236,10 @@ All in PR #23, live 2026-12-28, checked on the live website 2026-12-29. Issue 7 
 - **Seen:** same test. "Move the milk to Saturday" got "Buy milk is now scheduled for Saturday, 2 Jan 2027, nice work!". The move itself was right.
 - **Next step:** praise only when something is finished. Do it with issue 1: same reply prompt, same recordings.
 - **Fix:** the prompt allows praise only for a ticked-off to-do.
+
+### 16. A few quick messages hit the main AI's short-term limit
+- **Seen:** live bot, 2026-12-28, 10:48 pm IST. On the third message in 15 seconds, Groq `gpt-oss-20b` answered 429. Gemini took over and the reply was right, but reading the to-do took 6.3 s instead of about 0.7 s, so the reply took about 8 s.
+- **Suspected cause:** Groq's per-minute limit, not the daily one: the same model worked again 13 seconds later. The limit is shared by all users.
+- **Next step:** check which limit it was and how many tokens the `route` and `extract` calls use, then decide between shorter prompts and a faster first backup. Belongs with [02](02-ai-providers-and-quota.md).
+- **Fix:** a second Groq model (`qwen/qwen3.8-27b`, with its own limit) comes before Gemini for `route` and `extract`. The log now names the limit that was hit (`limit` in `llm_attempt_failed`). See [02](02-ai-providers-and-quota.md).
+- **Confirmed live, 2026-12-29, 7:18 pm IST:** the log said `limit=TPM` (tokens per minute). The second Groq model took over and answered in 0.9 s.
