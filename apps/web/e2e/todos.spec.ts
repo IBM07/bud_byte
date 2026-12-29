@@ -228,7 +228,7 @@ test.describe("To-dos board", () => {
     await page.route("**/api/commitments/c7", (route) =>
       route.request().postData()?.includes("due_at") ? route.fulfill({ status: 409, json: { error: "duplicate" } }) : route.continue(),
     );
-    await page.getByRole("button", { name: 'Move "Pay electricity bill"' }).click();
+    await page.getByRole("button", { name: 'Move "Pay electricity bill"', exact: true }).click();
     await page.getByRole("menuitem", { name: "Tomorrow" }).click();
     await expect(page.getByRole("region", { name: /Notifications/ }).getByText("Couldn't save that change")).toBeVisible();
     // Reopened on the server with its old date, so it belongs in Today, not back in Done.

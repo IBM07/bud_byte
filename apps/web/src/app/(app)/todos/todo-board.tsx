@@ -247,18 +247,21 @@ function BoardCard({
           showDay={column === "upcoming"}
         />
       </div>
-      <MoveMenu todo={todo} column={column} onMove={onMove} onEdit={onEdit} />
-      {column === "done" && (
-        <button
-          type="button"
-          aria-label={`Remove "${todo.title}"`}
-          title="Remove"
-          onClick={() => onRemove(todo)}
-          className="mt-1.5 grid size-11 shrink-0 cursor-pointer place-items-center rounded-md text-fg-muted transition-colors duration-(--duration-fast) hover:bg-danger-soft hover:text-danger"
-        >
-          <Trash2 className="size-[1.1rem]" aria-hidden="true" />
-        </button>
-      )}
+      {/* Below each other, so a narrow card keeps room for its title. */}
+      <div className="flex shrink-0 flex-col">
+        <MoveMenu todo={todo} column={column} onMove={onMove} onEdit={onEdit} />
+        {column === "done" && (
+          <button
+            type="button"
+            aria-label={`Remove "${todo.title}"`}
+            title="Remove"
+            onClick={() => onRemove(todo)}
+            className="grid size-11 cursor-pointer place-items-center rounded-md text-fg-muted transition-colors duration-(--duration-fast) hover:bg-danger-soft hover:text-danger"
+          >
+            <Trash2 className="size-[1.1rem]" aria-hidden="true" />
+          </button>
+        )}
+      </div>
     </motion.li>
   );
 }

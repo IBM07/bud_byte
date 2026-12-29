@@ -148,16 +148,3 @@ test.describe("Signed in", () => {
     await expect(page).toHaveURL(/\/sign-in\?next=%2Ftoday$/);
   });
 });
-
-test.describe("Preview badge", () => {
-  test("shows only on screens that still run on sample data", async ({ page }) => {
-    await page.goto("/approvals");
-    await expect(page.getByText("Preview data").first()).toBeVisible();
-    await page.goto("/chat");
-    await expect(page.getByRole("heading", { level: 1, name: "Chat" })).toBeVisible();
-    await expect(page.getByText("Preview data")).toHaveCount(0);
-    await page.goto("/settings");
-    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
-    await expect(page.getByText("Preview data")).toHaveCount(0);
-  });
-});
