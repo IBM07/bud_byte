@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 import structlog
 from redis.asyncio import Redis
-from redis.exceptions import WatchError
+from redis.exceptions import RedisError, WatchError
 
 from budbyte_api.graphs import (
     Graph,
@@ -257,7 +257,10 @@ class ChatService:
             ids = [t["id"] for t in await self.whole_history(user_id)]
             await delete_thread(self._graph, user_id)
             await delete_rows()
-            await self._redis.set(self._keys.account_deleted(user_id), "1", ex=DELETED_TTL_S)
+            try:
+                await self._redis.set(self._keys.account_deleted(user_id), "1", ex=DELETED_TTL_S)
+            except (RedisError, OSError) as exc:  # the account is gone all the same
+                log.warning("account.marker_failed", error=type(exc).__name__)
             return ids
         finally:
             heartbeat.cancel()

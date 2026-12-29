@@ -17,6 +17,7 @@ import httpx
 import pytest
 from asgi_lifespan import LifespanManager
 from langgraph.checkpoint.memory import InMemorySaver
+from redis.exceptions import RedisError
 
 from budbyte_api import repo
 from budbyte_api.account import delete as account_delete
@@ -184,6 +185,25 @@ async def test_nothing_is_deleted_while_a_reply_is_written(
         await delete_account(chat, _scope, cast(Any, fake_redis), keys, me)
     assert rows == []
     assert len(await chat.history(str(me))) == 2
+
+
+async def test_a_delete_counts_even_when_redis_is_down(
+    fake_redis: fakeredis.FakeAsyncRedis,
+    keys: RedisKeys,
+    rows: list[UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chat, me = _chat(fake_redis, keys), uuid4()
+    real_set = fake_redis.set
+
+    async def broken_set(name: Any, *args: Any, **kwargs: Any) -> Any:
+        if name == keys.account_deleted(str(me)):
+            raise RedisError("down")
+        return await real_set(name, *args, **kwargs)
+
+    monkeypatch.setattr(fake_redis, "set", broken_set)
+    await delete_account(chat, _scope, cast(Any, fake_redis), keys, me)
+    assert rows == [me]
 
 
 async def test_a_failed_delete_can_be_tried_again(
@@ -359,7 +379,8 @@ async def test_deleting_takes_the_command_and_then_the_phrase(bot: Bot) -> None:
     assert bot.deleted == []
     assert await bot.says("Delete my account") == account_commands.DELETED
     assert bot.deleted == [me]
-    assert await bot.says("delete my account") == account_commands.ASK_FIRST
+    # Again, as when the first answer got lost: it must not say that nothing was deleted.
+    assert await bot.says("delete my account") == account_commands.NO_ACCOUNT
 
 
 async def test_the_question_expires_and_forwarded_words_do_not_count(bot: Bot) -> None:

@@ -182,7 +182,7 @@ test.describe("Settings", () => {
     expect((await download).suggestedFilename()).toBe("budbyte-export-2026-12-29.zip");
     await mock.set({ failExport: true });
     await button.click();
-    await expect(page.getByText("Couldn't download your data")).toBeVisible();
+    await expect(page.getByRole("region", { name: /Notifications/ }).getByText("Couldn't download your data")).toBeVisible();
   });
 
   test("deleting the account needs the typed phrase, starts on Cancel and signs out", async ({ page, mock }) => {

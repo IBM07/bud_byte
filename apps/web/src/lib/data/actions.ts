@@ -206,7 +206,8 @@ export const actions = {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ phrase }),
       });
-      if (res.ok) return { ok: true };
+      // 401 on a second try: the first one went through, only its answer got lost.
+      if (res.ok || res.status === 401) return { ok: true };
       if (res.status === 409) return { ok: false, error: "BudByte is still answering you, so nothing was deleted. Try again in a moment." };
       if (res.status === 429) return { ok: false, error: "Too many tries. Wait a few minutes and try again." };
       return { ok: false, error: "The delete didn't finish. Try again in a moment." };

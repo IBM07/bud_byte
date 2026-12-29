@@ -79,15 +79,16 @@ async def confirm_delete(ctx: CommandContext, job: Job, chat_id: int) -> str:
     assert ctx.session_scope is not None
     assert ctx.chat is not None
     from_id = int(job.get("from_id") or chat_id)
+    async with ctx.session_scope() as db:
+        user = await repo.user_by_telegram(db, from_id)
+    if user is None:  # also when the delete went through and only the answer got lost
+        return NO_ACCOUNT
     key = ctx.keys.account_delete_asked(from_id)
     if not await ctx.redis.exists(key):
         return ASK_FIRST
-    async with ctx.session_scope() as db:
-        user = await repo.user_by_telegram(db, from_id)
-    if user is not None:  # None: an earlier try got this far, only the answer was lost
-        try:
-            await delete_account(ctx.chat, ctx.session_scope, ctx.redis, ctx.keys, user.id)
-        except TurnBusy:
-            return BUSY
+    try:
+        await delete_account(ctx.chat, ctx.session_scope, ctx.redis, ctx.keys, user.id)
+    except TurnBusy:
+        return BUSY
     await ctx.redis.delete(key)
     return DELETED
