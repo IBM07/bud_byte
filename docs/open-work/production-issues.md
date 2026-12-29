@@ -2,21 +2,22 @@
 
 Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budbyte.vercel.app`, @prod_budbyte_bot). Most important first. Last updated: 2026-12-29.
 
-**Issues 1 to 17: the fixes are live since 2026-12-28, 11:59 pm IST** (PR #23, `cf86b60`). Check each one on the live app, then move it to "Fixed". **Issue 18 is new and open.**
+**Issues 1 to 17: the fixes are live since 2026-12-28, 11:59 pm IST** (PR #23, `cf86b60`). Check each one on the live app, then move it to "Fixed". **Issues 18 to 20 are new and open.**
 
 **Rules:** add an issue the day it is found, with what the user sees, the cause (say if it is only suspected), and the next step. When the fix is live, move it to "Fixed" with the date and PR. Never paste private messages, keys or user ids here: this repo is public.
 
 | # | Issue | How bad | Status |
 |---|---|---|---|
 | 18 | Sign-in can't open Telegram where the network blocks `t.me` | High: these people can't sign in at all | Open, cause found |
-| 1 | The buddy says it can't set a reminder it just set | High: people stop trusting it | Live (PR #23), check it |
+| 19 | During quiet hours the reply names the right time, then promises the wrong one too | Medium: a promise it won't keep | Open |
+| 1 | The buddy says it can't set a reminder it just set | High: people stop trusting it | Live, worked once (2026-12-29) |
 | 2 | Quiet hours are easy to set wrong | Medium: nearly all nudges held, with no hint | Live (PR #23), check it |
 | 3 | Changing quiet hours does not release a held nudge | Medium: a nudge comes hours late | Live (PR #23), check it |
-| 4 | "I'll remind you in 2 minutes" during quiet hours | Medium: a promise it won't keep | Live (PR #23), check it |
+| 4 | "I'll remind you in 2 minutes" during quiet hours | Medium: a promise it won't keep | **Partly fixed:** see 19 |
 | 5 | A to-do mentioned in passing loses "next week" | Low: saved without a date | Live (PR #23), check it |
 | 6 | Web chat hides the newest message behind the typing box | High: you can't see the reply without scrolling | Live (PR #23), check it |
 | 7 | On a narrow screen the to-do card in chat hides the to-do's name | Medium: you can't see what was saved | Live (PR #23), check it |
-| 8 | A dropped Redis connection makes a request fail | Medium: rare, but a wake-up call failed | Live (PR #23), check it |
+| 8 | A dropped Redis connection makes a request fail | Medium: rare, but a wake-up call failed | Live, no drops in the first 14 hours |
 | 9 | The landing FAQ says BudByte hasn't launched | Medium: it is wrong, and people's data is real | Live (PR #23), check it |
 | 10 | "Where was I?" lists things BudByte can't do as loose ends | Low | Live (PR #23), check it |
 | 11 | Edit is hidden inside the "Move" button on To-dos | Low: hard to find | Live (PR #23), check it |
@@ -26,6 +27,7 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 | 15 | A finished to-do can't be edited or removed | Low: untick it first | Live (PR #23), check it |
 | 16 | A few quick messages hit the main AI's short-term limit | Low now, worse with more users: one reply took about 8 s | Live (PR #23), check it |
 | 17 | The buddy says "nice work!" for moving a to-do | Low: odd wording | Live (PR #23), check it |
+| 20 | Two to-dos with the same name get identical buttons in the check-in | Low: you can tick the wrong one | Open |
 
 Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-ai-providers-and-quota.md)), memory bugs from Phase 3 ([03](03-phase-3-leftovers.md)).
 
@@ -39,6 +41,11 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
   2. On the "Tap this number" screen, add a way that needs no web page: a `tg://resolve?domain=<bot>&start=login_<code>` link that opens the app directly.
   3. Test on a phone, on the network that blocks `t.me` and on mobile data.
 - **Until then:** in the browser's address bar, change `t.me` to `telegram.me` and keep the rest. The link works only for a few minutes. Another network may also work.
+
+## 19. During quiet hours the reply names the right time, then promises the wrong one too
+- **Seen:** 2026-12-29, 12:01 am IST, live bot, quiet hours 10 pm to 8 am. "Remind me to stretch in 2 minutes" got: "...with a reminder set for 8:00 am because of quiet hours. I've also set a reminder for you in 2 minutes." Only the 8:00 am one existed, and it came at 8:00 am.
+- **Cause:** the to-do line was right (issue 4), but the model (`gpt-oss-120b`, no fallback) added the user's "in 2 minutes" as a second reminder. The code check (`graphs/todo_reply.py`) only looks for denials. The eval row for this (comp-029) uses a clock time, "at 11pm", so it did not catch it.
+- **Next step:** when a reminder is held back by quiet hours or a pause, send the fixed confirmation from code instead of the model's words. That needs no AI questions. Test it with "in 2 minutes" during quiet hours.
 
 ## 1. The buddy says it can't set a reminder it just set
 - **Seen:** 2026-12-28, 5:14 pm IST, @prod_budbyte_bot. "remind me to stretch in 2 minutes" got: "I see you added a Stretch task for today at 5:16 pm. I can't set a reminder yet, but I'll note you'd like one in 2 minutes."
@@ -149,13 +156,18 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 - **Next step:** praise only when something is finished. Do it with issue 1: same reply prompt, same recordings.
 - **Fix:** the prompt allows praise only for a ticked-off to-do.
 
+## 20. Two to-dos with the same name get identical buttons in the check-in
+- **Seen:** 2026-12-29, 8:30 am IST check-in. Two "Stretch" to-dos (12:03 am, and yesterday 5:16 pm) gave two buttons that both say "✅ Stretch". The list above them shows the times; the buttons don't.
+- **Cause (from the code):** `checkin_buttons` in `telegram/todo_buttons.py` uses only the title.
+- **Next step:** when two titles are the same, add the due time to those buttons.
+
 ## Not tested yet on the live site
 "Not tested" does not mean broken.
 - [ ] A real phone (narrow layouts were checked only in a 390 px frame)
 - [ ] The live Telegram bot: forgetting a memory
-- [ ] The morning after: a nudge and the check-in with the PC off
 
 ## Checked and fine
+- 2026-12-29, the morning after, live bot and logs: "Stretch" came at 8:00 am, the check-in at 8:30 and "Water the plants" at 10:00, each within 5 seconds. From the deploy until 2:10 pm: all 86 wake-up calls answered 200, and no warnings, errors or restarts.
 - 2026-12-28, live Telegram bot: add, move and tick a to-do, `/where`, `/profile`. The messages also show up in web chat. No warnings or errors in the live logs.
 - 2026-12-28, second website test, each checked after a reload: to-do edit, drag, tick, delete and daily repeat; memory edit, pin and forget; pause and resume nudges. The live logs show no warnings or errors during it.
 - 2026-12-28, website test: landing, Today, Memory search, Activity, Approvals, Settings and Status all open and look right, narrow layout included. The four chat messages got correct replies, all from the main models with no failed attempts (live logs).
