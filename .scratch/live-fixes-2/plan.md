@@ -55,7 +55,7 @@ Files: `commitments/store.py`, `nudges/changes.py`, `graphs/commitments.py`.
 | New (declined exchange left out, to-dos listed in a note) | 15 | 0 |
 
 - Issue 10, cause proven: the note is skipped when the reply doesn't hold the words "coming soon".
-- Error 400, cause proven: on 6 of the 23 questions with the 600 limit, Groq `gpt-oss-20b` returned nothing. The same chats needed up to 1,035 tokens and worked with 1500. The backup had answered and hid it.
+- Error 400, cause proven: on 7 of the 20 questions with the 600 limit, Groq `gpt-oss-20b` returned nothing. Three of those chats, asked again with 1500, all worked and used 591 to 1,035 tokens. The backup had answered and hid it.
 - Issue 22 (finished reminders) did not show up with today's code in these chats, so the fix is not proven by them. The code filter covers it and needs its own unit test.
 - "Forget the locker number" appeared as a loose end in 3 of the new runs. Step 1 hides those messages once the user taps Forget.
 
