@@ -64,8 +64,8 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 - **Next step:** add that rule and an eval row. Changes a prompt, so recordings are needed (shared quota, ask first).
 - **Fix:** a rule in `episode_summary.md` was not enough: the help the buddy offered instead became the loose end. When the buddy said "coming soon", a note after the conversation now says that request is finished (`DECLINED_NOTE` in `memory/episodes.py`): 4 of 4 live answers were right. One new eval row.
 - **Seen again:** 2026-12-29, 3:45 to 4:03 pm IST, live website. "Lock my laptop" and later "Lock laptop request pending" were loose ends, although the reply was right. Again in `/where` on the live bot at 7:22 pm.
-- **Suspected cause, not proven:** the note is added only when a reply holds the exact words "coming soon" (`_declined`), so another wording skips it. In a long chat the model may also ignore it.
-- **Next step:** see how that reply was worded, then mark declined requests by what the router decided, not by the words of the reply. Do it with issue 22.
+- **Cause (proven 2026-12-29 with test chats, see the plan):** the note is added only when a reply holds the exact words "coming soon" (`_declined`), so another wording skips it.
+- **Next step:** mark declined requests by what the router decided, not by the words of the reply. Do it with issue 22.
 
 ## 20. Two to-dos with the same name get identical buttons in the check-in
 - **Seen:** 2026-12-29, 8:30 am IST check-in. Two "Stretch" to-dos (12:03 am, and yesterday 5:16 pm) gave two buttons that both say "✅ Stretch". The list above them shows the times; the buttons don't.

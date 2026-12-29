@@ -1,6 +1,6 @@
 # Plan: fix all open live issues, and build data export and account deletion
 
-**Status: waiting for the owner's yes. Nothing is implemented yet.** Written 2026-12-29.
+**Status: step 4 tested with real AI questions (2026-12-29, results below). Nothing is implemented yet: the owner turns on plan mode first.** Written 2026-12-29.
 
 Issue details and evidence: [production-issues.md](../../docs/open-work/production-issues.md) (4, 10, 18 to 30).
 
@@ -44,7 +44,20 @@ Files: `commitments/store.py`, `nudges/changes.py`, `graphs/commitments.py`.
 ## Step 4. "Where was I?" (10, 22)
 - A request the buddy turned down is marked when it happens, and that exchange is left out of what the summary AI reads. No more searching for the words "coming soon", except for old messages.
 - To-dos are never loose ends, because Today lists them. The summary AI is told which ones exist, and code removes any that still slip in.
-- `episode_summary.md` has an example that turns a reminder into a loose end. Fix it.
+- Raise the answer limit from 600 to 1500 tokens. The main model thinks before it answers and ran out.
+- `episode_summary.md` stays as it is: the note about to-dos was enough.
+
+**Tested 2026-12-29, 26 questions, no limit hit.** Made-up chats modelled on the live one; script: `wwi_experiment.py.txt`.
+
+| Version | Runs | Wrong loose ends |
+|---|---|---|
+| Today's code | 11 | 3, all about the laptop, once word for word as live ("Lock laptop request pending") |
+| New (declined exchange left out, to-dos listed in a note) | 15 | 0 |
+
+- Issue 10, cause proven: the note is skipped when the reply doesn't hold the words "coming soon".
+- Error 400, cause proven: on 6 of the 23 questions with the 600 limit, Groq `gpt-oss-20b` returned nothing. The same chats needed up to 1,035 tokens and worked with 1500. The backup had answered and hid it.
+- Issue 22 (finished reminders) did not show up with today's code in these chats, so the fix is not proven by them. The code filter covers it and needs its own unit test.
+- "Forget the locker number" appeared as a loose end in 3 of the new runs. Step 1 hides those messages once the user taps Forget.
 
 Files: `memory/episodes.py`, `graphs/{state,companion}.py`, `graphs/prompts/episode_summary.md`, `evals/sets/where_was_i.jsonl`.
 
@@ -82,7 +95,7 @@ With steps 6 and 7 live, the landing page's "export or delete it any time in Set
 | 28 | Finished to-dos get their own Remove button |
 
 ## Step 9. Check, review, ship
-1. **AI questions: at most 35** of the shared free allowance: about 23 for "Where was I?", the rest spare. On a 429: stop and report.
+1. **AI questions: 26 of the approved 35 are used.** The new limit changes every "Where was I?" request, so all 21 rows plus about 6 new ones are recorded again. **Ask the owner for up to 40 more.** On a 429: stop and report.
 2. `just gen`, `just check`, browser tests, screenshots (desktop and 390 px, light and dark).
 3. `/code-review` and `/security-review`, with extra care for steps 6 and 7.
 4. Update the docs: `docs/memory/`, `docs/commitments/`, `docs/auth/`, an ADR for account deletion, open work, status.
