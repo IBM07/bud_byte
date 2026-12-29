@@ -16,5 +16,5 @@
 - [ ] Leftover local git state, not checked for unmerged work: a worktree on `docs/landing-closeout`, one stash ("hook ask fix"), and old local branches. Look before deleting, and ask the owner.
 
 ## Buttons that wait for real features
-- [ ] **Before real users:** build data export and account deletion. Both buttons in Settings are disabled ("Not ready yet", `settings/data-section.tsx`). Deletion must cover every table, Redis and active sessions.
+- [ ] **Before real users:** build data export and account deletion. Owner said yes on 2026-12-29: steps 6 and 7 of [the plan](../../.scratch/live-fixes-2/plan.md). Both buttons in Settings are disabled ("Not ready yet", `settings/data-section.tsx`). Deletion must cover every table, Redis and active sessions.
 - [ ] **Phase 6:** pairing a computer. The button in Settings > Devices is disabled ("Coming later").

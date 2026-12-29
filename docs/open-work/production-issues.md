@@ -4,7 +4,7 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 
 **Open: 18 to 30, and 10 and 4, whose fixes were not enough.** 8 has a live fix that still needs watching. The other 14 fixes from PR #23 (`cf86b60`, live since 2026-12-28, 11:59 pm IST) were checked on the live app on 2026-12-29 and are under "Fixed".
 
-**Plan (owner):** finish testing first, then fix everything in one plan and one PR.
+**Plan:** [.scratch/live-fixes-2/plan.md](../../.scratch/live-fixes-2/plan.md), waiting for the owner's yes. It covers every open issue in one PR; no fixing before that.
 
 **Rules:** add an issue the day it is found, with what the user sees, the cause (say if it is only suspected), and the next step. When the fix is live, move it to "Fixed" with the date and PR. Never paste private messages, keys or user ids here: this repo is public.
 
@@ -78,7 +78,7 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 - **Second bug, same button:** after a reload "Forgotten" is a live Forget button again. That state exists only in the open page (`ForgetAction` in `chat/chat-thread.tsx`).
 - **Next step:**
   1. After a Forget, the model must no longer be given the turns that hold the fact. A prompt rule alone is not enough. Check the "where you left off" summary too: it can also repeat the fact.
-  2. The owner decides whether the messages also disappear from the visible chat, or stay there and the buddy just no longer reads them.
+  2. Decided by the owner (2026-12-29): the messages stay on screen, but the buddy no longer reads them.
   3. Have the server say which Forget buttons are used up, so a reload shows "Forgotten".
   4. Check the same on Telegram.
 
@@ -101,7 +101,7 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 ## 25. The landing page says you can export or delete your data in Settings; you can't yet
 - **Seen:** same test. The FAQ and the closing card both say "export or delete it any time in Settings". Both buttons are disabled and say "Not ready yet" (issue 14).
 - **Where:** `landing/faq.tsx` and `landing/closer.tsx`.
-- **Next step:** the owner chooses: change the words now, for example "You can delete single memories and to-dos now; full export and account deletion are coming", or build both ([04-older-leftovers.md](04-older-leftovers.md)). Building them is needed before real users anyway.
+- **Next step:** decided by the owner (2026-12-29): build both now, so the words become true.
 
 ## 26. Replies in web chat can show raw `**` marks
 - **Seen:** same test, in an older "Where was I?" reply.
@@ -130,12 +130,12 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 ## 30. After you resume nudges, a reminder missed during the pause does not come
 - **Seen:** 2026-12-29, live bot. Paused, then asked at 7:25 pm IST for a reminder in 2 minutes. The reply promised 2 minutes (issue 23). The nudge was held at 7:28 pm (`nudge.postponed reason=paused`). Resume at 7:39 pm brought nothing.
 - **Cause (from the code):** with check-ins on, a pause hands the nudge to the next check-in and clears its time (`fold` in `commitments/store.py`). Resuming only releases nudges that still have a time (`release_held`).
-- **Next step:** on resume, send what was missed during the pause, as one message if there are several. The reply then says "nudges are paused, so it comes when you resume, or in the next check-in".
+- **Next step:** on resume, send what was missed during the pause. The reply then says "nudges are paused, so it comes when you resume, or in the next check-in".
 
 ## Not tested yet on the live site
 "Not tested" does not mean broken.
 - [ ] A real phone (narrow layouts were checked only in a 390 px frame)
-- [ ] Sign-in on a phone with mobile data (issue 18)
+- [ ] Sign-in on a phone with mobile data (issue 18): later, the owner's choice (2026-12-29)
 - [ ] Tapping Forget on the live bot (no button came: issue 29)
 
 ## Seen and left as it is
