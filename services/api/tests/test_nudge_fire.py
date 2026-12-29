@@ -328,6 +328,21 @@ async def test_changing_quiet_hours_decides_a_held_nudge_again(w: World) -> None
     assert len(w.sent) == 1  # the snoozed one keeps its time
 
 
+async def test_resuming_sends_what_was_missed_during_the_pause(w: World) -> None:
+    """Issue 30, live: paused, asked for a reminder, resumed after it was due: nothing came."""
+    midnight = NOW.replace(hour=0) + timedelta(days=1)
+    await w.save(paused_until=midnight)
+    await w.add()
+    await w.tick(DUE, only="nudge.fire")
+    assert w.sent == []
+    w.now = DUE + timedelta(minutes=10)
+    async with w.scope() as db:
+        done = await changes.save_prefs(db, w.user, NudgePrefs(), tz="UTC", now=w.now)
+    await changes.apply(w.redis, w.keys, w.user, done)
+    await w.tick(w.now, only="nudge.fire")
+    assert ["Call Sam" in text for _, text, _ in w.sent] == [True]
+
+
 async def test_a_new_time_zone_decides_a_held_nudge_again(w: World) -> None:
     late = NOW.replace(hour=23)
     cid = await w.add(due=late)

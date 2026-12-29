@@ -286,6 +286,25 @@ async def test_only_nudges_past_their_own_time_are_released(env: Env) -> None:
     assert kept.next_nudge_at == until
 
 
+async def test_resuming_brings_back_what_the_pause_folded_away(env: Env) -> None:
+    """Issue 30: a folded nudge has no time any more, so it must be found by its due time."""
+    since, now = DUE - timedelta(hours=9), DUE + timedelta(minutes=20)
+    missed, _ = await env.add("missed", due_at=DUE, due_kind="datetime")
+    told, _ = await env.add("told", due_at=DUE - timedelta(minutes=5), due_kind="datetime")
+    older, _ = await env.add("older", due_at=since - timedelta(hours=1), due_kind="datetime")
+    dated, _ = await env.add("dated", due_at=since, due_kind="date")
+    finished, _ = await env.add("finished", due_at=DUE, due_kind="datetime")
+    async with env.sessions() as db, db.begin():
+        for row in (missed, told, older, dated, finished):
+            await store.fold(db, env.user, row.id)
+        await store.mark_nudged(db, env.user, [told.id], now=DUE)
+        await store.complete(db, env.user, finished.id, now=DUE, tz="UTC")
+    async with env.sessions() as db, db.begin():
+        assert await store.release_held(db, env.user, now=now) == []
+        entries = await store.release_held(db, env.user, now=now, missed_since=since)
+    assert [(e.commitment_id, e.at) for e in entries] == [(missed.id, now)]
+
+
 async def test_a_change_during_a_reconcile_is_not_overwritten(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
