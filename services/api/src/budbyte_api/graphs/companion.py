@@ -451,6 +451,10 @@ def make_companion_node(
         }
         if actions:
             buddy["actions"] = actions
+        if failure is None and _situation(state.get("route"), memory, todo) == "coming_soon":
+            buddy["declined"] = True
+        if todo is not None and (titles := todo.get("titles")):
+            buddy["todos"] = titles
         return {"messages": [buddy], "tier": tier}
 
     return companion

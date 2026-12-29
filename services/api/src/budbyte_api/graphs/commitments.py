@@ -142,6 +142,7 @@ def added_context(
         zone_hint=zone_hint,
         mode="changed",
         held=any(held for _, held in notes),
+        titles=[row.title for row in rows],
         lines=[
             f"Added: {describe(row, now, tz)}{note}"
             for row, (note, _) in zip(rows, notes, strict=True)
@@ -169,6 +170,7 @@ class _Run:
         self.timed = False
         self.listed = False
         self.held = False
+        self.titles: list[str] = []
         self._prefs: NudgePrefs | None = None
         self._prefs_read = False
 
@@ -202,6 +204,7 @@ class _Run:
             recurrence=due.rule,
         )
         row, created = await self.todos.add(self.user_id, new, tz=self.tz)
+        self.titles.append(row.title)
         text = describe(row, self.now, self.tz)
         if not created:
             self.lines.append(f"Already on the list: {text}")
@@ -211,6 +214,7 @@ class _Run:
         self.timed |= due.kind == "datetime"
 
     async def _change(self, item: ParsedItem, row: Commitment) -> None:
+        self.titles.append(row.title)
         if item.op == "complete":
             done = await self.todos.complete(self.user_id, row.id, tz=self.tz)
             if done is None:
@@ -333,6 +337,7 @@ async def _handle(
         actions=run.actions,
         other_facts=parsed.has_other_facts,
         held=run.held,
+        titles=run.titles,
     )
     if run.timed and await todos.zone_unconfirmed(user_id):
         todo["zone_hint"] = True

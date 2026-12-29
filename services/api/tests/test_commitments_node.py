@@ -220,6 +220,21 @@ async def test_a_move_says_the_reminder_moved_too() -> None:
     assert "- Moved: Call Sam · today 4:00 pm (reminder set)" in system
 
 
+async def test_the_saved_reply_names_its_todos_for_the_summary() -> None:
+    sam = todo("Call Sam", NOW.replace(hour=15), "datetime")
+    gw = Gw(
+        ParsedItem(op="create", title="Stretch", in_minutes=2),
+        ParsedItem(op="cancel", target=1),
+        ParsedItem(op="complete", target=None),
+    )
+    graph = build_graph(
+        gw, InMemorySaver(), canary=CANARY, clock=lambda: NOW, todos=cast(Any, FakeTodos(sam))
+    )
+    async for _ in run_turn(graph, user_id=USER, channel="web", text="x"):
+        pass
+    assert (await history(graph, USER))[-1].get("todos") == ["Stretch", "Call Sam"]
+
+
 async def test_a_reply_that_denies_the_change_is_replaced() -> None:
     gw = Gw(ParsedItem(op="create", title="Stretch", in_minutes=2))
     gw.replies = [["Stretch added. I can't set a ", "reminder yet, that's coming soon."]]

@@ -52,6 +52,10 @@ class Turn(TypedDict):
     at: str  # ISO 8601
     channel: str
     actions: NotRequired[list[TurnAction]]
+    # For the "Where was I?" summary: the request before this reply was turned down as not built
+    # yet, and the to-dos this reply was about.
+    declined: NotRequired[bool]
+    todos: NotRequired[list[str]]
 
 
 class EpisodeCard(TypedDict):
@@ -97,6 +101,7 @@ class TodoContext(TypedDict, total=False):
     actions: list[TodoAction]
     other_facts: bool  # the message also holds something worth remembering
     zone_hint: bool  # a time was used but the user's time zone is only assumed
+    titles: list[str]  # every to-do that was added, moved, ticked off or removed
     held: bool  # a reminder will not come at the time asked: code writes the reply
 
 

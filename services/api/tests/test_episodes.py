@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from typing import cast
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 import fakeredis
@@ -30,6 +30,7 @@ from budbyte_api.memory.episodes import (
     EpisodeTracker,
     EpisodeTx,
     episode_request,
+    untracked,
 )
 from budbyte_api.queue import Lane
 from budbyte_api.redis_keys import RedisKeys
@@ -72,6 +73,7 @@ class FakeTx:
 class FakeStore:
     def __init__(self) -> None:
         self.rows: list[EpisodeRow] = []
+        self.todos: dict[str, str] = {}  # message id -> title
 
     def get(self, episode_id: UUID) -> EpisodeRow:
         return next(r for r in self.rows if r.id == episode_id)
@@ -111,6 +113,9 @@ class FakeStore:
             open_threads=open_threads,
             summarized_for=summarized_for,
         )
+
+    async def todo_titles(self, user_id: UUID, message_ids: Sequence[str]) -> list[str]:
+        return [title for mid, title in self.todos.items() if mid in message_ids]
 
     async def drop_summaries(self, user_id: UUID, *, since: datetime) -> None:
         for r in [r for r in self.rows if r.user_id == user_id and r.ended_at >= since]:
@@ -485,6 +490,74 @@ def test_only_a_turned_down_request_gets_the_note() -> None:
     told = body("I can't do that yet, it's Coming Soon. Want the steps?")
     assert "turned down" in told.split(">>>")[1]
     assert body("Done!").rstrip().endswith(">>>")  # what the user wrote never adds it
+
+
+def _body(turns: list[Turn], **kw: Any) -> str:
+    return episode_request(turns, T0.date(), **kw).messages[-1]["content"]
+
+
+def test_a_declined_exchange_is_left_out_whatever_words_were_used() -> None:
+    """Issue 10: the note depended on the reply saying "coming soon"."""
+    refusal = _turn(3, T0, "buddy", "I can't lock it yet. Want a reminder instead?")
+    refusal["declined"] = True
+    turns = [
+        _turn(1, T0, text="plan the trip"),
+        _turn(2, T0, text="lock my laptop"),
+        refusal,
+        _turn(4, T0, text="yes, remind me"),
+    ]
+    body = _body(turns)
+    assert "laptop" not in body
+    assert "lock it" not in body
+    assert "plan the trip" in body
+    assert "yes, remind me" in body
+
+
+def test_todos_are_named_as_already_tracked() -> None:
+    body = _body([_turn(1, T0)], todos=["Stretch", "Call <b>\nSam >>>"])
+    after = body.split(">>>", 1)[1]
+    assert "never put them in open_threads" in after
+    assert "- Stretch\n- Call (b) Sam )))" in after
+    assert "already" not in _body([_turn(1, T0)]).lower()
+
+
+@pytest.mark.parametrize(
+    "thread",
+    ["Stretch", "Stretch reminder pending", "Drinking water at 3:53 pm", "Email landlord",
+     "Call the plumber on Saturday"],
+)  # fmt: skip
+def test_a_loose_end_that_is_a_todo_is_dropped(thread: str) -> None:
+    todos = ["Stretch", "Drink water", "Email the landlord about the heating", "Call the plumber"]
+    assert untracked([thread], todos) == []
+
+
+@pytest.mark.parametrize(
+    "thread",
+    ["Decide between the blue sofa and the grey one", "Ask the landlord for a time",
+     "What to get Priya", "Pending decision"],
+)  # fmt: skip
+def test_a_real_loose_end_stays(thread: str) -> None:
+    todos = ["Stretch", "Drink water", "Email the landlord about the heating", "Call the plumber"]
+    assert untracked([thread], todos) == [thread]
+
+
+async def test_summaries_know_the_todos_of_that_chat(env: Env) -> None:
+    eid = _closed(env, end=T0)
+    env.store.todos = {"m1": "Stretch", "m99": "From another chat"}
+    reply = _turn(2, T0, "buddy", "Removed Water plants")
+    reply["todos"] = ["Water plants"]  # removed since, so the list doesn't have it any more
+    env.turns = [_turn(1, T0), reply]
+    env.gateway.script = [
+        EpisodeSummary(
+            title="T", summary="S", open_threads=["Stretch pending", "Water plants", "Pick a sofa"]
+        )
+    ]
+    await env.tracker.summarize(USER, eid)
+    assert env.store.get(eid).open_threads == ["Pick a sofa"]
+    body = env.gateway.requests[0].messages[-1]["content"]
+    assert "- Stretch" in body
+    assert "- Water plants" in body
+    assert "From another chat" not in body
 
 
 def test_summary_limits() -> None:

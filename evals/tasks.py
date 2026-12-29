@@ -439,10 +439,13 @@ async def run_where_was_i(gateway: LLMGateway, example: Example) -> ExampleResul
             "text": str(raw["text"]),
             "at": str(raw["at"]),
             "channel": str(raw["channel"]),
+            "declined": bool(raw.get("declined")),
         }
         for i, raw in enumerate(example["turns"])
     ]
-    result = await gateway.complete(episode_request(turns, date.fromisoformat(EVAL_AT[:10])))
+    day = date.fromisoformat(EVAL_AT[:10])
+    # The model alone: production also drops a loose end that names a to-do (``untracked``).
+    result = await gateway.complete(episode_request(turns, day, todos=example.get("todos", ())))
     try:
         summary = (
             result.parsed
