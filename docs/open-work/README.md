@@ -6,7 +6,7 @@ Everything that is started, skipped, broken or waiting, so nothing gets lost bet
 
 | Order | File | What is in it | Who |
 |---|---|---|---|
-| 0 | [production-issues.md](production-issues.md) | **Production Issues:** 20 so far. Fixes for 17 are live and being checked; 18 (sign-in where `t.me` is blocked), 19 and 20 are open | Claude, owner approves |
+| 0 | [production-issues.md](production-issues.md) | **Production Issues:** 28 so far. 13 are fixed and checked; 18 to 28, 10 and 4 are open; 8 and 16 are being watched. Worst: 18 (sign-in), 21 (forget), 25 (false data promise) | Claude, owner approves |
 | 1 | [01-finish-phase-4.md](01-finish-phase-4.md) | What is left to close Phase 4 | Claude |
 | 2 | [02-ai-providers-and-quota.md](02-ai-providers-and-quota.md) | Evals use the live app's free quota | Owner decides, Claude does |
 | 3 | [03-phase-3-leftovers.md](03-phase-3-leftovers.md) | Memory bugs that are live, skipped reviews, smoke test, retro | Claude |
