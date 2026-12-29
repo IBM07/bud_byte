@@ -18,6 +18,7 @@ from langchain_core.runnables import RunnableConfig
 
 from budbyte_api.commitments.capture import FoundTodo, capture
 from budbyte_api.graphs.commitments import added_context, load_prefs
+from budbyte_api.graphs.forget_reply import ASK, in_profile, points_back
 from budbyte_api.graphs.state import (
     AgentState,
     ForgetAction,
@@ -25,6 +26,8 @@ from budbyte_api.graphs.state import (
     RecalledItem,
     Route,
     Turn,
+    TurnAction,
+    readable,
 )
 from budbyte_api.memory.config import FORGET_K, FORGET_MIN_COS, RECALL_K
 from budbyte_api.memory.types import Channel, OnTodos, Recalled, Trust
@@ -41,6 +44,8 @@ log = structlog.get_logger()
 MIN_CONFIDENCE = 0.6  # below this the companion asks a clarifying question instead
 PROFILE_CHARS = 2000
 LABEL_CHARS = 60
+OFFER_TURNS = 3  # how many buddy turns after a forget request still count as being about it
+EXCHANGE_CHARS = 500
 
 
 def _last_user_turn(state: AgentState) -> Turn | None:
@@ -136,6 +141,17 @@ async def _build(
     intent = _intent(state.get("route"))
     profile = (await memory.profiles.get(user_id)).markdown[:PROFILE_CHARS]
     ctx: MemoryContext = {"mode": "ambient", "profile": profile, "recalled": []}
+    turns = readable(state.get("messages", []), state.get("forgotten_at"))
+    earlier = turns[:-1]  # without the message being answered
+    offer = await _open_offer(memory, user_id, earlier)
+    if offer is not None:
+        ctx["offer"] = offer
+
+    # An answer to "What should I forget?", not a new question or something to save.
+    if intent in ("chat", "memory_recall") and _asked_which(earlier) and "?" not in text:
+        hits = await _forgettable(memory, user_id, text)
+        if hits:
+            return _forget(ctx, hits)
 
     if intent == "memory_save":
         # Fail closed (same as jobs.py): only the exact value "trusted" is trusted.
@@ -160,13 +176,12 @@ async def _build(
         ctx["mode"] = "recall"
         ctx["recalled"] = [_item(h, zone) for h in hits]
     elif intent == "memory_forget":
-        hits = await memory.recall(user_id, text, k=FORGET_K, min_cos=FORGET_MIN_COS, touch=False)
-        ctx["mode"] = "forget"
-        ctx["recalled"] = [_item(h, zone) for h in hits]
-        ctx["actions"] = [
-            ForgetAction(type="forget", memory_id=str(h.id), label=action_label(h.content))
-            for h in hits
-        ]
+        if not points_back(text):
+            return _forget(ctx, await _forgettable(memory, user_id, text))
+        if offer:  # "both", "give me the buttons": the same ones again
+            ctx["mode"], ctx["actions"] = "forget", offer
+            return ctx
+        return _forget(ctx, await _just_mentioned(memory, user_id, earlier))
     elif intent == "context_restore":
         ctx["mode"] = "restore"
         ctx["episode"] = await memory.episodes.where_was_i(user_id, clock())
@@ -175,3 +190,49 @@ async def _build(
         hits = await memory.ambient(user_id, text)
         ctx["recalled"] = [_item(h, zone) for h in hits]
     return ctx
+
+
+def _forget_action(memory_id: UUID, content: str) -> ForgetAction:
+    return ForgetAction(type="forget", memory_id=str(memory_id), label=action_label(content))
+
+
+def _forget(ctx: MemoryContext, hits: Sequence[Recalled]) -> MemoryContext:
+    ctx["mode"] = "forget"
+    ctx["actions"] = [_forget_action(h.id, h.content) for h in hits]
+    ctx["in_profile"] = any(in_profile(h.content, ctx.get("profile", "")) for h in hits)
+    return ctx
+
+
+async def _forgettable(memory: MemoryService, user_id: UUID, query: str) -> list[Recalled]:
+    return await memory.recall(user_id, query, k=FORGET_K, min_cos=FORGET_MIN_COS, touch=False)
+
+
+async def _just_mentioned(
+    memory: MemoryService, user_id: UUID, earlier: Sequence[Turn]
+) -> list[Recalled]:
+    """What "it" is: a memory the last reply, or else the message before it, talked about."""
+    for role in ("buddy", "user"):
+        text = next((t["text"] for t in reversed(earlier) if t["role"] == role), "")
+        if text and text != ASK:
+            hits = await _forgettable(memory, user_id, text[:EXCHANGE_CHARS])
+            if hits:
+                return hits
+    return []
+
+
+def _asked_which(earlier: Sequence[Turn]) -> bool:
+    return bool(earlier) and earlier[-1]["role"] == "buddy" and earlier[-1]["text"] == ASK
+
+
+async def _open_offer(
+    memory: MemoryService, user_id: UUID, earlier: Sequence[Turn]
+) -> list[TurnAction] | None:
+    """The Forget buttons of the last few replies that still work. None: no recent request."""
+    recent = [t for t in earlier if t["role"] == "buddy"][-OFFER_TURNS:]
+    for turn in reversed(recent):
+        ids = [UUID(a["memory_id"]) for a in turn.get("actions", []) if a["type"] == "forget"]
+        if ids:
+            return [_forget_action(m.id, m.content) for m in await memory.find(user_id, ids)]
+        if turn["text"] == ASK:
+            return []
+    return None

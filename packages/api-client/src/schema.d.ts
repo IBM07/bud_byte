@@ -576,6 +576,11 @@ export interface components {
          * @description A button that forgets one memory; the client confirms it.
          */
         ForgetActionOut: {
+            /**
+             * Done
+             * @default false
+             */
+            done: boolean;
             /** Label */
             label: string;
             /** Memory Id */
@@ -1515,6 +1520,13 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A reply is being written; nothing was deleted. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

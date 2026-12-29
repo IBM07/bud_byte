@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncGenerator, Sequence
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, Query, Request
@@ -22,6 +23,7 @@ from budbyte_api.graphs.commitments import todo_action
 from budbyte_api.graphs.state import TodoAction, Turn
 from budbyte_api.llm.quota import RedisQuotaGuard
 from budbyte_api.llm.types import AllProvidersFailed, QuotaExhausted, Tier
+from budbyte_api.memory.service import MemoryService
 from budbyte_api.models import User
 
 router = APIRouter(tags=["chat"])
@@ -48,6 +50,7 @@ class ForgetActionOut(BaseModel):
     type: Literal["forget"]
     memory_id: str
     label: str
+    done: bool = False  # the memory is gone already
 
 
 class TodoActionOut(BaseModel):
@@ -212,6 +215,22 @@ async def _added_todos(
     return shown
 
 
+async def _kept_actions(
+    memory: MemoryService | None, user: User, turns: Sequence[Turn]
+) -> dict[str, list[dict[str, Any]]]:
+    """Buddy turn id -> its saved buttons, each Forget button knowing whether it was used."""
+    actions: dict[str, list[dict[str, Any]]] = {
+        t["id"]: [dict(a) for a in t.get("actions", [])] for t in turns
+    }
+    forget = [a for found in actions.values() for a in found if a["type"] == "forget"]
+    if memory is not None and forget:
+        ids = [UUID(str(a["memory_id"])) for a in forget]
+        left = {str(m.id) for m in await memory.find(user.id, ids)}
+        for a in forget:
+            a["done"] = a["memory_id"] not in left
+    return actions
+
+
 @router.get("/chat/messages", response_model=HistoryOut)
 async def get_messages(
     request: Request,
@@ -222,6 +241,7 @@ async def get_messages(
     chat: ChatService = request.app.state.chat
     turns = await chat.history(str(user.id), limit)
     added = await _added_todos(db, user, turns)
+    kept = await _kept_actions(getattr(request.app.state, "memory", None), user, turns)
     tier: Tier = "full"
     guard: Any = getattr(request.app.state.gateway, "quota", None)
     if isinstance(guard, RedisQuotaGuard):
@@ -235,7 +255,7 @@ async def get_messages(
                 text=t["text"],
                 at=t["at"],
                 channel=t["channel"],
-                actions=_ACTIONS.validate_python([*t.get("actions", []), *added.get(t["id"], [])]),
+                actions=_ACTIONS.validate_python([*kept[t["id"]], *added.get(t["id"], [])]),
             )
             for t in turns
         ],

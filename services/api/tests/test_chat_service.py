@@ -204,7 +204,9 @@ async def test_history_delegates_to_the_graph(
 ) -> None:
     seen: list[tuple[str, int]] = []
 
-    async def fake_history(_g: object, user_id: str, limit: int = 50) -> list[Any]:
+    async def fake_history(
+        _g: object, user_id: str, limit: int = 50, *, readable_only: bool = False
+    ) -> list[Any]:
         seen.append((user_id, limit))
         return [{"id": "1"}]
 

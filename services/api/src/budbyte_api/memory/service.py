@@ -377,6 +377,15 @@ class MemoryService:
             )
             return None if row is None else memory_store.view(row[0], now, embedded=row[1])
 
+    async def find(self, user_id: UUID, ids: list[UUID]) -> list[MemoryView]:
+        """The ones that still exist, in the order asked."""
+        if not ids:
+            return []
+        now = self._clock()
+        async with self._sessions() as db, db.begin():
+            rows = await memory_store.get_many(db, user_id, ids)
+            return [memory_store.view(m, now, embedded=embedded) for m, embedded in rows]
+
     async def forget(self, user_id: UUID, ids: list[UUID]) -> int:
         async with self._sessions() as db, db.begin():
             count = await memory_store.delete_memories(db, user_id, ids)

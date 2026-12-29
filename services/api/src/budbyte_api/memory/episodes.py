@@ -105,6 +105,8 @@ class EpisodeStore(Protocol):
         summarized_for: str,
     ) -> None: ...
 
+    async def drop_summaries(self, user_id: UUID, *, since: datetime) -> None: ...
+
 
 HistoryLoader = Callable[[UUID, int], Awaitable[list[Turn]]]
 
@@ -223,6 +225,14 @@ class PgEpisodeStore:
                     open_threads=open_threads,
                     summarized_for=summarized_for,
                 )
+            )
+
+    async def drop_summaries(self, user_id: UUID, *, since: datetime) -> None:
+        async with self._sessions() as db, db.begin():
+            await db.execute(
+                update(Episode)
+                .where(Episode.user_id == user_id, Episode.ended_at >= since)
+                .values(title=None, summary=None, open_threads=[], summarized_for=None)
             )
 
 
@@ -352,6 +362,12 @@ class EpisodeTracker:
                 return current.id
             await tx.extend(user_id, current.id, at=at, channel=channel, message_id=message_id)
             return None
+
+    async def drop_summaries(self, user_id: UUID, *, since: datetime) -> None:
+        """Drop what was written about chats since then: a forgotten fact may be in there. The
+        next request writes a new one from the messages that may still be read. A fact is saved
+        a little after its message, so the chat it came from may have ended just before."""
+        await self._store.drop_summaries(user_id, since=since - self._gap)
 
     async def where_was_i(self, user_id: UUID, now: datetime) -> EpisodeCard | None:
         target = await self._store.open_episode(user_id)

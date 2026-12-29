@@ -23,7 +23,14 @@ from budbyte_api.commitments.types import (
     RepeatRule,
 )
 from budbyte_api.graphs.commitment_parser import MAX_ITEMS, ParsedItem, parse, parse_request
-from budbyte_api.graphs.state import AgentState, MemoryContext, TodoAction, TodoContext, Turn
+from budbyte_api.graphs.state import (
+    AgentState,
+    MemoryContext,
+    TodoAction,
+    TodoContext,
+    Turn,
+    readable,
+)
 from budbyte_api.llm.types import LLMGateway
 from budbyte_api.models import Commitment
 from budbyte_api.nudges.policy import Defer, Send, decide
@@ -256,7 +263,7 @@ def make_commitments_node(
 ) -> Any:
     async def run(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         configurable = config.get("configurable") or {}
-        turns = state.get("messages", [])
+        turns = readable(state.get("messages", []), state.get("forgotten_at"))
         turn = next((t for t in reversed(turns) if t["role"] == "user"), None)
         raw_uid = configurable.get("user_id")
         if todos is None or turn is None or raw_uid is None:

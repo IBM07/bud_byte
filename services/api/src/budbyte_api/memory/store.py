@@ -444,6 +444,17 @@ async def get(db: AsyncSession, user_id: UUID, memory_id: UUID) -> tuple[Memory,
     return memory, bool(embedded)
 
 
+async def get_many(db: AsyncSession, user_id: UUID, ids: list[UUID]) -> list[tuple[Memory, bool]]:
+    """The active ones among ``ids``, in that order."""
+    result = await db.execute(
+        _light_select().where(
+            Memory.user_id == user_id, Memory.id.in_(ids), Memory.superseded_by.is_(None)
+        )
+    )
+    found = {m.id: (m, bool(embedded)) for m, embedded in result.all()}
+    return [found[i] for i in dict.fromkeys(ids) if i in found]
+
+
 async def list_memories(
     db: AsyncSession,
     user_id: UUID,

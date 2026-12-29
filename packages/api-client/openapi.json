@@ -645,6 +645,11 @@
       "ForgetActionOut": {
         "description": "A button that forgets one memory; the client confirms it.",
         "properties": {
+          "done": {
+            "default": false,
+            "title": "Done",
+            "type": "boolean"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -2479,6 +2484,9 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "A reply is being written; nothing was deleted."
           },
           "422": {
             "content": {

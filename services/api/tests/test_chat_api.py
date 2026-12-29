@@ -22,7 +22,9 @@ from budbyte_api.graphs.state import ForgetAction
 from budbyte_api.llm.types import AllProvidersFailed, QuotaExhausted
 from budbyte_api.main import create_app
 from budbyte_api.models import Commitment, User
+from budbyte_api.routes.chat import _kept_actions  # pyright: ignore[reportPrivateUsage]
 from budbyte_api.settings import Settings
+from tests.memory_api_env import FakeMemory
 
 USER = User(id=uuid4(), display_name="Ann", timezone="Asia/Dubai", is_admin=False)
 
@@ -178,7 +180,7 @@ async def test_history_items_carry_actions_defaulting_to_empty(
     web: httpx.AsyncClient, chat: FakeChat
 ) -> None:
     base = {"role": "buddy", "text": "t", "at": "2026-01-01T00:00:00", "channel": "web"}
-    action = {"type": "forget", "memory_id": "mem-1", "label": "my old address"}
+    action = {"type": "forget", "memory_id": "mem-1", "label": "my old address", "done": False}
     chat.turns = [{"id": "a", **base}, {"id": "b", **base, "actions": [action]}]
     r = await web.get("/chat/messages")
     assert [m["actions"] for m in r.json()["messages"]] == [[], [action]]
@@ -216,7 +218,19 @@ async def test_done_event_carries_the_turn_actions(web: httpx.AsyncClient, chat:
     r = await web.post("/chat/messages", json={"text": "hi"})
     [(name, data)] = _events(r.text)
     assert name == "done"
-    assert data["actions"] == [dict(action)]
+    assert data["actions"] == [{**action, "done": False}]
+
+
+async def test_history_says_which_forget_buttons_were_used() -> None:
+    memory = FakeMemory()
+    left, gone = memory.seed(USER.id, "tea").id, uuid4()
+    turn: Any = {
+        "id": "a",
+        "actions": [{"type": "forget", "memory_id": str(i), "label": "x"} for i in (left, gone)],
+    }
+    kept = await _kept_actions(memory, USER, [turn])  # type: ignore[arg-type]
+    assert [a["done"] for a in kept["a"]] == [False, True]
+    assert "done" not in turn["actions"][0]  # the saved chat is not touched
 
 
 async def test_history_limit_is_bounded(web: httpx.AsyncClient) -> None:

@@ -398,7 +398,7 @@ function Message({
  */
 function ForgetAction({ action }: { action: ChatAction }) {
   const toast = useToast();
-  const [phase, setPhase] = useState<"idle" | "forgotten" | "kept">("idle");
+  const [phase, setPhase] = useState<"idle" | "forgotten" | "kept">(action.done ? "forgotten" : "idle");
 
   const forget = async () => {
     setPhase("forgotten");

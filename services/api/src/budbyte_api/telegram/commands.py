@@ -25,6 +25,7 @@ from budbyte_api.telegram.client import TelegramClient, TelegramError
 from budbyte_api.telegram.text import split_message
 
 if TYPE_CHECKING:
+    from budbyte_api.chat.service import ChatService
     from budbyte_api.memory.service import MemoryService
 
 log = structlog.get_logger()
@@ -73,6 +74,7 @@ class CommandContext:
     session_scope: SessionScope | None = None
     db_now: DbNow | None = None
     memory: MemoryService | None = None
+    chat: ChatService | None = None
 
 
 async def handle_command(ctx: CommandContext, job: Job) -> bool:
@@ -265,11 +267,14 @@ async def handle_callback(ctx: CommandContext, job: Job) -> None:
 
 
 async def _memory_press(ctx: CommandContext, job: Job, chat_id: int) -> None:
-    if ctx.memory is None or ctx.session_scope is None:
+    if ctx.memory is None or ctx.chat is None or ctx.session_scope is None:
         await ctx.tg.send_message(chat_id, DB_DOWN)
         return
-    press = await memory_buttons.answer_press(ctx.session_scope, ctx.memory, job)
+    press = await memory_buttons.answer_press(ctx.session_scope, ctx.memory, ctx.chat, job)
     if press is None:
+        return
+    if press.retry:
+        await ctx.tg.send_message(chat_id, press.line)
         return
     await _apply_edit(ctx, job, chat_id, memory_buttons.compose_edit(job, press), press.line)
 

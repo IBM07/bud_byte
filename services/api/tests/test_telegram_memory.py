@@ -11,6 +11,7 @@ import fakeredis
 import pytest
 
 from budbyte_api import repo
+from budbyte_api.chat.service import TurnBusy
 from budbyte_api.chat.telegram_reply import reply_to_message
 from budbyte_api.graphs import TurnDelta, TurnDone
 from budbyte_api.graphs.state import EpisodeCard, ForgetAction, TurnAction
@@ -158,6 +159,13 @@ class Chat:
         self.memory = memory
         self.actions: tuple[TurnAction, ...] = ()
         self.reply = "done"
+        self.hidden: list[str] = []
+        self.busy = False
+
+    async def hide_history(self, user_id: str) -> None:
+        if self.busy:
+            raise TurnBusy
+        self.hidden.append(user_id)
 
     async def turn(self, user_id: str, channel: str, text: str, **_kw: Any):  # type: ignore[no-untyped-def]
         yield TurnDelta(self.reply[:2])
@@ -227,6 +235,7 @@ def env(
     monkeypatch.setattr(repo, "user_by_telegram", user_by_telegram, raising=False)
     monkeypatch.setattr(repo, "get_or_create_telegram_user", create)
     memory = FakeMemory()
+    chat = Chat(memory)
     tg = Tg()
     ctx = CommandContext(
         tg=tg,  # type: ignore[arg-type]
@@ -235,8 +244,9 @@ def env(
         settings=settings,
         session_scope=lambda: _Scope(),  # type: ignore[arg-type, return-value]
         memory=memory,  # type: ignore[arg-type]
+        chat=chat,  # type: ignore[arg-type]
     )
-    return Env(tg, memory, Chat(memory), ctx, fake_redis, keys, me, stranger, created)
+    return Env(tg, memory, chat, ctx, fake_redis, keys, me, stranger, created)
 
 
 # --- commands ----------------------------------------------------------------------------
@@ -376,6 +386,17 @@ async def test_forget_button_deletes_and_edits(env: Env) -> None:
     assert env.tg.answered == ["cb1"]
     assert env.tg.edited == [(TG_ID, 7, "Forgotten ✅")]
     assert env.memory.rows[env.me.id] == {}
+    assert env.chat.hidden == [str(env.me.id)]  # and the old chat can't be read back to it
+    assert env.memory.episodes.dropped == [env.me.id]
+
+
+async def test_forget_while_a_reply_is_written_keeps_the_button(env: Env) -> None:
+    m = env.memory.seed(env.me.id, "old address")
+    env.chat.busy = True
+    await env.press(f"mem:f:{m.id}")
+    assert env.tg.edited == []
+    assert "Tap again" in env.tg.sent[-1][1]
+    assert m.id in env.memory.rows[env.me.id]
 
 
 async def test_forget_twice_says_already_gone(env: Env) -> None:

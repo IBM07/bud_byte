@@ -10,7 +10,7 @@ export interface MockMessage {
   text: string;
   at: string;
   channel: string;
-  actions?: { type: "forget"; memory_id: string; label: string }[];
+  actions?: { type: "forget"; memory_id: string; label: string; done?: boolean }[];
 }
 
 export interface MockEpisode {

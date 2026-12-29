@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 
 from budbyte_api.auth.deps import current_user
+from budbyte_api.redis_keys import RedisKeys
 from tests.memory_api_env import Harness, harness
 
 
@@ -232,3 +233,18 @@ async def test_auth_rate_windows_keep_their_default(h: Harness) -> None:
     from budbyte_api.auth.rate import RATE_WINDOW_SECONDS
 
     assert RATE_WINDOW_SECONDS == 600
+
+
+async def test_delete_hides_the_old_chat_and_waits_for_a_running_reply(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = h.memory.seed(h.user.id, "x")
+    lock = RedisKeys(h.app.state.settings.redis_key_prefix).turn_lock(str(h.user.id))
+    await h.app.state.redis.set(lock, "a reply")
+    monkeypatch.setattr("budbyte_api.chat.service.HIDE_WAIT_S", 0.0)
+    busy = await h.client.delete(f"/memories/{m.id}", headers=h.hdr())
+    assert (busy.status_code, busy.json()) == (409, {"error": "busy"})
+    assert m.id in h.memory.rows[h.user.id]
+    await h.app.state.redis.delete(lock)
+    assert (await h.client.delete(f"/memories/{m.id}", headers=h.hdr())).status_code == 204
+    assert h.memory.episodes.dropped == [h.user.id]

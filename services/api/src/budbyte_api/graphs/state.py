@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import operator
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated, Literal, NotRequired, Required, TypedDict
 
 from pydantic import BaseModel, Field
@@ -82,6 +84,9 @@ class MemoryContext(TypedDict, total=False):
     episode: EpisodeCard | None
     profile: str
     actions: list[TurnAction]
+    in_profile: bool  # "forget": the profile holds the same words
+    # Set for a few turns after a forget request: the buttons a reply may be replaced with.
+    offer: list[TurnAction]
 
 
 class TodoContext(TypedDict, total=False):
@@ -119,6 +124,15 @@ class AgentState(TypedDict, total=False):
     failure: Failure | None
     memory: MemoryContext | None
     todo: TodoContext | None
+    forgotten_at: str | None  # ISO 8601: no AI reads the messages up to this moment
+
+
+def readable(turns: Sequence[Turn], forgotten_at: str | None) -> list[Turn]:
+    """The turns an AI may still read. The user keeps seeing all of them."""
+    if forgotten_at is None:
+        return list(turns)
+    since = datetime.fromisoformat(forgotten_at)
+    return [t for t in turns if datetime.fromisoformat(t["at"]) > since]
 
 
 @dataclass(frozen=True, slots=True)

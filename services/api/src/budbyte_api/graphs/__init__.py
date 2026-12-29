@@ -6,6 +6,7 @@ from budbyte_api.graphs.supervisor import (
     append_turn,
     build_graph,
     classify,
+    hide_history,
     history,
     run_turn,
 )
@@ -20,6 +21,7 @@ __all__ = [
     "append_turn",
     "build_graph",
     "classify",
+    "hide_history",
     "history",
     "run_turn",
 ]

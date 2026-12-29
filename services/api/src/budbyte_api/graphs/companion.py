@@ -11,6 +11,7 @@ import structlog
 from langchain_core.runnables import RunnableConfig
 from langgraph.config import get_stream_writer
 
+from budbyte_api.graphs.forget_reply import claims_forgotten, forget_reply
 from budbyte_api.graphs.prompts import load_prompt, prompt_version, split_sections
 from budbyte_api.graphs.reply_guard import ReplyGuard
 from budbyte_api.graphs.state import (
@@ -20,6 +21,8 @@ from budbyte_api.graphs.state import (
     Route,
     TodoContext,
     Turn,
+    TurnAction,
+    readable,
 )
 from budbyte_api.graphs.todo_reply import confirmation, denies
 from budbyte_api.llm.types import (
@@ -352,6 +355,15 @@ def make_companion_node(
         failure = state.get("failure")
         tier: Tier = state.get("tier", "full")
         parts: list[str] = []
+        memory = state.get("memory")
+        actions: list[TurnAction] = []
+        if memory is not None and failure is None:
+            actions = list(memory.get("actions", []))
+
+        def by_code(reply: str) -> None:
+            """Replace the reply with our own words, through the same guard as the model's."""
+            safe = ReplyGuard(canary)
+            parts[:] = [safe.feed(reply) + safe.flush()]
 
         if failure is not None:
             retry_at = failure["retry_at"]
@@ -363,31 +375,35 @@ def make_companion_node(
             tier = failure["tier"]
             write({"delta": text})
             parts.append(text)
+        elif memory is not None and memory.get("mode") == "forget":
+            # No model: it promised buttons that weren't there and deletions that never happened.
+            labels = [a["label"] for a in actions]
+            by_code(forget_reply(labels, in_profile=memory.get("in_profile", False)))
+            write({"delta": "".join(parts)})
         else:
             configurable = config.get("configurable") or {}
             req = companion_request(
-                state.get("messages", []),
+                readable(state.get("messages", []), state.get("forgotten_at")),
                 state.get("route"),
                 canary,
                 configurable.get("user_id"),
                 timezone=configurable.get("timezone") or "UTC",
-                memory=state.get("memory"),
+                memory=memory,
                 todo=state.get("todo"),
             )
             guard = ReplyGuard(canary)
             # A saved to-do must not be denied, and what was streamed can't be taken back: hold
-            # these short replies until they are complete.
+            # these short replies until they are complete. The same goes for replies soon after
+            # a forget request, which claimed deletions that never happened.
             facts = confirmation(state.get("todo"))
+            offer = memory.get("offer") if memory is not None else None
+            held = facts is not None or offer is not None
 
             def emit(text: str) -> None:
                 if text:
                     parts.append(text)
-                    if facts is None:
+                    if not held:
                         write({"delta": text})
-
-            def confirm() -> None:
-                safe = ReplyGuard(canary)
-                parts[:] = [safe.feed(facts or "") + safe.flush()]
 
             try:
                 async for event in gateway.stream(req):
@@ -399,26 +415,27 @@ def make_companion_node(
                 _log_guard(guard)
                 if facts is not None and denies("".join(parts)):
                     log.warning("companion.denied_todo")  # a count, never the text
-                    confirm()
+                    by_code(facts)
             except (QuotaExhausted, AllProvidersFailed) as exc:
                 emit(guard.flush())
                 _log_guard(guard)
                 if facts is not None:  # the change is saved, whatever happened to the reply
                     tier = cast(Tier, exc.tier) if isinstance(exc, QuotaExhausted) else "no_llm"
                     log.warning("companion.todo_confirmed_by_code", error=type(exc).__name__)
-                    confirm()
+                    by_code(facts)
                 elif parts:  # cut off mid-reply: keep what the user already saw
                     log.warning("companion.stream_cut", error=type(exc).__name__)
                 elif isinstance(exc, QuotaExhausted):
                     tier = cast(Tier, exc.tier)
-                    text = quota_reply(exc.retry_at)
-                    write({"delta": text})
-                    parts.append(text)
+                    emit(quota_reply(exc.retry_at))
                 else:
                     tier = "no_llm"
-                    write({"delta": APOLOGY_TEMPLATE})
-                    parts.append(APOLOGY_TEMPLATE)
-            if facts is not None:
+                    emit(APOLOGY_TEMPLATE)
+            if facts is None and offer is not None and claims_forgotten("".join(parts)):
+                log.warning("companion.false_forget_claim", offered=len(offer))
+                by_code(forget_reply([a["label"] for a in offer]))
+                actions = offer
+            if held:
                 write({"delta": "".join(parts)})
 
         buddy: Turn = {
@@ -428,9 +445,8 @@ def make_companion_node(
             "at": clock().isoformat(),
             "channel": _last_channel(state),
         }
-        actions = (state.get("memory") or {}).get("actions")
-        if actions and failure is None:
-            buddy["actions"] = list(actions)
+        if actions:
+            buddy["actions"] = actions
         return {"messages": [buddy], "tier": tier}
 
     return companion

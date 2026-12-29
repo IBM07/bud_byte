@@ -73,7 +73,7 @@ async def build_chat_service(
     async def load_history(user_id: UUID, limit: int) -> list[Turn]:
         # Late-bound: ``chat`` exists by the time this runs, and the memory layer never imports
         # ChatService. The memory layer uses UUIDs, the chat layer string ids.
-        return await chat.history(str(user_id), limit)
+        return await chat.history(str(user_id), limit, readable_only=True)
 
     todos = None
     memory = None

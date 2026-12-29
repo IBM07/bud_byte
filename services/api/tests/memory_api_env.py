@@ -86,6 +86,10 @@ class FakeEpisodes:
     def __init__(self) -> None:
         self.cards: dict[UUID, EpisodeCard] = {}
         self.calls: list[UUID] = []
+        self.dropped: list[UUID] = []
+
+    async def drop_summaries(self, user_id: UUID, *, since: datetime) -> None:
+        self.dropped.append(user_id)
 
     async def where_was_i(self, user_id: UUID, now: datetime) -> EpisodeCard | None:
         self.calls.append(user_id)
@@ -163,6 +167,10 @@ class FakeMemory:
         )  # fmt: skip
         mine[memory_id] = new
         return new
+
+    async def find(self, user_id: UUID, ids: list[UUID]) -> list[MemoryView]:
+        mine = self.rows.get(user_id, {})
+        return [mine[i] for i in ids if i in mine]
 
     async def forget(self, user_id: UUID, ids: list[UUID]) -> int:
         mine = self.rows.get(user_id, {})

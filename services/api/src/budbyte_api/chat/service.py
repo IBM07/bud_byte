@@ -21,6 +21,7 @@ from budbyte_api.graphs import (
     TurnDone,
     TurnEvent,
     append_turn,
+    hide_history,
     history,
     run_turn,
 )
@@ -37,6 +38,8 @@ WAIT_MAX_SECONDS = 0.5
 # Telegram replies only after the post-turn work, so a slow database must not hold the reply.
 # Total bound; the ingest enqueue and the episode touch get half each.
 POST_TURN_TIMEOUT_S = 3.0
+# Forgetting waits this long for a reply that is being written, then asks to try again.
+HIDE_WAIT_S = 8.0
 
 Sleep = Callable[[float], Awaitable[None]]
 
@@ -66,6 +69,7 @@ class ChatService:
         sleep: Sleep = asyncio.sleep,
         heartbeat_sleep: Sleep = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
         memory: MemoryService | None = None,
     ) -> None:
         self.memory = memory  # also reached by the worker via ``chat``
@@ -77,6 +81,7 @@ class ChatService:
         self._sleep = sleep
         self._heartbeat_sleep = heartbeat_sleep
         self._clock = clock
+        self._now = now
 
     async def turn(
         self,
@@ -214,12 +219,23 @@ class ChatService:
         finally:
             await self._release(key, token)
 
-    async def history(self, user_id: str, limit: int = 50) -> list[Turn]:
-        return await history(self._graph, user_id, limit)
+    async def hide_history(self, user_id: str) -> None:
+        """No AI reads what was said until now. Raises ``TurnBusy`` while a turn is running."""
+        key = self._keys.turn_lock(user_id)
+        token = await self._acquire(key, wait=HIDE_WAIT_S)
+        try:
+            await hide_history(self._graph, user_id, self._now())
+        finally:
+            await self._release(key, token)
 
-    async def _acquire(self, key: str) -> str:
+    async def history(
+        self, user_id: str, limit: int = 50, *, readable_only: bool = False
+    ) -> list[Turn]:
+        return await history(self._graph, user_id, limit, readable_only=readable_only)
+
+    async def _acquire(self, key: str, *, wait: float | None = None) -> str:
         token = secrets.token_hex(16)
-        deadline = self._clock() + self._lock_timeout
+        deadline = self._clock() + (self._lock_timeout if wait is None else wait)
         delay = WAIT_FIRST_SECONDS
         while True:
             if await self._redis.set(key, token, nx=True, px=self._ttl_ms):

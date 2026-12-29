@@ -112,6 +112,10 @@ class FakeStore:
             summarized_for=summarized_for,
         )
 
+    async def drop_summaries(self, user_id: UUID, *, since: datetime) -> None:
+        for r in [r for r in self.rows if r.user_id == user_id and r.ended_at >= since]:
+            self.swap(r.id, title=None, summary=None, open_threads=[], summarized_for=None)
+
 
 class ScriptedGateway:
     def __init__(self) -> None:
@@ -247,6 +251,17 @@ def _closed(env: Env, *, end: datetime, summarized: str | None = None, **kw: obj
     )
     env.store.rows.append(row)
     return row.id
+
+
+async def test_dropping_summaries_covers_the_chat_the_fact_came_from(env: Env) -> None:
+    # The fact is saved a moment after its message, which may be the last one of that chat.
+    saved_at = T0 - timedelta(days=1)
+    from_it = _closed(env, end=saved_at - timedelta(seconds=20), summarized="m9", summary="42")
+    older = _closed(env, end=saved_at - timedelta(days=3), summarized="m9", summary="Before")
+    await env.tracker.drop_summaries(USER, since=saved_at)
+    assert env.store.get(from_it).summary is None
+    assert env.store.get(from_it).summarized_for is None
+    assert env.store.get(older).summary == "Before"
 
 
 async def test_where_was_i_is_none_without_episodes(env: Env) -> None:
