@@ -101,7 +101,7 @@ test("mapProfile with no proposal", () => {
 
 test("mapChatMessage reads actions and defaults to none", () => {
   const base = { id: "b1", role: "buddy" as const, text: "Saved.", at: "2026-12-01T10:00:00Z", channel: "web" };
-  assert.equal(mapChatMessage({ ...base, actions: [{ type: "forget", memory_id: "m9", label: "Sam likes tea" }] }).actions?.[0].memoryId, "m9");
+  assert.equal(mapChatMessage({ ...base, actions: [{ type: "forget", memory_id: "m9", label: "Sam likes tea", done: false }] }).actions?.[0].memoryId, "m9");
   assert.equal(mapChatMessage(base).actions, undefined);
   assert.equal(mapChatMessage({ ...base, actions: [] }).actions, undefined);
 });

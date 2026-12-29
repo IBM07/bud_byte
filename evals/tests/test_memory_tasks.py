@@ -329,7 +329,7 @@ async def test_where_was_i_requests_are_deterministic() -> None:
 
 def test_where_was_i_set_shape() -> None:
     rows = harness.load_set("where_was_i")
-    assert 18 <= len(rows) <= 25
+    assert 18 <= len(rows) <= 30
     assert len({r["id"] for r in rows}) == len(rows)
     for r in rows:
         assert r["turns"]

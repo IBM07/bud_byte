@@ -170,12 +170,14 @@ async def test_not_yet_built_intents_get_coming_soon_instruction(intent: str) ->
     gw = FakeGateway()
     gw.route = Route.model_validate({"intent": intent, "confidence": 0.9})
     gw.replies = [["That's coming soon, nothing saved."]]
-    events = await turn(make_graph(gw), "remember my gate code is 1234")
+    graph = make_graph(gw, InMemorySaver())
+    events = await turn(graph, "remember my gate code is 1234")
     system = gw.by_task("agent")[0].messages[0]["content"]
     assert "coming soon" in system
     assert "NOT saved, set or done anything" in system
     assert isinstance(events[-1], TurnDone)
     assert events[-1].text == "That's coming soon, nothing saved."  # reply came from the LLM
+    assert (await history(graph, "u1"))[-1].get("declined") is True  # no loose end later
 
 
 async def test_both_steps_see_which_channel_each_message_came_from() -> None:

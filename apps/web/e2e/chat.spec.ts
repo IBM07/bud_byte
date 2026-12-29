@@ -155,6 +155,17 @@ test.describe("Chat", () => {
     await expect(page.getByRole("article", { name: /cilantro/ })).toHaveCount(0);
   });
 
+  test("a forgotten memory still says Forgotten after a reload", async ({ page, mock }) => {
+    await mock.set({
+      append: [
+        { id: "m3", role: "buddy", text: "I have this saved.", at: new Date().toISOString(), channel: "web", actions: [{ type: "forget", memory_id: "gone-1", label: "Locker number is 42", done: true }] },
+      ],
+    });
+    await page.goto("/chat");
+    await expect(page.getByText("Forgotten: Locker number is 42")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Forget: Locker number is 42" })).toHaveCount(0);
+  });
+
   test("Keep leaves the memory alone", async ({ page }) => {
     await page.goto("/chat");
     const input = page.getByLabel("Message BudByte");

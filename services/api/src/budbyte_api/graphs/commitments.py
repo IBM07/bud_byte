@@ -23,7 +23,14 @@ from budbyte_api.commitments.types import (
     RepeatRule,
 )
 from budbyte_api.graphs.commitment_parser import MAX_ITEMS, ParsedItem, parse, parse_request
-from budbyte_api.graphs.state import AgentState, MemoryContext, TodoAction, TodoContext, Turn
+from budbyte_api.graphs.state import (
+    AgentState,
+    MemoryContext,
+    TodoAction,
+    TodoContext,
+    Turn,
+    readable,
+)
 from budbyte_api.llm.types import LLMGateway
 from budbyte_api.models import Commitment
 from budbyte_api.nudges.policy import Defer, Send, decide
@@ -80,6 +87,7 @@ def _due_of(row: Commitment) -> Due:
 
 
 MAX_HOLDS = 3
+PAUSED_NOTE = " (nudges are paused, so it comes when you resume them, or"
 
 
 async def load_prefs(todos: CommitmentService, user_id: UUID) -> NudgePrefs | None:
@@ -93,20 +101,21 @@ async def load_prefs(todos: CommitmentService, user_id: UUID) -> NudgePrefs | No
 
 def reminder_note(
     at: datetime | None, kind: str, prefs: NudgePrefs | None, now: datetime, tz: str
-) -> str:
-    """What will really happen at a clock time. Asks the sender's own rule (`decide`), so the
-    reply never promises 2 minutes when quiet hours or a pause will hold the nudge back."""
+) -> tuple[str, bool]:
+    """What will really happen at a clock time, and whether the reminder is held back. Asks the
+    sender's own rule (`decide`), so the reply never promises 2 minutes when quiet hours or a
+    pause will hold the nudge back."""
     if kind != "datetime" or at is None:
-        return ""
+        return "", False
     if at <= now:
-        return " (that time has already passed)"
+        return " (that time has already passed)", False
     if prefs is None:
-        return ""
+        return "", False
     decision = decide(prefs, at, at, tz, 0)
     if isinstance(decision, Send):
-        return " (reminder set)"
+        return " (reminder set)", False
     if not isinstance(decision, Defer):
-        return " (nudges are paused, so it comes in the next daily check-in)"
+        return f"{PAUSED_NOTE} in the next daily check-in)", True
     until = decision.until
     for _ in range(MAX_HOLDS):  # the sender decides again then: a pause can end in quiet hours
         later = decide(prefs, until, until, tz, 0)
@@ -115,8 +124,8 @@ def reminder_note(
         until = later.until
     comes = when_text(until, "datetime", now, tz)
     if decision.reason == "paused":
-        return f" (nudges are paused, so the reminder comes {comes})"
-    return f" (reminder set, but it comes {comes} because of quiet hours)"
+        return f"{PAUSED_NOTE} {comes})", True
+    return f" (reminder set, but it comes {comes} because of quiet hours)", True
 
 
 def added_context(
@@ -128,13 +137,15 @@ def added_context(
     prefs: NudgePrefs | None = None,
 ) -> TodoContext:
     """To-dos picked up while saving something else ("remember to call Sam tomorrow")."""
+    notes = [reminder_note(row.due_at, row.due_kind, prefs, now, tz) for row in rows]
     return TodoContext(
         zone_hint=zone_hint,
         mode="changed",
+        held=any(held for _, held in notes),
+        titles=[row.title for row in rows],
         lines=[
-            f"Added: {describe(row, now, tz)}"
-            f"{reminder_note(row.due_at, row.due_kind, prefs, now, tz)}"
-            for row in rows
+            f"Added: {describe(row, now, tz)}{note}"
+            for row, (note, _) in zip(rows, notes, strict=True)
         ],
         actions=[todo_action(row) for row in rows],
     )
@@ -158,13 +169,17 @@ class _Run:
         self.actions: list[TodoAction] = []
         self.timed = False
         self.listed = False
+        self.held = False
+        self.titles: list[str] = []
         self._prefs: NudgePrefs | None = None
         self._prefs_read = False
 
     async def _note(self, due: Due) -> str:
         if due.kind == "datetime" and not self._prefs_read:
             self._prefs, self._prefs_read = await load_prefs(self.todos, self.user_id), True
-        return reminder_note(due.at, due.kind, self._prefs, self.now, self.tz)
+        note, held = reminder_note(due.at, due.kind, self._prefs, self.now, self.tz)
+        self.held |= held
+        return note
 
     async def apply(self, item: ParsedItem) -> None:
         if item.op == "create":
@@ -189,6 +204,7 @@ class _Run:
             recurrence=due.rule,
         )
         row, created = await self.todos.add(self.user_id, new, tz=self.tz)
+        self.titles.append(row.title)
         text = describe(row, self.now, self.tz)
         if not created:
             self.lines.append(f"Already on the list: {text}")
@@ -198,6 +214,7 @@ class _Run:
         self.timed |= due.kind == "datetime"
 
     async def _change(self, item: ParsedItem, row: Commitment) -> None:
+        self.titles.append(row.title)
         if item.op == "complete":
             done = await self.todos.complete(self.user_id, row.id, tz=self.tz)
             if done is None:
@@ -256,7 +273,7 @@ def make_commitments_node(
 ) -> Any:
     async def run(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         configurable = config.get("configurable") or {}
-        turns = state.get("messages", [])
+        turns = readable(state.get("messages", []), state.get("forgotten_at"))
         turn = next((t for t in reversed(turns) if t["role"] == "user"), None)
         raw_uid = configurable.get("user_id")
         if todos is None or turn is None or raw_uid is None:
@@ -319,6 +336,8 @@ async def _handle(
         lines=run.lines,
         actions=run.actions,
         other_facts=parsed.has_other_facts,
+        held=run.held,
+        titles=run.titles,
     )
     if run.timed and await todos.zone_unconfirmed(user_id):
         todo["zone_hint"] = True

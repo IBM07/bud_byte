@@ -128,8 +128,7 @@ test.describe("To-dos board", () => {
     const done = column(page, "Done");
     await expect(done.getByText("Call Sam about the weekend")).toBeVisible();
     await expect(page.getByRole("button", { name: 'Edit "Call Sam about the weekend"' })).toHaveCount(0);
-    await done.getByRole("button", { name: 'Move "Call Sam about the weekend"' }).click();
-    await page.getByRole("menuitem", { name: "Remove" }).click();
+    await done.getByRole("button", { name: 'Remove "Call Sam about the weekend"' }).click();
     await expect(page.getByRole("main").getByText("Call Sam about the weekend")).toHaveCount(0);
     await page.reload();
     await expect(done).toBeVisible();
@@ -229,7 +228,7 @@ test.describe("To-dos board", () => {
     await page.route("**/api/commitments/c7", (route) =>
       route.request().postData()?.includes("due_at") ? route.fulfill({ status: 409, json: { error: "duplicate" } }) : route.continue(),
     );
-    await page.getByRole("button", { name: 'Move "Pay electricity bill"' }).click();
+    await page.getByRole("button", { name: 'Move "Pay electricity bill"', exact: true }).click();
     await page.getByRole("menuitem", { name: "Tomorrow" }).click();
     await expect(page.getByRole("region", { name: /Notifications/ }).getByText("Couldn't save that change")).toBeVisible();
     // Reopened on the server with its old date, so it belongs in Today, not back in Done.

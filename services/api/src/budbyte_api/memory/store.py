@@ -444,6 +444,17 @@ async def get(db: AsyncSession, user_id: UUID, memory_id: UUID) -> tuple[Memory,
     return memory, bool(embedded)
 
 
+async def get_many(db: AsyncSession, user_id: UUID, ids: list[UUID]) -> list[tuple[Memory, bool]]:
+    """The active ones among ``ids``, in that order."""
+    result = await db.execute(
+        _light_select().where(
+            Memory.user_id == user_id, Memory.id.in_(ids), Memory.superseded_by.is_(None)
+        )
+    )
+    found = {m.id: (m, bool(embedded)) for m, embedded in result.all()}
+    return [found[i] for i in dict.fromkeys(ids) if i in found]
+
+
 async def list_memories(
     db: AsyncSession,
     user_id: UUID,
@@ -529,6 +540,27 @@ async def delete_memories(db: AsyncSession, user_id: UUID, ids: list[UUID]) -> i
         return 0
     deleted = {r.id for r in (await db.execute(_DELETE_SQL, {"uid": user_id, "ids": ids})).all()}
     return len(deleted & set(ids))
+
+
+_FIRST_SAVED_SQL = text(
+    """WITH RECURSIVE chain AS (
+  SELECT id, created_at FROM memories WHERE user_id = :uid AND id = ANY(:ids)
+  UNION
+  SELECT m.id, m.created_at FROM memories m JOIN chain c ON m.superseded_by = c.id
+  WHERE m.user_id = :uid)
+SELECT min(created_at) FROM chain"""
+)
+
+
+async def first_saved(db: AsyncSession, user_id: UUID, ids: list[UUID]) -> datetime | None:
+    """When the oldest version of any of these was saved, corrected ones included."""
+    return await db.scalar(_FIRST_SAVED_SQL, {"uid": user_id, "ids": ids})
+
+
+async def existing_ids(db: AsyncSession, user_id: UUID, ids: list[UUID]) -> set[UUID]:
+    """The ones still stored, also when a correction replaced them."""
+    found = await db.scalars(select(Memory.id).where(Memory.user_id == user_id, Memory.id.in_(ids)))
+    return set(found)
 
 
 async def missing_embeddings(

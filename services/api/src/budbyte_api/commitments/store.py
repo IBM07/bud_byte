@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import case, delete, func, or_, select, text, tuple_
+from sqlalchemy import and_, case, delete, func, or_, select, text, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -422,16 +422,32 @@ async def defer_nudge(
         await db.flush()
 
 
-async def release_held(db: AsyncSession, user_id: UUID, *, now: datetime) -> list[NudgeEntry]:
+async def release_held(
+    db: AsyncSession, user_id: UUID, *, now: datetime, missed_since: datetime | None = None
+) -> list[NudgeEntry]:
     """Nudges waiting past their own time (quiet hours, a pause, the daily limit): due at once,
-    so sending decides again with the new settings. One that is simply not due yet stays."""
+    so sending decides again with the new settings. One that is simply not due yet stays.
+
+    ``missed_since``: also those left to the next check-in (``fold``) that fell due since then
+    and that the user was never told about."""
+    own_time = func.coalesce(Commitment.snoozed_until, Commitment.due_at)
+    waiting = Commitment.next_nudge_at > now
+    if missed_since is not None:
+        folded = and_(
+            Commitment.next_nudge_at.is_(None),
+            or_(Commitment.snoozed_until.is_not(None), Commitment.due_kind == "datetime"),
+            own_time >= missed_since,
+            own_time > Commitment.created_at,  # not one that was already past when added
+            or_(Commitment.last_nudged_at.is_(None), Commitment.last_nudged_at < own_time),
+        )
+        waiting = or_(waiting, folded)
     rows = await db.scalars(
         select(Commitment)
         .where(
             Commitment.user_id == user_id,
             Commitment.status != "done",
-            Commitment.next_nudge_at > now,
-            func.coalesce(Commitment.snoozed_until, Commitment.due_at) <= now,
+            waiting,
+            own_time <= now,
         )
         .with_for_update()
     )

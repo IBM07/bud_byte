@@ -13,6 +13,8 @@ from uuid import UUID
 import structlog
 
 from budbyte_api import repo
+from budbyte_api.chat.forget import forget_memories
+from budbyte_api.chat.service import TurnBusy
 from budbyte_api.memory.profile import ProposalNotFound, StaleProposal, VersionConflict
 from budbyte_api.models import User
 from budbyte_api.queue import Job
@@ -20,6 +22,7 @@ from budbyte_api.telegram.cards import where_card
 from budbyte_api.telegram.text import TG_MESSAGE_LIMIT
 
 if TYPE_CHECKING:  # commands imports this module, so a runtime import would be circular
+    from budbyte_api.chat.service import ChatService
     from budbyte_api.memory.service import MemoryService
     from budbyte_api.telegram.commands import SessionScope
 
@@ -36,6 +39,7 @@ EMPTY_PROFILE = "Your profile is empty. Tell me about yourself and I'll suggest 
 FORGET_HELP = "Tell me what to forget, e.g. 'forget my old address'."
 FORGOTTEN = "Forgotten ✅"
 GONE = "That was already gone."
+BUSY = "I'm still answering you. Tap again in a moment."
 KEPT = "Okay, I'll keep it."
 APPLIED = "Profile updated ✅"
 DISMISSED = "Okay, I won't change your profile."
@@ -101,7 +105,7 @@ class Press:
     line: str
     keep_reply: bool = False  # forget / keep extend the buddy's reply instead of replacing it
     drop: str | None = None  # callback_data of the one button to remove, or "*" for all
-    label: str = ""
+    retry: bool = False  # nothing happened: leave the message and its buttons as they are
 
 
 def _forgotten(label: str) -> str:
@@ -122,7 +126,9 @@ def _label_of(job: Job, data: str) -> str:
     return ""
 
 
-async def answer_press(scope: SessionScope, memory: MemoryService, job: Job) -> Press | None:
+async def answer_press(
+    scope: SessionScope, memory: MemoryService, chat: ChatService, job: Job
+) -> Press | None:
     """What to do for a ``mem:`` / ``prof:`` press, or None when it is not ours."""
     data = str(job.get("data") or "")
     if data == KEEP:
@@ -134,7 +140,11 @@ async def answer_press(scope: SessionScope, memory: MemoryService, job: Job) -> 
     if data.startswith(FORGET_PREFIX):
         if user is None or target is None:
             return Press(GONE, keep_reply=True, drop=data)
-        if await memory.forget(user.id, [target]):
+        try:
+            count = await forget_memories(chat, memory, user.id, [target])
+        except TurnBusy:
+            return Press(BUSY, retry=True)
+        if count:
             return Press(_forgotten(_label_of(job, data)), keep_reply=True, drop=data)
         return Press(GONE, keep_reply=True, drop=data)
     if user is None or target is None:

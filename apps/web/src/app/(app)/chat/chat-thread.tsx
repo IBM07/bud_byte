@@ -20,6 +20,7 @@ import type { ChatAction, ChatChip, ChatMessage, LlmTier } from "@/lib/data/type
 import { formatDay, formatTime } from "@/lib/format";
 import { LLM_TIERS } from "@/lib/llm-tier";
 import { duration, spring } from "@/lib/motion";
+import { withoutBold } from "@/lib/plain-text";
 import { dueText, type Editable } from "@/lib/todos";
 
 const SUGGESTIONS = ["Remind me to call the dentist", "Where was I?", "Sam prefers tea after 4 pm"];
@@ -360,7 +361,7 @@ function Message({
       <LogoMark className="mt-0.5 size-7 shrink-0" />
       <div className="flex min-w-0 flex-col gap-2">
         <span className="sr-only">BudByte:</span>
-        <p className="whitespace-pre-line text-[1.0625rem]">{msg.text}</p>
+        <p className="whitespace-pre-line text-[1.0625rem]">{withoutBold(msg.text)}</p>
         {msg.chips && msg.chips.length > 0 && (
           <ul className="flex flex-wrap gap-2" aria-label="To-dos BudByte added">
             {msg.chips.map((chip, i) => (
@@ -398,7 +399,7 @@ function Message({
  */
 function ForgetAction({ action }: { action: ChatAction }) {
   const toast = useToast();
-  const [phase, setPhase] = useState<"idle" | "forgotten" | "kept">("idle");
+  const [phase, setPhase] = useState<"idle" | "forgotten" | "kept">(action.done ? "forgotten" : "idle");
 
   const forget = async () => {
     setPhase("forgotten");

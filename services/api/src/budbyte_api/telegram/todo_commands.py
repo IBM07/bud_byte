@@ -81,7 +81,7 @@ def todos_text(rows: Sequence[Commitment], now: datetime, tz: str) -> tuple[str,
         lines.append(_line(row, now, tz))
     if len(grouped) > len(shown):
         lines += ["", MORE.format(n=len(grouped) - len(shown))]
-    return "\n".join(lines), checkin_buttons([row for _, row in shown], None)
+    return "\n".join(lines), checkin_buttons([row for _, row in shown], None, now=now, tz=tz)
 
 
 def _clock(value: str) -> str:

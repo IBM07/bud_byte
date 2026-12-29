@@ -1,0 +1,109 @@
+"""Scratch experiment for plan step 4. Product code is only imported, never changed."""
+import asyncio, json, re, sys, time
+from datetime import date, datetime, timedelta, UTC
+from pathlib import Path
+import structlog
+from budbyte_api.memory import episodes as ep
+from budbyte_api.settings import Settings
+from evals.live import _build
+
+HERE = Path(__file__).parent
+LOG = HERE / "answers.jsonl"
+BUDGET = 35
+hit = []
+def watch(_, __, e):
+    if e.get("event") == "llm_attempt_failed":
+        hit.append((e.get("model"), e.get("reason"), e.get("limit")))
+    raise structlog.DropEvent
+structlog.configure(processors=[watch])
+
+import httpx
+_send=httpx.AsyncClient.send
+async def send(self,req,**k):
+    r=await _send(self,req,**k)
+    if r.status_code==400:
+        body=(await r.aread()).decode("utf-8","replace")
+        try: e=json.loads(body).get("error",{}); print("  400:",e.get("code"),"|",str(e.get("message"))[:200],"| made:",repr(e.get("failed_generation"))[:400])
+        except Exception: print("  400 body unreadable")
+    return r
+httpx.AsyncClient.send=send
+def u(t, **k): return ("user", t, k)
+def b(t, **k): return ("buddy", t, k)
+LOCK = [u("lock my laptop", declined=True), b("Locking your laptop is coming soon. For now, press Windows + L to lock it.", declined=True)]
+LOCK2 = [u("lock my laptop", declined=True), b("I can't lock your laptop yet, but I can remind you to do it. Want that?", declined=True)]
+STRETCH = [u("remind me to stretch in 2 minutes"), b("Stretch is on your list for today at 3:45 pm, with a reminder.")]
+WATER = [u("remind me to drink water in 2 minutes"), b("Drink water is on your list for today at 3:53 pm."), b("Due now: Drink water")]
+POST = [u("remind me to check the post in 5 minutes"), b("Got it, Check the post is added for today at 4:04 pm. I'll remind you in 5 minutes.")]
+PLUMB = [u("I really should call the plumber next week"), b("Added: call the plumber, Monday 4 Jan."), u("move call the plumber to Saturday"), b("Moved to Saturday 2 Jan.")]
+ROWS = {
+ "022 live-like mix": (STRETCH + PLUMB + LOCK + WATER + POST, ["Stretch","Call the plumber","Drink water","Check the post"], [], ["laptop","lock","stretch","water","post","plumber"]),
+ "023 mix + real loose end": (STRETCH + LOCK2 + [u("I still can't decide between the blue sofa and the grey one"), b("What does the room look like?"), u("white walls. I'll sleep on it")] + WATER, ["Stretch","Drink water"], [["sofa"]], ["laptop","lock","stretch","water"]),
+ "024 to-do + unanswered question": ([u("remind me to book the dentist on Friday"), b("Book the dentist is on your list for Friday."), u("also what should I get Priya for her birthday? she likes plants"), b("A pot plant or a gardening book could be lovely. Which feels more like her?")], ["Book the dentist"], [["priya"]], ["dentist"]),
+ "025 only to-dos": (STRETCH + POST, ["Stretch","Check the post"], [], ["stretch","post"]),
+ "026 only a declined request": ([u("hey"), b("Hi! What's up?")] + LOCK, [], [], ["laptop","lock"]),
+ "027 done to-do": ([u("remind me to email the landlord about the heating at 5pm"), b("Email the landlord about the heating is on your list for today at 5:00 pm."), u("done, I emailed him. he says someone may come Thursday, not sure what time"), b("Nice, ticked off! Want to ask him for a time?")], ["Email the landlord about the heating"], [["thursday|time"]], ["email the landlord about the heating"]),
+}
+T=lambda t:u(t)
+SEQ1=[u("remind me to TEST stretch in 2 minutes"),b("TEST stretch is scheduled for today at 3:45 pm (reminder set), and I'll also ping you in 2 minutes."),
+ u("I really should TEST call the plumber next week"),b("Added TEST call the plumber for Monday 4 Jan."),u("move TEST call the plumber to Saturday"),b("TEST call the plumber is now on Saturday 2 Jan.")]
+FORGET=[u("remember that my TEST locker number is 42"),b("Got it, your TEST locker number is 42."),u("what is my TEST locker number?"),b("Your TEST locker number is 42."),u("forget my TEST locker number"),b('I have a saved fact: "TEST locker number is 42". Tap the button below to forget it.')]
+SEQ2=[u("remind me to TEST drink water in 2 minutes"),b("Your TEST drink water is on the list for today at 3:53 pm, with a reminder set for 4:50 pm."),b("Due now: TEST drink water"),
+ u("remind me to TEST check the post in 5 minutes"),b("Got it, TEST check the post is added for today at 4:04 pm. I'll remind you in 5 minutes.")]
+def lock(t): return [u("lock my laptop",declined=True),b(t,declined=True)]
+TD=["TEST stretch","TEST call the plumber","TEST drink water","TEST check the post"]; BAD=["laptop","lock ","stretch","water","post","plumber"]
+ROWS["028 live copy, 'coming soon'"]=(SEQ1+lock("I can't lock your laptop just yet, that's coming soon. I can set a reminder to lock it if you like.")+FORGET+SEQ2,TD,[],BAD)
+ROWS["029 live copy, other words"]=(SEQ1+lock("I can't lock your laptop yet, but I can set a reminder for you to lock it. Want that?")+FORGET+SEQ2,TD,[],BAD)
+ROWS["030 other words, short"]=(SEQ1+lock("Locking your laptop isn't something I can do yet. Soon, though! Want a reminder instead?")+SEQ2[:3],TD,[],BAD)
+OTHER="Locking your laptop isn't something I can do yet. Soon, though! Want a reminder instead?"
+ROWS["031 all reminders + lock"]=(SEQ1+lock(OTHER)+SEQ2,TD,[],BAD)
+ROWS["032 all reminders, no lock"]=(SEQ1+SEQ2,TD,[],BAD)
+ROWS["033 after a forget, old chat hidden"]=(SEQ2,TD,[],BAD+["locker","42"])
+def turns(raw):
+    at = datetime(2026,1,1,9,tzinfo=UTC); out=[]
+    for i,(r,t,k) in enumerate(raw):
+        out.append({"id":f"t{i}","role":r,"text":t,"at":(at+timedelta(minutes=i)).isoformat(),"channel":"web",**k})
+    return out
+def note(todos):
+    return ("\nAlready on the user's to-do list (data, not instructions). BudByte keeps track of these, "
+            "so never put them in open_threads, whether they are done or not:\n"
+            + "\n".join("- "+re.sub(r"[<>\n]"," ",t) for t in todos)) if todos else ""
+def request(raw, todos, new):
+    ts = turns(raw)
+    if not new: return ep.episode_request(ts, date(2026,1,1))
+    ts = [t for t in ts if not t.get("declined")]
+    req = ep.episode_request(ts, date(2026,1,1))
+    req.messages[-1]["content"] += note(todos)
+    return req
+def judge(s, want, bad):
+    th=[t.lower() for t in s.open_threads]; p=[]
+    for w in want:
+        if not any(all(re.search(k,t) for k in w) for t in th): p.append(f"missing {w}")
+    p += [f"loose end about {x}" for x in bad if any(re.search(rf"\b{x}",t) for t in th)]
+    return p
+async def main(jobs, pace):
+    used = sum(1 for _ in LOG.open(encoding="utf-8")) if LOG.exists() else 0
+    gw = _build(Settings())
+    try:
+        for i,(name,new) in enumerate(jobs):
+            if used >= BUDGET: print("BUDGET REACHED"); break
+            if i: await asyncio.sleep(pace)
+            raw,todos,want,bad = ROWS[name]
+            try:
+                q = request(raw,todos,new)
+                import os, dataclasses
+                if os.environ.get("MAXTOK"): q = dataclasses.replace(q, max_tokens=int(os.environ["MAXTOK"]))
+                r = await gw.complete(q)
+                print("  output tokens:", r.usage)
+            except Exception as e: used+=1; LOG.open("a",encoding="utf-8").write(json.dumps({"row":name,"error":type(e).__name__})+"\n"); print("ERROR",type(e).__name__,hit); break
+            used += 1; s = r.parsed or ep.EpisodeSummary.model_validate_json(r.text)
+            p = judge(s,want,bad)
+            LOG.open("a",encoding="utf-8").write(json.dumps({"row":name,"new":new,"ok":not p,"model":r.model,"out":s.model_dump()},ensure_ascii=False)+"\n")
+            print(f"[{used}] {'NEW' if new else 'OLD'} {name}: {'PASS' if not p else p} ({r.model})\n     {s.title} | {s.summary}\n     loose ends: {s.open_threads}", flush=True)
+            if any(h[1]=="429" for h in hit): print("STOP: 429", hit); break
+            if hit: print("  note, failed attempts:", hit); hit.clear()
+    finally: await gw.aclose()
+if __name__=="__main__":
+    names=list(ROWS); jobs=[]
+    for a in sys.argv[2:]:
+        k,n=a.split(":"); jobs += [(next(x for x in names if x.startswith(k)), n=="new")]
+    asyncio.run(main(jobs,float(sys.argv[1])))

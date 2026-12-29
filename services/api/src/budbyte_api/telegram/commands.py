@@ -20,11 +20,12 @@ from budbyte_api.commitments.service import CommitmentService
 from budbyte_api.queue import Job
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
-from budbyte_api.telegram import memory_buttons, todo_buttons, todo_commands
+from budbyte_api.telegram import account_commands, memory_buttons, todo_buttons, todo_commands
 from budbyte_api.telegram.client import TelegramClient, TelegramError
 from budbyte_api.telegram.text import split_message
 
 if TYPE_CHECKING:
+    from budbyte_api.chat.service import ChatService
     from budbyte_api.memory.service import MemoryService
 
 log = structlog.get_logger()
@@ -73,11 +74,15 @@ class CommandContext:
     session_scope: SessionScope | None = None
     db_now: DbNow | None = None
     memory: MemoryService | None = None
+    chat: ChatService | None = None
 
 
 async def handle_command(ctx: CommandContext, job: Job) -> bool:
     """Handle a command message. True if it was one (the caller must not chat about it)."""
     text = str(job.get("text") or "").strip()
+    if account_commands.confirms_delete(job):
+        await _account_command(ctx, account_commands.confirm_delete, job)
+        return True
     if not text.startswith("/"):
         return False
     head, _, rest = text.partition(" ")
@@ -99,10 +104,30 @@ async def handle_command(ctx: CommandContext, job: Job) -> bool:
     if command in ("/where", "/profile"):
         await _memory_command(ctx, command, chat_id, int(job.get("from_id") or chat_id))
         return True
+    if command == "/export":
+        await _account_command(ctx, account_commands.send_export, job)
+        return True
+    if command == "/deleteaccount":
+        await _account_command(ctx, account_commands.ask_delete, job)
+        return True
     if command in ("/todos", "/nudges", "/timezone"):
         await _todo_command(ctx, command, " ".join(rest.split()), job, chat_id)
         return True
     return False
+
+
+async def _account_command(
+    ctx: CommandContext,
+    run: Callable[[CommandContext, Job, int], Awaitable[str | None]],
+    job: Job,
+) -> None:
+    chat_id = int(job["chat_id"])
+    if ctx.session_scope is None or ctx.chat is None:
+        await ctx.tg.send_message(chat_id, DB_DOWN)
+        return
+    answer = await run(ctx, job, chat_id)
+    if answer is not None:
+        await ctx.tg.send_message(chat_id, answer)
 
 
 async def _todo_command(
@@ -265,11 +290,14 @@ async def handle_callback(ctx: CommandContext, job: Job) -> None:
 
 
 async def _memory_press(ctx: CommandContext, job: Job, chat_id: int) -> None:
-    if ctx.memory is None or ctx.session_scope is None:
+    if ctx.memory is None or ctx.chat is None or ctx.session_scope is None:
         await ctx.tg.send_message(chat_id, DB_DOWN)
         return
-    press = await memory_buttons.answer_press(ctx.session_scope, ctx.memory, job)
+    press = await memory_buttons.answer_press(ctx.session_scope, ctx.memory, ctx.chat, job)
     if press is None:
+        return
+    if press.retry:
+        await ctx.tg.send_message(chat_id, press.line)
         return
     await _apply_edit(ctx, job, chat_id, memory_buttons.compose_edit(job, press), press.line)
 

@@ -103,7 +103,10 @@ async def _run(gw: Gw, todos: FakeTodos | None, text: str = "x", **kw: Any) -> t
     # To-do chips come from the database, so they are never frozen into the chat thread.
     assert all("actions" not in t for t in await history(graph, USER))
     # The note about the list is in the last user turn, the rest in the system prompt.
-    sent = gw.by_task("agent")[-1].messages
+    asked = gw.by_task("agent")
+    if not asked:  # code wrote the reply
+        return events[-1], ""
+    sent = asked[-1].messages
     return events[-1], sent[0]["content"] + "\n\n" + sent[-1]["content"]
 
 
@@ -133,27 +136,7 @@ async def test_adding_confirms_the_facts_and_offers_undo() -> None:
             NudgePrefs(),
             "today 2:00 pm (reminder set)",
         ),
-        (
-            ParsedItem(op="create", title="Call", time="23:00"),
-            NudgePrefs(),
-            "today 11:00 pm (reminder set, but it comes tomorrow 8:00 am because of quiet hours)",
-        ),
-        (
-            ParsedItem(op="create", title="Call", time="14:00"),
-            NudgePrefs(paused_until=NOW + timedelta(hours=9)),
-            "today 2:00 pm (nudges are paused, so it comes in the next daily check-in)",
-        ),
-        (
-            ParsedItem(op="create", title="Call", time="14:00"),
-            NudgePrefs(paused_until=NOW + timedelta(hours=9), checkin_enabled=False),
-            "today 2:00 pm (nudges are paused, so the reminder comes today 7:00 pm)",
-        ),
         (ParsedItem(op="create", title="Call", date="2026-01-02"), NudgePrefs(), "tomorrow\n"),
-        (  # "Pause until tomorrow" ends at midnight, inside quiet hours: the later end counts.
-            ParsedItem(op="create", title="Call", time="14:00"),
-            NudgePrefs(paused_until=datetime(2026, 1, 2, tzinfo=UTC), checkin_enabled=False),
-            "today 2:00 pm (nudges are paused, so the reminder comes tomorrow 8:00 am)\n",
-        ),
         # Saved, but the settings could not be read: promise nothing about the reminder.
         (ParsedItem(op="create", title="Call", time="14:00"), OSError(), "today 2:00 pm\n"),
     ],
@@ -167,10 +150,89 @@ async def test_the_note_says_when_the_reminder_really_comes(
     assert f"- Added: Call · {line}" in system
 
 
+@pytest.mark.parametrize(
+    ("time", "prefs", "line"),
+    [
+        (
+            "23:00",
+            NudgePrefs(),
+            "today 11:00 pm (reminder set, but it comes tomorrow 8:00 am because of quiet hours)",
+        ),
+        (
+            "14:00",
+            NudgePrefs(paused_until=NOW + timedelta(hours=9)),
+            "today 2:00 pm (nudges are paused, so it comes when you resume them, or in the next "
+            "daily check-in)",
+        ),
+        (
+            "14:00",
+            NudgePrefs(paused_until=NOW + timedelta(hours=9), checkin_enabled=False),
+            "today 2:00 pm (nudges are paused, so it comes when you resume them, or today 7:00 pm)",
+        ),
+        (  # "Pause until tomorrow" ends at midnight, inside quiet hours: the later end counts.
+            "14:00",
+            NudgePrefs(paused_until=datetime(2026, 1, 2, tzinfo=UTC), checkin_enabled=False),
+            "today 2:00 pm (nudges are paused, so it comes when you resume them, or tomorrow "
+            "8:00 am)",
+        ),
+    ],
+)
+async def test_a_held_reminder_is_confirmed_by_code(
+    time: str, prefs: NudgePrefs, line: str
+) -> None:
+    """Issues 19 and 23: the model named the right time, then promised "in 2 minutes" too."""
+    gw, todos = Gw(ParsedItem(op="create", title="Call", time=time)), FakeTodos()
+    todos.prefs = prefs
+    gw.replies = [["Added! I've also set a reminder for you in 2 minutes."]]
+    done, _ = await _run(gw, todos)
+    assert done.text == f"Got it. Added: Call · {line}"
+    assert gw.by_task("agent") == []
+    assert len(done.actions) == 1
+
+
+async def test_in_two_minutes_during_quiet_hours() -> None:
+    gw, todos = Gw(ParsedItem(op="create", title="Stretch", in_minutes=2)), FakeTodos()
+    todos.prefs = NudgePrefs(quiet_start="09:00", quiet_end="12:00")
+    done, _ = await _run(gw, todos)
+    assert "10:02 am (reminder set, but it comes today 12:00 pm because of quiet" in done.text
+
+
+async def test_a_held_reminder_next_to_a_failed_change_reports_both() -> None:
+    gw = Gw(
+        ParsedItem(op="create", title="Call", time="23:00"),
+        ParsedItem(op="complete", target=None),
+    )
+    done, _ = await _run(gw, FakeTodos())
+    assert done.text.startswith("Here's what happened:\nAdded: Call")
+    assert "\nNot changed: could not tell which to-do was meant" in done.text
+
+
+async def test_a_second_promise_is_replaced() -> None:
+    gw = Gw(ParsedItem(op="create", title="Stretch", in_minutes=2))
+    gw.replies = [["Stretch added with a reminder, and I'll ", "ping you again in 2 minutes."]]
+    done, _ = await _run(gw, FakeTodos())
+    assert done.text == "Got it. Added: Stretch · today 10:02 am (reminder set)"
+
+
 async def test_a_move_says_the_reminder_moved_too() -> None:
     sam = todo("Call Sam", NOW.replace(hour=15), "datetime")
     _, system = await _run(Gw(ParsedItem(op="reschedule", target=1, time="16:00")), FakeTodos(sam))
     assert "- Moved: Call Sam · today 4:00 pm (reminder set)" in system
+
+
+async def test_the_saved_reply_names_its_todos_for_the_summary() -> None:
+    sam = todo("Call Sam", NOW.replace(hour=15), "datetime")
+    gw = Gw(
+        ParsedItem(op="create", title="Stretch", in_minutes=2),
+        ParsedItem(op="cancel", target=1),
+        ParsedItem(op="complete", target=None),
+    )
+    graph = build_graph(
+        gw, InMemorySaver(), canary=CANARY, clock=lambda: NOW, todos=cast(Any, FakeTodos(sam))
+    )
+    async for _ in run_turn(graph, user_id=USER, channel="web", text="x"):
+        pass
+    assert (await history(graph, USER))[-1].get("todos") == ["Stretch", "Call Sam"]
 
 
 async def test_a_reply_that_denies_the_change_is_replaced() -> None:

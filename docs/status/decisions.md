@@ -2,6 +2,8 @@
 
 Newest first. Architecture decisions with long-term weight also get an ADR in `docs/adr/`.
 
+- **2026-12-29** Owner: forgotten messages stay on screen, but no AI reads them any more. Export and account deletion are built now, not promised.
+- **2026-12-29** Owner: evals must pass on the backup models too, so a recording may go on when the main model hits its limit.
 - **2026-12-28** Owner: the landing page calls BudByte "an early version" and its buttons say "Try BudByte" (replaces "Try the preview").
 - **2026-12-28** No extra provider accounts to get more free quota, neither for the live app nor for evals: Groq's AI policy forbids it, and a ban would stop the live app. More models on the same account instead. Details: [../open-work/02-ai-providers-and-quota.md](../open-work/02-ai-providers-and-quota.md).
 - **2026-12-27** Phase 4 build: to-dos said in passing come out of the memory extraction call, so they cost nothing extra. Nudges are written from templates, not by a model. Chat history looks to-dos up instead of storing them. The fake approvals count is hidden until Phase 6. Details: [../commitments/README.md](../commitments/README.md).

@@ -135,7 +135,7 @@ export function Onboarding({ telegram: tg, nudges }: { telegram: TelegramInfo; n
                 {bot && (
                   <div className="mt-5">
                     <Button asChild variant="secondary">
-                      <a href={`https://t.me/${bot}?start=hello`} target="_blank" rel="noopener noreferrer">
+                      <a href={`https://telegram.me/${bot}?start=hello`} target="_blank" rel="noopener noreferrer">
                         <Send aria-hidden="true" />
                         Send /start to the bot
                       </a>

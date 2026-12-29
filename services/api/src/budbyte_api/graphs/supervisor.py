@@ -26,6 +26,7 @@ from budbyte_api.graphs.state import (
     TurnDelta,
     TurnDone,
     TurnEvent,
+    readable,
 )
 from budbyte_api.llm.types import (
     AllProvidersFailed,
@@ -101,7 +102,7 @@ def make_supervisor_node(gateway: LLMGateway, *, clock: Callable[[], datetime]) 
             "at": clock().isoformat(),
             "channel": incoming["channel"],
         }
-        history = state.get("messages", [])
+        history = readable(state.get("messages", []), state.get("forgotten_at"))
         user_id = (config.get("configurable") or {}).get("user_id")
         route: Route | None = None
         failure: Failure | None = None
@@ -261,7 +262,27 @@ async def append_turn(graph: Graph, user_id: str, turn: Turn) -> None:
     await graph.aupdate_state(config, {"messages": [turn]}, as_node="companion")
 
 
-async def history(graph: Graph, user_id: str, limit: int = 50) -> list[Turn]:
+async def hide_history(graph: Graph, user_id: str, at: datetime) -> None:
+    """No AI reads the messages up to ``at`` any more. The caller holds the user's turn lock."""
+    config = thread_config(user_id)
+    snapshot = await graph.aget_state(config)
+    if snapshot.values:  # nothing was said yet: nothing to hide
+        await graph.aupdate_state(config, {"forgotten_at": at.isoformat()}, as_node="companion")
+
+
+async def delete_thread(graph: Graph, user_id: str) -> None:
+    """Erase the whole conversation. The caller holds the user's turn lock."""
+    saver = cast("BaseCheckpointSaver[Any] | None", cast(Any, graph).checkpointer)
+    if saver is not None:
+        await saver.adelete_thread(f"user:{user_id}")
+
+
+async def history(
+    graph: Graph, user_id: str, limit: int = 50, *, readable_only: bool = False
+) -> list[Turn]:
+    """The newest turns. ``readable_only``: just the ones an AI may still read."""
     snapshot = await graph.aget_state(thread_config(user_id))
     messages: list[Turn] = snapshot.values.get("messages", []) if snapshot.values else []
+    if readable_only:
+        messages = readable(messages, snapshot.values.get("forgotten_at"))
     return messages[-limit:] if limit > 0 else []

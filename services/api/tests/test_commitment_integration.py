@@ -24,6 +24,7 @@ from budbyte_api.commitments.types import (
     RepeatRule,
 )
 from budbyte_api.db import make_engine, session_factory
+from budbyte_api.memory.episodes import PgEpisodeStore
 from budbyte_api.memory.store import decode_cursor
 from budbyte_api.migrate import run_migrations
 from budbyte_api.models import Commitment
@@ -284,6 +285,35 @@ async def test_only_nudges_past_their_own_time_are_released(env: Env) -> None:
     kept = await env.fetch(meant.id)
     assert kept is not None
     assert kept.next_nudge_at == until
+
+
+async def test_resuming_brings_back_what_the_pause_folded_away(env: Env) -> None:
+    """Issue 30: a folded nudge has no time any more, so it must be found by its due time."""
+    since, now = DUE - timedelta(hours=9), DUE + timedelta(minutes=20)
+    missed, _ = await env.add("missed", due_at=DUE, due_kind="datetime")
+    told, _ = await env.add("told", due_at=DUE - timedelta(minutes=5), due_kind="datetime")
+    older, _ = await env.add("older", due_at=since - timedelta(hours=1), due_kind="datetime")
+    dated, _ = await env.add("dated", due_at=since, due_kind="date")
+    finished, _ = await env.add("finished", due_at=DUE, due_kind="datetime")
+    async with env.sessions() as db, db.begin():
+        for row in (missed, told, older, dated, finished):
+            await store.fold(db, env.user, row.id)
+        await store.mark_nudged(db, env.user, [told.id], now=DUE)
+        await store.complete(db, env.user, finished.id, now=DUE, tz="UTC")
+    async with env.sessions() as db, db.begin():
+        assert await store.release_held(db, env.user, now=now) == []
+        entries = await store.release_held(db, env.user, now=now, missed_since=since)
+    assert [(e.commitment_id, e.at) for e in entries] == [(missed.id, now)]
+
+
+async def test_a_summary_finds_the_todos_its_messages_added(env: Env) -> None:
+    stretch, _ = await env.add("stretch", source_message_id="m1")
+    await env.add("other chat", source_message_id="m2")
+    async with env.sessions() as db, db.begin():
+        await store.complete(db, env.user, stretch.id, now=DUE, tz="UTC")
+    episodes = PgEpisodeStore(env.sessions)
+    assert await episodes.todo_titles(env.user, ["m1", "m3"]) == ["stretch"]
+    assert await episodes.todo_titles(env.other, ["m1"]) == []
 
 
 async def test_a_change_during_a_reconcile_is_not_overwritten(

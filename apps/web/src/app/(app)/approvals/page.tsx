@@ -14,7 +14,7 @@ export default function ApprovalsPage() {
     <>
       <PageHeader
         title="Approvals"
-        description="BudByte asks before it does anything on your computer. Nothing happens until you approve, and unanswered requests expire after 15 minutes."
+        description="Coming later, with the desktop app. BudByte will ask here before it does anything on your computer, and nothing happens until you approve."
       />
       <Suspense fallback={<ApprovalsSkeleton />}>
         <ApprovalsContent />

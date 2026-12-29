@@ -579,6 +579,20 @@
         "title": "CommitmentPatched",
         "type": "object"
       },
+      "DeleteAccountIn": {
+        "properties": {
+          "phrase": {
+            "maxLength": 100,
+            "title": "Phrase",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phrase"
+        ],
+        "title": "DeleteAccountIn",
+        "type": "object"
+      },
       "EpisodeOut": {
         "properties": {
           "channels": {
@@ -645,6 +659,11 @@
       "ForgetActionOut": {
         "description": "A button that forgets one memory; the client confirms it.",
         "properties": {
+          "done": {
+            "default": false,
+            "title": "Done",
+            "type": "boolean"
+          },
           "label": {
             "title": "Label",
             "type": "string"
@@ -2278,6 +2297,60 @@
         ]
       }
     },
+    "/me/delete": {
+      "post": {
+        "operationId": "delete_me_me_delete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "A reply is being written; nothing was deleted."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Me",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/me/export": {
+      "get": {
+        "operationId": "export_data_me_export_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {}
+            },
+            "description": "A zip of all your data."
+          }
+        },
+        "summary": "Export Data",
+        "tags": [
+          "account"
+        ]
+      }
+    },
     "/memories": {
       "get": {
         "operationId": "list_memories_memories_get",
@@ -2463,6 +2536,7 @@
     },
     "/memories/{memory_id}": {
       "delete": {
+        "description": "``later``: nobody is left to try again (the page is closing), so the worker does it.",
         "operationId": "delete_memory_memories__memory_id__delete",
         "parameters": [
           {
@@ -2474,11 +2548,27 @@
               "title": "Memory Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "later",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Later",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
+          "202": {
+            "description": "A reply is being written; the memory is deleted right after it."
+          },
           "204": {
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "A reply is being written; nothing was deleted."
           },
           "422": {
             "content": {

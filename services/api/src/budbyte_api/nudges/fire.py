@@ -271,6 +271,6 @@ async def _send_checkin(
         log.info("checkin.skipped", reason="nothing_to_say")
         return None
     ids = [row.id for row in due] + ([quiet.id] if quiet is not None else [])
-    sent = await _deliver(ctx, key, chat_id, text, checkin_buttons(due, quiet), ids)
+    sent = await _deliver(ctx, key, chat_id, text, checkin_buttons(due, quiet, now=now, tz=tz), ids)
     log.info("checkin.sent", channel=sent.channel, items=len(ids))
     return sent

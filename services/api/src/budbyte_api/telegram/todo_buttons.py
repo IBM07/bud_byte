@@ -5,6 +5,7 @@ a forwarded button cannot touch anyone else's to-dos. Titles are never logged.""
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING, Any
@@ -65,12 +66,25 @@ def added_buttons(added: Sequence[tuple[UUID, str]]) -> Buttons:
     ]
 
 
-def _label(title: str) -> str:
-    return title if len(title) <= LABEL_CHARS else title[: LABEL_CHARS - 1].rstrip() + "…"
+def _label(title: str, limit: int = LABEL_CHARS) -> str:
+    return title if len(title) <= limit else title[: limit - 1].rstrip() + "…"
 
 
-def checkin_buttons(due: Sequence[Commitment], quiet: Commitment | None) -> Buttons:
-    rows: Buttons = [[(f"✅ {_label(row.title)}", _data(DONE, row.id))] for row in due]
+def checkin_buttons(
+    due: Sequence[Commitment], quiet: Commitment | None, *, now: datetime, tz: str
+) -> Buttons:
+    seen = Counter(_label(row.title).casefold() for row in due)
+
+    def name(row: Commitment) -> str:
+        """The title, with its time when another button would read the same."""
+        at = row.snoozed_until if row.status == "snoozed" else row.due_at
+        if at is None or seen[_label(row.title).casefold()] < 2:
+            return _label(row.title)
+        kind = "datetime" if row.status == "snoozed" else row.due_kind
+        when = when_text(at, kind, now, tz)
+        return f"{_label(row.title, LABEL_CHARS - len(when) - 3)} · {when}"
+
+    rows: Buttons = [[(f"✅ {name(row)}", _data(DONE, row.id))] for row in due]
     if quiet is not None:
         rows.append(
             [

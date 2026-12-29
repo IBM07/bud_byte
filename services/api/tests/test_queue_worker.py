@@ -134,7 +134,11 @@ async def test_rescan_finds_a_job_whose_wake_token_was_lost(
 
 def _ctx(tg: TelegramClient, db_now: Any, keys: RedisKeys) -> CommandContext:
     return CommandContext(
-        tg=tg, redis=None, keys=keys, settings=Settings(environment="test"), db_now=db_now
+        tg=tg,
+        redis=fakeredis.FakeAsyncRedis(),
+        keys=keys,
+        settings=Settings(environment="test"),
+        db_now=db_now,
     )
 
 

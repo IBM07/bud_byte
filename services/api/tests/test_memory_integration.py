@@ -450,7 +450,14 @@ async def test_delete_also_removes_older_versions_so_they_cannot_resurface(env: 
             vectors=[None],
             now=NOW,
         )
+        old_row = await db.get(Memory, old)
+        assert old_row is not None
+        old_row.created_at = NOW - timedelta(days=60)
+        await db.flush()
+        assert await ms.first_saved(db, env.user, [out.id]) == NOW - timedelta(days=60)
+        assert await ms.existing_ids(db, env.user, [old, out.id, uuid.uuid4()]) == {old, out.id}
         assert await ms.delete_memories(db, env.user, [out.id]) == 1
+        assert await ms.first_saved(db, env.user, [out.id]) is None
     async with env.sessions() as db:
         left = (await db.execute(select(Memory.id).where(Memory.user_id == env.user))).all()
     assert left == []
@@ -529,7 +536,10 @@ async def test_service_add_recall_edit_list_forget(env: Env) -> None:
     assert [r.id for r in rows] == [added.id]
     assert cursor is None
 
+    assert [m.id for m in await svc.find(env.user, [uuid.uuid4(), added.id])] == [added.id]
+    assert await svc.find(uuid.uuid4(), [added.id]) == []  # someone else's
     assert await svc.forget(env.user, [added.id]) == 1
+    assert await svc.find(env.user, [added.id]) == []
     assert await svc.recall(env.user, "wifi password", k=5) == []
 
 
@@ -1061,3 +1071,23 @@ async def test_supersede_that_finds_the_same_text_active_still_retires_the_untru
     assert out.id == keep
     assert (await _row(env, near)).superseded_by == keep
     assert (await _row(env, keep)).superseded_by is None
+
+
+async def test_dropping_summaries_empties_only_recent_chats_of_this_user(env: Env) -> None:
+    store = PgEpisodeStore(env.sessions)
+    async with store.tx() as tx:
+        episode = await tx.insert_open(env.user, at=NOW, channel="web", message_id="m1")
+    await store.save_summary(
+        env.user, episode, title="T", summary="S", open_threads=["x"], summarized_for="m1"
+    )
+    await store.drop_summaries(uuid.uuid4(), since=NOW)
+    await store.drop_summaries(env.user, since=NOW + timedelta(seconds=1))
+    kept = await store.find(env.user, episode)
+    assert kept is not None
+    assert kept.summary == "S"
+    await store.drop_summaries(env.user, since=NOW)
+    dropped = await store.find(env.user, episode)
+    assert dropped is not None
+    assert (dropped.title, dropped.summary, dropped.open_threads, dropped.summarized_for) == (
+        None, None, [], None,
+    )  # fmt: skip

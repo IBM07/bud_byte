@@ -86,6 +86,10 @@ class FakeEpisodes:
     def __init__(self) -> None:
         self.cards: dict[UUID, EpisodeCard] = {}
         self.calls: list[UUID] = []
+        self.dropped: list[UUID] = []
+
+    async def drop_summaries(self, user_id: UUID, *, since: datetime) -> None:
+        self.dropped.append(user_id)
 
     async def where_was_i(self, user_id: UUID, now: datetime) -> EpisodeCard | None:
         self.calls.append(user_id)
@@ -100,6 +104,7 @@ class FakeMemory:
     recalls: list[dict[str, Any]] = field(default_factory=lambda: [])
     list_calls: list[str | None] = field(default_factory=lambda: [])
     list_error: Exception | None = None
+    superseded: set[UUID] = field(default_factory=lambda: set())
 
     def seed(self, user_id: UUID, content: str, *, created_offset: int = 0) -> MemoryView:
         view = MemoryView(
@@ -163,6 +168,16 @@ class FakeMemory:
         )  # fmt: skip
         mine[memory_id] = new
         return new
+
+    async def find(self, user_id: UUID, ids: list[UUID]) -> list[MemoryView]:
+        mine = self.rows.get(user_id, {})
+        return [mine[i] for i in ids if i in mine]
+
+    async def existing(self, user_id: UUID, ids: list[UUID]) -> set[UUID]:
+        return {i for i in ids if i in self.rows.get(user_id, {}) or i in self.superseded}
+
+    async def first_saved(self, user_id: UUID, ids: list[UUID]) -> datetime | None:
+        return min((m.created_at for m in await self.find(user_id, ids)), default=None)
 
     async def forget(self, user_id: UUID, ids: list[UUID]) -> int:
         mine = self.rows.get(user_id, {})

@@ -168,7 +168,7 @@ test.describe("Memory", () => {
   test("leaving the page sends the pending delete", async ({ page }) => {
     await page.goto("/memory");
     await page.getByRole("article", { name: /good printer/ }).getByRole("button", { name: "Forget memory" }).click();
-    const deleted = page.waitForRequest((r) => r.method() === "DELETE" && r.url().endsWith("/api/memories/mem-5"));
+    const deleted = page.waitForRequest((r) => r.method() === "DELETE" && r.url().endsWith("/api/memories/mem-5?later=true"));
     await page.getByRole("navigation", { name: "Main" }).first().getByRole("link", { name: /^Chat/ }).click();
     await deleted;
   });
@@ -186,7 +186,7 @@ test.describe("Memory", () => {
     await page.goto("/memory");
     await page.getByRole("article", { name: /good printer/ }).getByRole("button", { name: "Forget memory" }).click();
     await expect(toasts(page).getByRole("button", { name: "Undo" })).toBeVisible();
-    const deleted = page.waitForRequest((r) => r.method() === "DELETE" && r.url().endsWith("/api/memories/mem-5"));
+    const deleted = page.waitForRequest((r) => r.method() === "DELETE" && r.url().endsWith("/api/memories/mem-5?later=true"));
     // A phone sends the tab to the background: the delete goes out, so Undo can no longer work.
     await page.evaluate(() => {
       Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });

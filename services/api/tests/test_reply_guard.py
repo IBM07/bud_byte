@@ -101,3 +101,18 @@ def test_guard_counts_redactions() -> None:
     guard.flush()
     assert guard.redacted_links == 1
     assert guard.redacted_canary == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("Added **Call Sam** for 6 pm.", "Added Call Sam for 6 pm."),
+        ("**Today:** ***Rent***, **Sam**!", "Today: Rent, Sam!"),
+        ("2**3 is 8 and 5 * 4 is 20", "2**3 is 8 and 5 * 4 is 20"),
+        ("see **evil.example**", f"see {LINK_WORDS}"),
+    ],
+)
+def test_bold_marks_are_taken_out(text: str, shown: str) -> None:
+    assert guard_text(text, None) == shown
+    guard = ReplyGuard(None)
+    assert "".join(guard.feed(c) for c in text) + guard.flush() == shown  # streamed

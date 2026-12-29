@@ -278,7 +278,8 @@ async def test_forget_yields_actions_on_done_and_history() -> None:
     assert (call["k"], call["min_cos"], call["touch"]) == (FORGET_K, FORGET_MIN_COS, False)
     assert done.memory_saved is False
     assert done.memory_mode == "forget"
-    assert "tap the button" in _system(gw)
+    assert gw.by_task("agent") == []  # code writes this reply
+    assert "Tap the button" in done.text
     buddy = (await history(graph, USER))[-1]
     assert buddy["role"] == "buddy"
     assert buddy.get("actions") == [action]

@@ -139,14 +139,13 @@ export function BottomNav() {
 }
 
 /** Mobile top bar: logo only. Keeps the content area calm. */
-export function MobileHeader({ badge }: { badge: React.ReactNode }) {
+export function MobileHeader() {
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-bg/90 px-4 backdrop-blur md:hidden">
+    <header className="sticky top-0 z-30 flex h-14 items-center border-b border-border bg-bg/90 px-4 backdrop-blur md:hidden">
       <Link href="/today" aria-label="BudByte, go to Today" className="inline-flex items-center gap-2 rounded-md">
         <LogoMark className="size-7" />
         <span className="font-display text-lg font-bold">BudByte</span>
       </Link>
-      {badge}
     </header>
   );
 }

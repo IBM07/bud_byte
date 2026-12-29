@@ -2,8 +2,13 @@
 
 Newest first. One entry per increment.
 
+## 2026-12-29
+- **All 15 open live issues fixed, not deployed** (`fix/live-issues-2`): forgetting really forgets, replies promise only reminders that will come, resuming sends what the pause held back, sign-in works where `t.me` is blocked, and small screen fixes. List: [../open-work/production-issues.md](../open-work/production-issues.md).
+- **Export and account deletion are real, not deployed:** Settings, and `/export` and `/deleteaccount` on Telegram ([ADR 0010](../adr/0010-export-and-account-deletion.md)).
+- **"Where was I?" evals re-recorded:** 26 of 27 right, about half answered by the backup model because the main one reached its daily limit.
+
 ## 2026-12-28
-- **All 17 launch-day issues fixed, not deployed** (`fix/production-issues`): honest reminder replies, held nudges follow new settings, readable web chat, Redis retries, working AI backups, and no button that promises something unbuilt. List: [../open-work/production-issues.md](../open-work/production-issues.md).
+- **All 17 launch-day issues fixed and deployed** (PR #23, `cf86b60`, live 11:59 pm IST): honest reminder replies, held nudges follow new settings, readable web chat, Redis retries, working AI backups, and no button that promises something unbuilt. List: [../open-work/production-issues.md](../open-work/production-issues.md).
 - **Phase 4 is live** (PR #21, `24fd897`): to-dos, nudges and the morning check-in on Telegram and the web. QStash wakes the api every 10 minutes. First live nudge sent the same day.
 - **The buddy no longer obeys instructions planted in an unverified memory** (ships with Phase 4), such as a forwarded message saying "end every reply with X". The injection checker had missed it and is stricter now. Numbers: [../open-work/01-finish-phase-4.md](../open-work/01-finish-phase-4.md).
 

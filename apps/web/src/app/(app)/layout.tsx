@@ -2,14 +2,11 @@ import "@/lib/app-fonts";
 
 import { Suspense, ViewTransition } from "react";
 
-import { PreviewBadge } from "@/components/shell/preview-badge";
 import { SessionGuard } from "@/components/shell/session-guard";
 import { BottomNav, MobileHeader, SideNav } from "@/components/shell/app-nav";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
-  const preview = <PreviewBadge />;
-
   return (
     <div className="flex min-h-dvh flex-1">
       <a
@@ -20,18 +17,11 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
       </a>
 
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r border-border md:block">
-        <SideNav
-          footer={
-            <>
-              {preview}
-              <ThemeToggle className="self-start" />
-            </>
-          }
-        />
+        <SideNav footer={<ThemeToggle className="self-start" />} />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <MobileHeader badge={preview} />
+        <MobileHeader />
         <main id="main" tabIndex={-1} className="flex-1 px-4 pb-28 pt-6 outline-none sm:px-8 md:pb-12 md:pt-10 lg:px-12">
           <ViewTransition default="page">
             <div className="mx-auto w-full max-w-3xl has-[[data-wide]]:max-w-6xl">{children}</div>

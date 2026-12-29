@@ -9,6 +9,7 @@ export function memoryError(subject: Subject, status: number, code: string | nul
     if (code === "stale_proposal") return "Your profile changed since BudByte suggested it. Reload to see the latest.";
     if (code === "duplicate" && subject === "todo") return "You already have that to-do for then.";
     if (code === "duplicate") return "You already have a memory that says that.";
+    if (code === "busy") return "BudByte is still answering you. Try again in a moment.";
     if (code === "version_conflict") return "Your profile changed somewhere else. Reload to see the latest.";
     return GENERIC;
   }

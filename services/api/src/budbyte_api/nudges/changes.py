@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from redis.asyncio import Redis
@@ -41,7 +41,10 @@ async def save_prefs(
     at = await prefs.save(db, user_id, new, tz=tz, now=now)
     released: list[NudgeEntry] = []
     if holds_less(old, new, now):
-        released = await store.release_held(db, user_id, now=now)
+        # A pause ends at the next midnight, so an ended one began on the day before that.
+        until = old.paused_until if _paused(old, now) and not _paused(new, now) else None
+        since = None if until is None else until - timedelta(days=1)
+        released = await store.release_held(db, user_id, now=now, missed_since=since)
     return IndexChange(at, released)
 
 

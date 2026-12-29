@@ -109,6 +109,15 @@ class RedisKeys:
         """Set for 10 minutes after an inline episode summary failed for this exact state."""
         return self._k("memory", "episode_summary_failed", user_id, episode_id, last_message_id)
 
+    # --- account (ADR 0010) ---
+    def account_deleted(self, user_id: str) -> str:
+        """Set when an account was deleted: jobs and turns still waiting for it do nothing."""
+        return self._k("account", "deleted", user_id)
+
+    def account_delete_asked(self, tg_id: int) -> str:
+        """/deleteaccount was sent: for 5 minutes the typed phrase deletes the account."""
+        return self._k("account", "delete_asked", tg_id)
+
     # --- chat ---
     def turn_lock(self, user_id: str) -> str:
         """Per-user lock: one agent turn at a time per conversation thread (spec D5)."""

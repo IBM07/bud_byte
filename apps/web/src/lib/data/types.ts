@@ -110,6 +110,8 @@ export interface ChatAction {
   type: "forget";
   memoryId: string;
   label: string;
+  /** The memory is gone already: say so instead of offering the button again. */
+  done: boolean;
 }
 
 export interface ChatMessage {

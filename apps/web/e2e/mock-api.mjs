@@ -438,7 +438,7 @@ const server = http.createServer(async (req, res) => {
     codes.set(code, { polls: 0, mode, expiresAt: Date.now() + ttl });
     return send(res, 200, {
       code,
-      deep_link: `https://t.me/budbyte_mock_bot?start=login_${code}`,
+      deep_link: `https://telegram.me/budbyte_mock_bot?start=login_${code}`,
       expires_at: new Date(Date.now() + ttl).toISOString(),
       match_number: "47",
     });
@@ -480,6 +480,18 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { ...ME, timezone });
   }
 
+  if (path === "/me/export" && method === "GET") {
+    if (state.failExport) return send(res, 500, { error: "internal" });
+    res.writeHead(200, { "content-type": "application/zip", "content-disposition": 'attachment; filename="budbyte-export-2026-12-29.zip"' });
+    return res.end("PK mock");
+  }
+  if (path === "/me/delete" && method === "POST") {
+    const { phrase = "" } = await readJson(req);
+    if (phrase.trim().toLowerCase() !== "delete my account") return send(res, 422, { detail: "the phrase does not match" });
+    if (state.busyDelete) return send(res, 409, { error: "busy" });
+    sessions.delete(cookies(req).bb_session);
+    return send(res, 204, undefined, { "set-cookie": "bb_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" });
+  }
   if (path === "/auth/logout" && method === "POST") {
     const token = cookies(req).bb_session;
     if (token) sessions.delete(token);

@@ -116,7 +116,8 @@ async def telegram_start(
     expires = sessions.utcnow() + timedelta(seconds=settings.login_code_ttl_seconds)
     return StartResponse(
         code=code,
-        deep_link=f"https://t.me/{settings.telegram_bot_username}?start=login_{code}",
+        # Not t.me: some networks send that name to a server that isn't Telegram's.
+        deep_link=f"https://telegram.me/{settings.telegram_bot_username}?start=login_{code}",
         expires_at=expires.isoformat(),
         match_number=number,
     )

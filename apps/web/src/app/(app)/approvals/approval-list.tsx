@@ -90,7 +90,7 @@ export function ApprovalList({ initial, now: serverNow }: { initial: Approval[];
 
         {pending.length === 0 ? (
           <EmptyState icon={ShieldCheck} title="Nothing waiting for you">
-            When BudByte wants to do something on your computer, it asks here and on Telegram first.
+            BudByte can&apos;t act on your computer yet. When it can, every request shows up here and on Telegram first.
           </EmptyState>
         ) : (
           <ul className="flex flex-col gap-4">

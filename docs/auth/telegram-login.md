@@ -3,8 +3,8 @@
 Decision and alternatives: [ADR 0005](../adr/0005-telegram-web-login.md). Endpoint details: `.scratch/phase-2-auth-gateway-chat/spec.md` (Auth API).
 
 ## Sign-in flow
-1. The web calls `POST /auth/telegram/start`. The api makes a random code and a two-digit number, stores the code's hash in Redis (10 min), sets the `bb_login_flow` cookie, and returns the `t.me/<bot>?start=login_<code>` link with the number.
-2. The web shows the number and an "Open Telegram" button, and polls `POST /auth/telegram/status` every 1.5 s, for at most 10 minutes.
+1. The web calls `POST /auth/telegram/start`. The api makes a random code and a two-digit number, stores the code's hash in Redis (10 min), sets the `bb_login_flow` cookie, and returns the `https://telegram.me/<bot>?start=login_<code>` link (not `t.me`: some networks block that name) with the number.
+2. The web shows the number, an "Open Telegram" button and an "Open the Telegram app" button (`tg://`, needs no web page), and polls `POST /auth/telegram/status` every 1.5 s, for at most 10 minutes.
 3. The user opens Telegram and taps Start.
 4. The bot (worker) asks which number the web page shows: three buttons and Cancel. Nothing is signed in yet.
 5. The right number creates or finds the user and marks the code `done`. A wrong number or Cancel marks it `denied`; there is one try.

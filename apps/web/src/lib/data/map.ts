@@ -97,7 +97,7 @@ export function mapActions(list: ApiAction[]): { actions: ChatAction[]; chips: C
   const actions: ChatAction[] = [];
   const chips: ChatChip[] = [];
   for (const a of list) {
-    if (a.type === "forget") actions.push({ type: "forget", memoryId: a.memory_id, label: a.label });
+    if (a.type === "forget") actions.push({ type: "forget", memoryId: a.memory_id, label: a.label, done: a.done ?? false });
     else if (a.type === "todo") {
       chips.push({ type: "commitment", id: a.commitment_id, label: a.label, dueAt: moment(a.due_at), dueKind: a.due_kind });
     }

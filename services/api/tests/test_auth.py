@@ -301,7 +301,7 @@ async def test_full_login_flow(env: Env) -> None:
     r = await env.client.post("/auth/telegram/start", json={})
     body = r.json()
     assert r.status_code == 200
-    assert body["deep_link"] == f"https://t.me/BudByteBot?start=login_{body['code']}"
+    assert body["deep_link"] == f"https://telegram.me/BudByteBot?start=login_{body['code']}"
     assert body["expires_at"]
     code = body["code"]
     env.numbers[code] = body["match_number"]

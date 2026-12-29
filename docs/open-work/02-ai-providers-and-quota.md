@@ -1,6 +1,6 @@
 # 2. AI providers and quota
 
-Checked with real calls on 2026-12-27 and 2026-12-28. The new chain is on `fix/production-issues`, not live yet.
+Checked with real calls on 2026-12-27 and 2026-12-28. The new chain is live since 2026-12-28 (PR #23).
 
 | Provider | State | Next step |
 |---|---|---|
@@ -15,8 +15,8 @@ Groq gives each model its own limits, so `qwen/qwen3.8-27b` is the second step f
 
 The chains are in `services/api/src/budbyte_api/llm/chains.yaml`.
 
-- [x] Replace or remove the three dead providers (2026-12-28, `fix/production-issues`).
+- [x] Replace or remove the three dead providers (2026-12-28, PR #23).
 - [ ] **Stop evals from using the live app's quota.** `.env` and `.env.prod` hold the same Groq, Gemini and Cloudflare keys. On 2026-12-27 eval runs used up Groq and Cloudflare for both. **Separate accounts are not an option:** [Groq's AI policy](https://console.groq.com/docs/legal/ai-policy) forbids getting past its limits by "registering multiple accounts", and a ban would stop the live app. No other way chosen yet.
 - [ ] Until that is solved: ask the owner before any large recording, check what is left first, and record only what changed.
 - [ ] A failed full recording leaves a half-empty file. Make `record` write to a temporary file and swap it in only when it is complete (`evals/cassette.py`, `RecordingGateway`).
-- [ ] Groq `gpt-oss-20b` answered 400 to 4 recap questions on 2026-12-28, 3 of them the same question. The backup model answered each time, about 1 s in all. Cause not looked into; watch `llm_attempt_failed` with `reason=400` after the deploy.
+- [ ] Groq `gpt-oss-20b` answered 400 to 4 recap questions on 2026-12-28, 3 of them the same question. The backup model answered each time, about 1 s in all. **Cause found 2026-12-29:** the model thinks first and used up the 600-token answer limit, so nothing came back. Fix: step 4 of [the plan](../../.scratch/live-fixes-2/plan.md). The same may explain a 400 on `route` (7:19 pm that day, not tested). Until then watch `llm_attempt_failed` with `reason=400` after the deploy.

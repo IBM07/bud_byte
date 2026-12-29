@@ -23,7 +23,11 @@ test.describe("Telegram sign-in", () => {
     await expect(page.getByText(/This link works for \d+:\d\d/)).toBeVisible();
     await expect(page.getByRole("link", { name: "Open Telegram" })).toHaveAttribute(
       "href",
-      /^https:\/\/t\.me\/budbyte_mock_bot\?start=login_[\w-]+$/,
+      /^https:\/\/telegram\.me\/budbyte_mock_bot\?start=login_[\w-]+$/,
+    );
+    await expect(page.getByRole("link", { name: "Open the Telegram app" })).toHaveAttribute(
+      "href",
+      /^tg:\/\/resolve\?domain=budbyte_mock_bot&start=login_[\w-]+$/,
     );
     expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toHaveLength(0);
 
@@ -142,18 +146,5 @@ test.describe("Signed in", () => {
     await expect(page).toHaveURL(/\/sign-in$/);
     await page.goto("/today");
     await expect(page).toHaveURL(/\/sign-in\?next=%2Ftoday$/);
-  });
-});
-
-test.describe("Preview badge", () => {
-  test("shows only on screens that still run on sample data", async ({ page }) => {
-    await page.goto("/approvals");
-    await expect(page.getByText("Preview data").first()).toBeVisible();
-    await page.goto("/chat");
-    await expect(page.getByRole("heading", { level: 1, name: "Chat" })).toBeVisible();
-    await expect(page.getByText("Preview data")).toHaveCount(0);
-    await page.goto("/settings");
-    await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
-    await expect(page.getByText("Preview data")).toHaveCount(0);
   });
 });

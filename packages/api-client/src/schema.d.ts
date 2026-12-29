@@ -187,6 +187,40 @@ export interface paths {
         patch: operations["update_me_me_patch"];
         trace?: never;
     };
+    "/me/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delete Me */
+        post: operations["delete_me_me_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Data */
+        get: operations["export_data_me_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/memories": {
         parameters: {
             query?: never;
@@ -232,7 +266,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Memory */
+        /**
+         * Delete Memory
+         * @description ``later``: nobody is left to try again (the page is closing), so the worker does it.
+         */
         delete: operations["delete_memory_memories__memory_id__delete"];
         options?: never;
         head?: never;
@@ -554,6 +591,11 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** DeleteAccountIn */
+        DeleteAccountIn: {
+            /** Phrase */
+            phrase: string;
+        };
         /** EpisodeOut */
         EpisodeOut: {
             /** Channels */
@@ -576,6 +618,11 @@ export interface components {
          * @description A button that forgets one memory; the client confirms it.
          */
         ForgetActionOut: {
+            /**
+             * Done
+             * @default false
+             */
+            done: boolean;
             /** Label */
             label: string;
             /** Memory Id */
@@ -1404,6 +1451,64 @@ export interface operations {
             };
         };
     };
+    delete_me_me_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteAccountIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A reply is being written; nothing was deleted. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_data_me_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A zip of all your data. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+        };
+    };
     list_memories_memories_get: {
         parameters: {
             query?: {
@@ -1504,7 +1609,9 @@ export interface operations {
     };
     delete_memory_memories__memory_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                later?: boolean;
+            };
             header?: never;
             path: {
                 memory_id: string;
@@ -1513,8 +1620,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description A reply is being written; the memory is deleted right after it. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Successful Response */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A reply is being written; nothing was deleted. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
