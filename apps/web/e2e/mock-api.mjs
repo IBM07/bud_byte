@@ -438,7 +438,7 @@ const server = http.createServer(async (req, res) => {
     codes.set(code, { polls: 0, mode, expiresAt: Date.now() + ttl });
     return send(res, 200, {
       code,
-      deep_link: `https://t.me/budbyte_mock_bot?start=login_${code}`,
+      deep_link: `https://telegram.me/budbyte_mock_bot?start=login_${code}`,
       expires_at: new Date(Date.now() + ttl).toISOString(),
       match_number: "47",
     });

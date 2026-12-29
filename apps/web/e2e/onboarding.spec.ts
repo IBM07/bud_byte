@@ -8,7 +8,7 @@ test.describe("Onboarding", () => {
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("link", { name: "Send /start to the bot" })).toHaveAttribute(
       "href",
-      "https://t.me/budbyte_mock_bot?start=hello",
+      "https://telegram.me/budbyte_mock_bot?start=hello",
     );
   });
 

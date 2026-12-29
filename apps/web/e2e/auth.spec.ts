@@ -23,7 +23,11 @@ test.describe("Telegram sign-in", () => {
     await expect(page.getByText(/This link works for \d+:\d\d/)).toBeVisible();
     await expect(page.getByRole("link", { name: "Open Telegram" })).toHaveAttribute(
       "href",
-      /^https:\/\/t\.me\/budbyte_mock_bot\?start=login_[\w-]+$/,
+      /^https:\/\/telegram\.me\/budbyte_mock_bot\?start=login_[\w-]+$/,
+    );
+    await expect(page.getByRole("link", { name: "Open the Telegram app" })).toHaveAttribute(
+      "href",
+      /^tg:\/\/resolve\?domain=budbyte_mock_bot&start=login_[\w-]+$/,
     );
     expect(await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened)).toHaveLength(0);
 

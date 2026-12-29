@@ -59,12 +59,24 @@ export function markOnboarded() {
   }
 }
 
+/** The bot and its start value from either of Telegram's web addresses. */
+function parseBotLink(link: string): { bot: string; start: string | null } | null {
+  const m = /^https:\/\/(?:t|telegram)\.me\/([A-Za-z0-9_]+)(?:\?start=([A-Za-z0-9_-]+))?$/.exec(link);
+  return m && { bot: m[1], start: m[2] ?? null };
+}
+
+/** The same link for the installed app: it opens without a web page, so a blocked address can't stop it. */
+export function telegramAppLink(link: string): string | null {
+  const to = parseBotLink(link);
+  return to && `tg://resolve?domain=${to.bot}${to.start ? `&start=${to.start}` : ""}`;
+}
+
 /** The bot's username is only known from the login deep link; remember it for the onboarding step. */
 export function rememberBot(deepLink: string) {
-  const m = /^https:\/\/t\.me\/([A-Za-z0-9_]+)/.exec(deepLink);
-  if (!m) return;
+  const bot = parseBotLink(deepLink)?.bot;
+  if (!bot) return;
   try {
-    window.localStorage.setItem(BOT_KEY, m[1]);
+    window.localStorage.setItem(BOT_KEY, bot);
   } catch {
     // Not critical.
   }

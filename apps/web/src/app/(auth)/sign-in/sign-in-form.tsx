@@ -15,6 +15,7 @@ import {
   rememberBot,
   safeNext,
   startTelegramLogin,
+  telegramAppLink,
   type LoginStart,
 } from "@/lib/telegram-login";
 
@@ -200,6 +201,7 @@ export function SignInForm() {
   }, [stage, flow, finish]);
 
   const waking = slowFired && !awake;
+  const appLink = flow && telegramAppLink(flow.deep_link);
 
   return (
     <div className="mt-8">
@@ -261,10 +263,21 @@ export function SignInForm() {
                   Open Telegram
                 </a>
               </Button>
+              {appLink && (
+                <Button asChild variant="secondary">
+                  <a href={appLink}>
+                    <Send aria-hidden="true" />
+                    Open the Telegram app
+                  </a>
+                </Button>
+              )}
               <Button variant="ghost" onClick={cancel}>
                 Cancel
               </Button>
             </div>
+            <p className="text-[0.875rem] text-fg-muted">
+              If the first button shows an error page, your network is blocking Telegram&apos;s website. Use the app button instead.
+            </p>
           </motion.div>
         )}
 
