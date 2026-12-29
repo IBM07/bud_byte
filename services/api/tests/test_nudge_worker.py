@@ -79,7 +79,10 @@ async def test_two_quick_presses_both_stay_on_the_message(
         return f"Done: {names[job['data'].rpartition(':')[2]]}"
 
     monkeypatch.setattr(todo_buttons, "answer_press", answer)
-    buttons = [[list(b) for b in r] for r in todo_buttons.checkin_buttons([a, b], None)]
+    now = datetime.now(UTC)
+    buttons = [
+        [list(b) for b in r] for r in todo_buttons.checkin_buttons([a, b], None, now=now, tz="UTC")
+    ]
     # Both taps carry the message as it was before either edit.
     base = {"chat_id": 1, "message_id": 9, "message_text": "Today", "message_buttons": buttons}
     for row in (a, b):

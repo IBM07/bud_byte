@@ -279,7 +279,7 @@ async def test_checkin_lists_today_and_repeats_daily(w: World) -> None:
     assert "Next week" not in message
     row = await w.row(rent)
     assert row is not None
-    assert buttons == checkin_buttons([row], None)
+    assert buttons == checkin_buttons([row], None, now=at, tz="UTC")
     assert [j["due"] for j in await w.tick(at + timedelta(days=1))] == [
         index.score(at + timedelta(days=1))
     ]

@@ -247,7 +247,18 @@ function BoardCard({
           showDay={column === "upcoming"}
         />
       </div>
-      <MoveMenu todo={todo} column={column} onMove={onMove} onEdit={onEdit} onRemove={onRemove} />
+      <MoveMenu todo={todo} column={column} onMove={onMove} onEdit={onEdit} />
+      {column === "done" && (
+        <button
+          type="button"
+          aria-label={`Remove "${todo.title}"`}
+          title="Remove"
+          onClick={() => onRemove(todo)}
+          className="mt-1.5 grid size-11 shrink-0 cursor-pointer place-items-center rounded-md text-fg-muted transition-colors duration-(--duration-fast) hover:bg-danger-soft hover:text-danger"
+        >
+          <Trash2 className="size-[1.1rem]" aria-hidden="true" />
+        </button>
+      )}
     </motion.li>
   );
 }
@@ -257,13 +268,11 @@ function MoveMenu({
   column,
   onMove,
   onEdit,
-  onRemove,
 }: {
   todo: Commitment;
   column: Column;
   onMove: (t: Commitment, target: MoveTarget) => void;
   onEdit: (t: Commitment) => void;
-  onRemove: (t: Commitment) => void;
 }) {
   const targets: MoveTarget[] =
     column === "done" ? ["today", "tomorrow"] : (["today", "tomorrow", "next-week", "no-date"] as MoveTarget[]).filter(
@@ -298,18 +307,6 @@ function MoveMenu({
               {TARGET_LABEL[t]}
             </DropdownMenu.Item>
           ))}
-          {column === "done" && (
-            <>
-              <DropdownMenu.Separator className="my-1 h-px bg-border" />
-              <DropdownMenu.Item
-                onSelect={() => onRemove(todo)}
-                className="flex min-h-11 cursor-pointer items-center gap-2 rounded-sm px-3 text-danger outline-none data-highlighted:bg-danger-soft"
-              >
-                <Trash2 className="size-4" aria-hidden="true" />
-                Remove
-              </DropdownMenu.Item>
-            </>
-          )}
           {column !== "done" && (
             <>
               <DropdownMenu.Separator className="my-1 h-px bg-border" />

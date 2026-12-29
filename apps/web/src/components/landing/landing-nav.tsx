@@ -20,7 +20,7 @@ export function LandingNav() {
           GitHub
         </a>
         <Link href="/sign-in" data-cta="nav-try" className={cn(buttonVariants(), "rounded-xl px-5 shadow-md")}>
-          Try it
+          Try BudByte
         </Link>
       </nav>
     </header>

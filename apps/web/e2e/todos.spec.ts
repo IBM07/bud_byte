@@ -128,8 +128,7 @@ test.describe("To-dos board", () => {
     const done = column(page, "Done");
     await expect(done.getByText("Call Sam about the weekend")).toBeVisible();
     await expect(page.getByRole("button", { name: 'Edit "Call Sam about the weekend"' })).toHaveCount(0);
-    await done.getByRole("button", { name: 'Move "Call Sam about the weekend"' }).click();
-    await page.getByRole("menuitem", { name: "Remove" }).click();
+    await done.getByRole("button", { name: 'Remove "Call Sam about the weekend"' }).click();
     await expect(page.getByRole("main").getByText("Call Sam about the weekend")).toHaveCount(0);
     await page.reload();
     await expect(done).toBeVisible();

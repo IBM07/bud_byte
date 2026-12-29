@@ -43,7 +43,7 @@ test("the landing page's large-screen type does not follow you to sign-in", asyn
   await page.goto("/");
   const rootSize = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
   await expect.poll(rootSize).toBeGreaterThan(20);
-  await page.getByRole("navigation").first().getByRole("link", { name: "Try it" }).click();
+  await page.getByRole("navigation").first().getByRole("link", { name: "Try BudByte" }).click();
   await expect(page).toHaveURL(/sign-in/);
   await expect.poll(rootSize).toBeLessThan(17.5);
   await page.goBack();

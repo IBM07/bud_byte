@@ -53,7 +53,7 @@ export * from "./types";
 /** Finished to-dos shown on the board. */
 const DONE_SHOWN = 50;
 
-/** Preview data for approvals and devices. */
+/** Preview data for devices. */
 async function load() {
   // Mark the render as request-time (Cache Components): real data is per-user and uncached.
   await connection();
@@ -146,10 +146,10 @@ export async function getTodos(): Promise<TodosData> {
   return { now: Date.now(), timezone: me.timezone, ...got };
 }
 
-/** Approvals inbox: pending requests plus the server clock for the expiry countdowns. */
+/** Approvals inbox: always empty until the desktop app exists (Phase 6), plus the server clock for the countdowns. */
 export async function getApprovals(): Promise<ApprovalsData> {
   const s = await load();
-  return { now: s.now, approvals: s.approvals };
+  return { now: s.now, approvals: [] };
 }
 
 /** Activity log: the latest entries, newest first, plus clock and zone for day grouping. */
