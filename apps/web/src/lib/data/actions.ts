@@ -108,8 +108,9 @@ export const actions = {
   /** Hard delete. A 404 means it is already gone, which is what the user wanted. */
   async forgetMemory(id: string, opts: { keepalive?: boolean } = {}): Promise<Result> {
     try {
-      // keepalive lets the request finish while the page is closing (a delete held back for Undo).
-      const res = await fetch(`/api/memories/${encodeURIComponent(id)}`, { method: "DELETE", keepalive: opts.keepalive });
+      // keepalive lets the request finish while the page is closing (a delete held back for Undo);
+      // with "later" the server does it after a reply that is still being written.
+      const res = await fetch(`/api/memories/${encodeURIComponent(id)}${opts.keepalive ? "?later=true" : ""}`, { method: "DELETE", keepalive: opts.keepalive });
       if (res.ok || res.status === 404) return { ok: true };
       return { ok: false, error: memoryError("memory", res.status, await errorCode(res)) };
     } catch {
@@ -198,21 +199,24 @@ export const actions = {
       return { ok: false, error: NO_NETWORK };
     }
   },
-  /** Erases the account for good. The phrase is checked on the server too. */
-  async deleteAccount(phrase: string): Promise<Result> {
+  /**
+   * Erases the account for good. The phrase is checked on the server too. `unsure` means the answer
+   * got lost, so it may have worked: pass it back as `again`, and "not signed in" then means it did.
+   */
+  async deleteAccount(phrase: string, again = false): Promise<{ ok: true } | { ok: false; error: string; unsure?: boolean }> {
     try {
       const res = await fetch("/api/me/delete", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ phrase }),
       });
-      // 401 on a second try: the first one went through, only its answer got lost.
-      if (res.ok || res.status === 401) return { ok: true };
+      if (res.ok || (res.status === 401 && again)) return { ok: true };
+      if (res.status === 401) return { ok: false, error: "Your session ended, so nothing was deleted. Sign in again first." };
       if (res.status === 409) return { ok: false, error: "BudByte is still answering you, so nothing was deleted. Try again in a moment." };
       if (res.status === 429) return { ok: false, error: "Too many tries. Wait a few minutes and try again." };
-      return { ok: false, error: "The delete didn't finish. Try again in a moment." };
+      return { ok: false, error: "The delete didn't finish. Try again in a moment.", unsure: res.status >= 500 };
     } catch {
-      return { ok: false, error: NO_NETWORK };
+      return { ok: false, error: NO_NETWORK, unsure: true };
     }
   },
   setDevicePaused: (_deviceId: string, _paused: boolean) => delay(),

@@ -400,6 +400,8 @@ def make_companion_node(
             # a forget request, which claimed deletions that never happened.
             facts = confirmation(todo)
             offer = memory.get("offer") if memory is not None else None
+            if memory is not None and memory.get("mode") == "saved":
+                offer = None  # this turn saved something: its reply is about that
             held = facts is not None or offer is not None
 
             def emit(text: str) -> None:

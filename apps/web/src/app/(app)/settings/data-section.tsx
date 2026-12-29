@@ -1,7 +1,7 @@
 "use client";
 
 import { Download, Loader2, Trash2 } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
@@ -81,6 +81,7 @@ function DeleteDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const unsure = useRef(false); // an earlier try may have worked
 
   const change = (next: boolean) => {
     if (busy) return;
@@ -92,8 +93,9 @@ function DeleteDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (op
   const erase = async () => {
     setBusy(true);
     setError(null);
-    const res = await actions.deleteAccount(typed);
+    const res = await actions.deleteAccount(typed, unsure.current);
     if (!res.ok) {
+      unsure.current ||= res.unsure ?? false;
       setBusy(false);
       setError(res.error);
       return;

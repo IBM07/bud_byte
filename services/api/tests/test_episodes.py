@@ -439,7 +439,7 @@ async def test_summarize_uses_only_turns_inside_the_episode(env: Env) -> None:
     row = env.store.get(eid)
     assert (row.title, row.summary, row.open_threads) == ("T", "S", ["call Sam"])
     assert row.summarized_for == "m9"
-    assert env.loaded == [(USER, 200)]
+    assert env.loaded == [(USER, 200)] * 2  # again before saving: was something forgotten?
     content = env.gateway.requests[0].messages[-1]["content"]
     assert "inside" in content
     assert "trailing" in content  # buddy reply stamped just after ended_at
@@ -619,3 +619,16 @@ async def test_bad_model_output_gives_the_fallback_card(env: Env) -> None:
     card = await env.tracker.where_was_i(USER, T0)
     assert card is not None
     assert card["summary"] is None
+
+
+async def test_a_summary_written_while_something_was_forgotten_is_thrown_away(env: Env) -> None:
+    episode = _closed(env, end=T0)
+    env.turns = [_turn(i, T0 - timedelta(minutes=3 - i)) for i in range(3)]
+
+    async def forgotten_meanwhile(_req: LLMRequest) -> LLMResult:
+        env.turns = []
+        return LLMResult(SUMMARY.model_dump_json(), SUMMARY, "fake", "fake", "full", Usage(), 1)
+
+    env.gateway.complete = forgotten_meanwhile  # type: ignore[method-assign]
+    await env.tracker.summarize(USER, episode)
+    assert env.store.get(episode).summary is None

@@ -518,6 +518,11 @@ class EpisodeTracker:
             if lane is Lane.INTERACTIVE:  # the inline path is what a page load can hammer
                 await self._remember_failure(user_id, row)
             return None
+        still = {t["id"] for t in await self._history(user_id, HISTORY_LIMIT)}
+        if any(t["id"] not in still for t in turns):
+            # Something was forgotten while the AI was writing: this may still say it.
+            log.info("episode.summary_outdated", episode_id=str(row.id))
+            return None
         parsed.open_threads = untracked(parsed.open_threads, todos)
         await self._store.save_summary(
             user_id,

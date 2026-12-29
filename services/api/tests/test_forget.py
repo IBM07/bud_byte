@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from itertools import count
+from types import SimpleNamespace
 from typing import Any, cast
 from uuid import UUID, uuid4
 
@@ -21,6 +22,7 @@ from budbyte_api.graphs.state import readable
 from budbyte_api.memory.service import MemoryService
 from budbyte_api.memory.types import MemoryView, Recalled
 from budbyte_api.redis_keys import RedisKeys
+from budbyte_api.worker import handle_job
 from tests.test_graph import CANARY, FakeGateway
 
 USER = uuid4()
@@ -44,12 +46,17 @@ class Memory:
         self.profiles = self
         self.episodes = self
         self.cleared: list[datetime] = []
+        self.first: datetime | None = None  # when an older version was saved
 
     async def get(self, _user: UUID) -> Any:
         return type("V", (), {"markdown": self.profile})()
 
     async def drop_summaries(self, _user: UUID, *, since: datetime) -> None:
         self.cleared.append(since)
+        self.log.append("summaries")
+
+    async def first_saved(self, _user: UUID, ids: list[UUID]) -> datetime | None:
+        return self.first or T0
 
     async def recall(self, _user: UUID, query: str, **_kw: Any) -> list[Recalled]:
         self.queries.append(query)
@@ -147,6 +154,15 @@ async def test_summaries_from_when_the_fact_was_saved_are_dropped(
     await b.say("hello", "chat")
     await b.forget(*b.memory.rows)
     assert b.memory.cleared == [T0]
+    # The memory goes last: whatever fails before it, trying again finds it and does the rest.
+    assert b.memory.log == ["summaries", "deleted"]
+
+
+async def test_summaries_of_an_older_version_are_dropped_too(make: Callable[..., Buddy]) -> None:
+    b = make("Lives in York")
+    b.memory.first = T0 - timedelta(days=60)
+    await b.forget(*b.memory.rows)
+    assert b.memory.cleared == [T0 - timedelta(days=60)]
 
 
 async def test_forgetting_something_that_is_gone_hides_nothing(make: Callable[..., Buddy]) -> None:
@@ -162,6 +178,18 @@ async def test_forgetting_works_before_any_chat(make: Callable[..., Buddy]) -> N
     assert await b.forget(*b.memory.rows) == 1
     done, _ = await b.say("hello", "chat", "hi")
     assert done.text == "hi"
+
+
+async def test_the_worker_finishes_a_delete_the_page_could_not_wait_for(
+    make: Callable[..., Buddy],
+) -> None:
+    b = make("Locker number is 42")
+    [row] = b.memory.rows
+    b.chat.memory = cast(MemoryService, b.memory)
+    ctx = cast(Any, SimpleNamespace(redis=b.redis, keys=b.keys))
+    job = {"type": "memory.forget", "user_id": str(USER), "id": str(row)}
+    await handle_job(job, ctx=ctx, chat=b.chat)
+    assert b.memory.rows == {}
 
 
 async def test_nothing_is_deleted_while_a_reply_is_running(
@@ -272,6 +300,17 @@ async def test_an_ordinary_reply_after_an_offer_is_kept(make: Callable[..., Budd
     assert done.actions == ()
 
 
+async def test_a_new_subject_is_not_taken_for_something_to_forget(
+    make: Callable[..., Buddy],
+) -> None:
+    b = make("Dentist is Khan")
+    await b.say("forget my old bicycle", "memory_forget")
+    done, _ = await b.say(
+        "never mind, my dentist Khan moved to the Baker Street office", "chat", "Got it."
+    )
+    assert (done.text, _ids(done)) == ("Got it.", set())
+
+
 async def test_replies_stream_as_usual_long_after_an_offer(make: Callable[..., Buddy]) -> None:
     b = make("Locker number is 42")
     await b.say("forget my locker number", "memory_forget")
@@ -287,6 +326,10 @@ def test_claims_and_harmless_sentences() -> None:
     assert claims_forgotten("Both were erased.")
     assert not claims_forgotten("Don't forget your umbrella!")
     assert not claims_forgotten("You forgot your umbrella.")
+    assert claims_forgotten("They are gone now.")
+    assert not claims_forgotten("Got it, I'll never forget that.")
+    assert not claims_forgotten("It is not deleted yet.")
+    assert not claims_forgotten("The milk is gone.")
 
 
 @pytest.mark.parametrize(

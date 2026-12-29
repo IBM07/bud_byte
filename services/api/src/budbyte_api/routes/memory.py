@@ -18,6 +18,7 @@ from budbyte_api.memory.service import MemoryService
 from budbyte_api.memory.store import InvalidMemory, decode_cursor
 from budbyte_api.memory.types import DuplicateMemory, Kind, MemoryView, Recalled
 from budbyte_api.models import User
+from budbyte_api.queue import Job, Lane, enqueue
 
 router = APIRouter(tags=["memory"])
 
@@ -200,15 +201,24 @@ async def patch_memory(
     "/memories/{memory_id}",
     status_code=204,
     response_class=Response,
-    responses={409: {"description": "A reply is being written; nothing was deleted."}},
+    responses={
+        202: {"description": "A reply is being written; the memory is deleted right after it."},
+        409: {"description": "A reply is being written; nothing was deleted."},
+    },
 )
 async def delete_memory(
-    memory_id: UUID, request: Request, user: CurrentUser, memory: Memory
+    memory_id: UUID, request: Request, user: CurrentUser, memory: Memory, later: bool = False
 ) -> Response:
+    """``later``: nobody is left to try again (the page is closing), so the worker does it."""
     await limit_writes(request, user)
     try:
         count = await forget_memories(request.app.state.chat, memory, user.id, [memory_id])
     except TurnBusy:
+        if later:
+            job: Job = {"type": "memory.forget", "user_id": str(user.id), "id": str(memory_id)}
+            state = request.app.state
+            await enqueue(state.redis, state.keys, Lane.INTERACTIVE, job)
+            return Response(status_code=202)
         return JSONResponse(status_code=409, content={"error": "busy"})
     if count == 0:
         raise HTTPException(status_code=404, detail="memory not found")

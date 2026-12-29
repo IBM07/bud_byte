@@ -371,6 +371,14 @@ async def test_export_command_sends_the_file(bot: Bot) -> None:
     assert len(bot.tg.files) == 5
 
 
+async def test_a_file_telegram_does_not_take_is_said_not_retried(bot: Bot) -> None:
+    async def refuse(*_a: Any, **_kw: Any) -> None:
+        raise httpx.ReadTimeout("slow")
+
+    bot.tg.send_document = refuse
+    assert await bot.says("/export") == account_commands.NOT_SENT
+
+
 async def test_deleting_takes_the_command_and_then_the_phrase(bot: Bot) -> None:
     assert bot.user is not None
     me = bot.user.id

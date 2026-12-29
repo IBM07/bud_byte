@@ -218,16 +218,22 @@ async def _added_todos(
 async def _kept_actions(
     memory: MemoryService | None, user: User, turns: Sequence[Turn]
 ) -> dict[str, list[dict[str, Any]]]:
-    """Buddy turn id -> its saved buttons, each Forget button knowing whether it was used."""
+    """Buddy turn id -> its saved buttons, each Forget button knowing whether it was used.
+    One for a memory that a correction replaced since then is left out."""
     actions: dict[str, list[dict[str, Any]]] = {
         t["id"]: [dict(a) for a in t.get("actions", [])] for t in turns
     }
     forget = [a for found in actions.values() for a in found if a["type"] == "forget"]
     if memory is not None and forget:
         ids = [UUID(str(a["memory_id"])) for a in forget]
-        left = {str(m.id) for m in await memory.find(user.id, ids)}
+        active = {str(m.id) for m in await memory.find(user.id, ids)}
+        replaced = {str(i) for i in await memory.existing(user.id, ids)} - active
         for a in forget:
-            a["done"] = a["memory_id"] not in left
+            a["done"] = a["memory_id"] not in active
+        return {
+            turn_id: [a for a in found if a.get("memory_id") not in replaced]
+            for turn_id, found in actions.items()
+        }
     return actions
 
 

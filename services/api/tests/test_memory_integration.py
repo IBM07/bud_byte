@@ -450,7 +450,14 @@ async def test_delete_also_removes_older_versions_so_they_cannot_resurface(env: 
             vectors=[None],
             now=NOW,
         )
+        old_row = await db.get(Memory, old)
+        assert old_row is not None
+        old_row.created_at = NOW - timedelta(days=60)
+        await db.flush()
+        assert await ms.first_saved(db, env.user, [out.id]) == NOW - timedelta(days=60)
+        assert await ms.existing_ids(db, env.user, [old, out.id, uuid.uuid4()]) == {old, out.id}
         assert await ms.delete_memories(db, env.user, [out.id]) == 1
+        assert await ms.first_saved(db, env.user, [out.id]) is None
     async with env.sessions() as db:
         left = (await db.execute(select(Memory.id).where(Memory.user_id == env.user))).all()
     assert left == []

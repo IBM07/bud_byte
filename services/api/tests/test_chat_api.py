@@ -231,6 +231,10 @@ async def test_history_says_which_forget_buttons_were_used() -> None:
     kept = await _kept_actions(memory, USER, [turn])  # type: ignore[arg-type]
     assert [a["done"] for a in kept["a"]] == [False, True]
     assert "done" not in turn["actions"][0]  # the saved chat is not touched
+    # Replaced by a correction since: neither "Forgotten" nor a button that finds nothing.
+    memory.superseded.add(gone)
+    kept = await _kept_actions(memory, USER, [turn])  # type: ignore[arg-type]
+    assert [a["memory_id"] for a in kept["a"]] == [str(left)]
 
 
 async def test_history_limit_is_bounded(web: httpx.AsyncClient) -> None:

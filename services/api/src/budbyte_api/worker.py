@@ -16,6 +16,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
 from budbyte_api.chat.factory import build_chat_service
+from budbyte_api.chat.forget import forget_memories
 from budbyte_api.chat.service import ChatService
 from budbyte_api.chat.telegram_reply import reply_to_message
 from budbyte_api.commitments.capture import FoundTodo, capture
@@ -70,6 +71,8 @@ async def handle_job(job: Job, *, ctx: CommandContext, chat: ChatService | None 
         await _fire(ctx, chat, job)
     elif kind == "memory.ingest":
         await _ingest(ctx, chat, job)
+    elif kind == "memory.forget":
+        await _forget(chat, job)
     elif kind == "episode.summarize":
         await _summarize_episode(chat, job)
     elif kind == "profile.propose":
@@ -136,6 +139,15 @@ def _todo_catcher(ctx: CommandContext, job: Job) -> OnTodos | None:
         )
 
     return on_todos
+
+
+async def _forget(chat: ChatService | None, job: Job) -> None:
+    """A delete the website could not wait for. ``TurnBusy`` puts it back in line."""
+    memory = chat.memory if chat is not None else None
+    if chat is None or memory is None:
+        log.warning("worker.memory_unavailable", type="memory.forget")
+        return
+    await forget_memories(chat, memory, uuid.UUID(str(job["user_id"])), [uuid.UUID(str(job["id"]))])
 
 
 async def _summarize_episode(chat: ChatService | None, job: Job) -> None:

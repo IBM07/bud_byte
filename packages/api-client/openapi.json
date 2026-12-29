@@ -2536,6 +2536,7 @@
     },
     "/memories/{memory_id}": {
       "delete": {
+        "description": "``later``: nobody is left to try again (the page is closing), so the worker does it.",
         "operationId": "delete_memory_memories__memory_id__delete",
         "parameters": [
           {
@@ -2547,9 +2548,22 @@
               "title": "Memory Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "later",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Later",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
+          "202": {
+            "description": "A reply is being written; the memory is deleted right after it."
+          },
           "204": {
             "description": "Successful Response"
           },

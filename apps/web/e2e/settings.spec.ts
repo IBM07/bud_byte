@@ -185,6 +185,17 @@ test.describe("Settings", () => {
     await expect(page.getByRole("region", { name: /Notifications/ }).getByText("Couldn't download your data")).toBeVisible();
   });
 
+  test("deleting with an ended session doesn't claim it worked", async ({ page }) => {
+    await page.goto("/settings");
+    await page.route("**/api/me/delete", (route) => route.fulfill({ status: 401, json: { detail: "not signed in" } }));
+    await page.getByRole("button", { name: "Delete account" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.getByRole("textbox").fill("delete my account");
+    await dialog.getByRole("button", { name: "Delete everything" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("nothing was deleted");
+    await expect(page).toHaveURL(/\/settings/);
+  });
+
   test("deleting the account needs the typed phrase, starts on Cancel and signs out", async ({ page, mock }) => {
     await mock.set({ busyDelete: true });
     await page.goto("/settings");

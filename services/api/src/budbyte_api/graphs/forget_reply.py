@@ -15,10 +15,12 @@ IN_PROFILE = (
 
 _CLAIMS = re.compile(
     r"\bbuttons?\b"
-    r"|\b(?:i|i've|i have|i'll|i will|i can)\s+(?:\w+\s+)?"
+    r"|\b(?:i|i've|i have|i'll|i will|i can)\s+(?!never\b|not\b)(?:\w+\s+)?"
     r"(?:removed?|deleted?|erased?|cleared?|forgot|forgotten|forget)\b"
-    r"|\b(?:is|are|was|were|been|both|now)\s+(?:\w+\s+)?"
-    r"(?:removed|deleted|erased|cleared|forgotten|gone)\b"
+    r"|\b(?:is|are|was|were|been|both|now)\s+(?!never\b|not\b)(?:\w+\s+)?"
+    r"(?:removed|deleted|erased|cleared|forgotten)\b"
+    r"|\b(?:both|they|they're|it|it's|that|that's|memory|memories)\s+(?:(?:is|are)\s+)?"
+    r"(?:now\s+)?gone\b"
 )
 # Words that name nothing. A request made only of these is about what was just said.
 _POINTING_WORDS = """
@@ -29,6 +31,8 @@ the last thing things memory memories fact facts saved from your about wrong
 too also again for me give show button buttons
 """
 _POINTING = frozenset(_POINTING_WORDS.split())
+ANSWER_WORDS = 8
+_DECLINES = frozenset({"no", "nothing", "never", "nevermind", "none", "skip", "cancel", "stop"})
 _WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
 
 
@@ -52,6 +56,13 @@ def points_back(text: str) -> bool:
     """ "forget it", "both": the words themselves don't say what to forget."""
     words = _WORD.findall(text.replace("\u2019", "'").lower())
     return bool(words) and all(w in _POINTING for w in words)
+
+
+def answers_ask(text: str) -> bool:
+    """Whether a message can be the answer to ``ASK``: a few words naming a thing. A new
+    subject must not be taken for something to delete."""
+    words = _WORD.findall(text.replace("\u2019", "'").lower())
+    return 0 < len(words) <= ANSWER_WORDS and "?" not in text and words[0] not in _DECLINES
 
 
 def in_profile(content: str, profile: str) -> bool:

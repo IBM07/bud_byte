@@ -18,7 +18,7 @@ from langchain_core.runnables import RunnableConfig
 
 from budbyte_api.commitments.capture import FoundTodo, capture
 from budbyte_api.graphs.commitments import added_context, load_prefs
-from budbyte_api.graphs.forget_reply import ASK, in_profile, points_back
+from budbyte_api.graphs.forget_reply import ASK, answers_ask, in_profile, points_back
 from budbyte_api.graphs.state import (
     AgentState,
     ForgetAction,
@@ -148,7 +148,7 @@ async def _build(
         ctx["offer"] = offer
 
     # An answer to "What should I forget?", not a new question or something to save.
-    if intent in ("chat", "memory_recall") and _asked_which(earlier) and "?" not in text:
+    if intent in ("chat", "memory_recall") and _asked_which(earlier) and answers_ask(text):
         hits = await _forgettable(memory, user_id, text)
         if hits:
             return _forget(ctx, hits)

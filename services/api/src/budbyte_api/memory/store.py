@@ -542,6 +542,27 @@ async def delete_memories(db: AsyncSession, user_id: UUID, ids: list[UUID]) -> i
     return len(deleted & set(ids))
 
 
+_FIRST_SAVED_SQL = text(
+    """WITH RECURSIVE chain AS (
+  SELECT id, created_at FROM memories WHERE user_id = :uid AND id = ANY(:ids)
+  UNION
+  SELECT m.id, m.created_at FROM memories m JOIN chain c ON m.superseded_by = c.id
+  WHERE m.user_id = :uid)
+SELECT min(created_at) FROM chain"""
+)
+
+
+async def first_saved(db: AsyncSession, user_id: UUID, ids: list[UUID]) -> datetime | None:
+    """When the oldest version of any of these was saved, corrected ones included."""
+    return await db.scalar(_FIRST_SAVED_SQL, {"uid": user_id, "ids": ids})
+
+
+async def existing_ids(db: AsyncSession, user_id: UUID, ids: list[UUID]) -> set[UUID]:
+    """The ones still stored, also when a correction replaced them."""
+    found = await db.scalars(select(Memory.id).where(Memory.user_id == user_id, Memory.id.in_(ids)))
+    return set(found)
+
+
 async def missing_embeddings(
     db: AsyncSession, user_id: UUID, limit: int
 ) -> list[tuple[UUID, str, str]]:

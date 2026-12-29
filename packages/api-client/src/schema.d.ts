@@ -266,7 +266,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Memory */
+        /**
+         * Delete Memory
+         * @description ``later``: nobody is left to try again (the page is closing), so the worker does it.
+         */
         delete: operations["delete_memory_memories__memory_id__delete"];
         options?: never;
         head?: never;
@@ -1606,7 +1609,9 @@ export interface operations {
     };
     delete_memory_memories__memory_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                later?: boolean;
+            };
             header?: never;
             path: {
                 memory_id: string;
@@ -1615,6 +1620,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description A reply is being written; the memory is deleted right after it. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Successful Response */
             204: {
                 headers: {

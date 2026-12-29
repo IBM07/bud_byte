@@ -5,6 +5,9 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+import httpx
+import structlog
+
 from budbyte_api import repo
 from budbyte_api.account.delete import PHRASE, delete_account, is_phrase
 from budbyte_api.account.export import (
@@ -17,14 +20,18 @@ from budbyte_api.account.export import (
 from budbyte_api.auth.rate import allowed
 from budbyte_api.chat.service import TurnBusy
 from budbyte_api.queue import Job
+from budbyte_api.telegram.client import TelegramError
 
 if TYPE_CHECKING:  # commands imports this module, so a runtime import would be circular
     from budbyte_api.telegram.commands import CommandContext
+
+log = structlog.get_logger()
 
 CONFIRM_SECONDS = 300
 
 NO_ACCOUNT = "You don't have a BudByte account, so there is nothing here."
 TOO_MANY = "You've had a few of these already. Try again in an hour."
+NOT_SENT = "I couldn't send the file. Try again later, or download it in Settings on the website."
 EXPORT_CAPTION = "Everything I keep about you. Start with read-me-first.md."
 ASK_DELETE = (
     "This deletes your BudByte account for good: memories, to-dos, chats, profile and settings, "
@@ -56,7 +63,12 @@ async def send_export(ctx: CommandContext, job: Job, chat_id: int) -> str | None
             return TOO_MANY
         now = datetime.now(UTC)
         data = await build_export(db, ctx.chat, user, now)
-    await ctx.tg.send_document(chat_id, file_name(now), data, caption=EXPORT_CAPTION)
+    try:
+        await ctx.tg.send_document(chat_id, file_name(now), data, caption=EXPORT_CAPTION)
+    except (TelegramError, httpx.HTTPError) as exc:
+        # Not retried by the worker: that would build and maybe send it again, and use up the limit.
+        log.warning("account.export_not_sent", error=type(exc).__name__)
+        return NOT_SENT
     return None
 
 

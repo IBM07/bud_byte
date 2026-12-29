@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from uuid import uuid4
 
@@ -245,6 +246,16 @@ async def test_delete_hides_the_old_chat_and_waits_for_a_running_reply(
     busy = await h.client.delete(f"/memories/{m.id}", headers=h.hdr())
     assert (busy.status_code, busy.json()) == (409, {"error": "busy"})
     assert m.id in h.memory.rows[h.user.id]
+    # The page is closing, so nobody can try again: the worker does it.
+    left = await h.client.delete(f"/memories/{m.id}?later=true", headers=h.hdr())
+    assert left.status_code == 202
+    [raw] = await h.app.state.redis.lrange(h.app.state.keys.queue("interactive"), 0, -1)
+    job = json.loads(raw)
+    assert (job["type"], job["user_id"], job["id"]) == (
+        "memory.forget",
+        str(h.user.id),
+        str(m.id),
+    )
     await h.app.state.redis.delete(lock)
     assert (await h.client.delete(f"/memories/{m.id}", headers=h.hdr())).status_code == 204
     assert h.memory.episodes.dropped == [h.user.id]
