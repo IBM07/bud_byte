@@ -21,6 +21,7 @@ from budbyte_api.graphs import (
     TurnDone,
     TurnEvent,
     append_turn,
+    delete_thread,
     hide_history,
     history,
     run_turn,
@@ -41,11 +42,19 @@ POST_TURN_TIMEOUT_S = 3.0
 # Forgetting waits this long for a reply that is being written, then asks to try again.
 HIDE_WAIT_S = 8.0
 
+# Longer than any waiting job or turn can still be around.
+DELETED_TTL_S = 7 * 24 * 3600
+WHOLE_HISTORY = 1_000_000
+
 Sleep = Callable[[float], Awaitable[None]]
 
 
 class TurnBusy(Exception):  # noqa: N818 - public name used by routes and the worker
     """The user's previous turn is still running after the lock wait ran out."""
+
+
+class AccountDeleted(Exception):  # noqa: N818 - a state, like ``TurnBusy``
+    """The account was deleted while this turn waited for its place."""
 
 
 class ChatService:
@@ -97,6 +106,11 @@ class ChatService:
         ``trust`` is "untrusted" for text the user did not write (a forwarded Telegram message)."""
         key = self._keys.turn_lock(user_id)
         token = await self._acquire(key)
+        try:
+            await self._refuse_deleted(user_id)
+        except BaseException:
+            await self._release(key, token)
+            raise
         heartbeat = asyncio.create_task(self._heartbeat(key, token))
         try:
             message_id = uuid4().hex  # the user turn's id: chat history and memory share it
@@ -211,6 +225,7 @@ class ChatService:
         key = self._keys.turn_lock(user_id)
         token = await self._acquire(key)
         try:
+            await self._refuse_deleted(user_id)
             await append_turn(
                 self._graph,
                 user_id,
@@ -227,6 +242,31 @@ class ChatService:
             await hide_history(self._graph, user_id, self._now())
         finally:
             await self._release(key, token)
+
+    async def _refuse_deleted(self, user_id: str) -> None:
+        if await self._redis.exists(self._keys.account_deleted(user_id)):
+            raise AccountDeleted
+
+    async def erase(self, user_id: str, delete_rows: Callable[[], Awaitable[None]]) -> list[str]:
+        """Delete the conversation, then the user's rows, with no turn in between or after.
+        Returns the ids its messages had. Raises ``TurnBusy`` while a turn is running."""
+        key = self._keys.turn_lock(user_id)
+        token = await self._acquire(key, wait=HIDE_WAIT_S)
+        heartbeat = asyncio.create_task(self._heartbeat(key, token))
+        try:
+            ids = [t["id"] for t in await self.whole_history(user_id)]
+            await delete_thread(self._graph, user_id)
+            await delete_rows()
+            await self._redis.set(self._keys.account_deleted(user_id), "1", ex=DELETED_TTL_S)
+            return ids
+        finally:
+            heartbeat.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await heartbeat
+            await self._release(key, token)
+
+    async def whole_history(self, user_id: str) -> list[Turn]:
+        return await history(self._graph, user_id, WHOLE_HISTORY)
 
     async def history(
         self, user_id: str, limit: int = 50, *, readable_only: bool = False

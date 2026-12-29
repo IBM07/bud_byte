@@ -1,7 +1,7 @@
 /**
  * Mutations, called from client components after an optimistic update.
  * Everything goes to the API through the same-origin /api/* rewrite (chat: lib/chat-stream.ts, sign-in:
- * lib/telegram-login.ts), except approvals, devices, export, account deletion and email sign-in: those are
+ * lib/telegram-login.ts), except approvals, devices and email sign-in: those are
  * preview, resolve after a short delay and change nothing on a server.
  * Every function returns { ok } so callers can roll back on failure.
  */
@@ -184,6 +184,34 @@ export const actions = {
       return res.ok || res.status === 401 ? { ok: true } : { ok: false, error: "Couldn't sign out." };
     } catch {
       return { ok: false, error: "Couldn't reach BudByte." };
+    }
+  },
+  /** All the user's data as a zip, ready to save. */
+  async exportData(): Promise<{ ok: true; file: Blob; name: string } | { ok: false; error: string }> {
+    try {
+      const res = await fetch("/api/me/export", { cache: "no-store" });
+      if (res.status === 429) return { ok: false, error: "You've downloaded it a few times already. Try again in an hour." };
+      if (!res.ok) return { ok: false, error: "Something went wrong on our side. Try again in a moment." };
+      const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1];
+      return { ok: true, file: await res.blob(), name: name ?? "budbyte-export.zip" };
+    } catch {
+      return { ok: false, error: NO_NETWORK };
+    }
+  },
+  /** Erases the account for good. The phrase is checked on the server too. */
+  async deleteAccount(phrase: string): Promise<Result> {
+    try {
+      const res = await fetch("/api/me/delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ phrase }),
+      });
+      if (res.ok) return { ok: true };
+      if (res.status === 409) return { ok: false, error: "BudByte is still answering you, so nothing was deleted. Try again in a moment." };
+      if (res.status === 429) return { ok: false, error: "Too many tries. Wait a few minutes and try again." };
+      return { ok: false, error: "The delete didn't finish. Try again in a moment." };
+    } catch {
+      return { ok: false, error: NO_NETWORK };
     }
   },
   setDevicePaused: (_deviceId: string, _paused: boolean) => delay(),

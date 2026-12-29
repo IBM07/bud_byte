@@ -579,6 +579,20 @@
         "title": "CommitmentPatched",
         "type": "object"
       },
+      "DeleteAccountIn": {
+        "properties": {
+          "phrase": {
+            "maxLength": 100,
+            "title": "Phrase",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phrase"
+        ],
+        "title": "DeleteAccountIn",
+        "type": "object"
+      },
       "EpisodeOut": {
         "properties": {
           "channels": {
@@ -2280,6 +2294,60 @@
         "summary": "Update Me",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/me/delete": {
+      "post": {
+        "operationId": "delete_me_me_delete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "A reply is being written; nothing was deleted."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Me",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/me/export": {
+      "get": {
+        "operationId": "export_data_me_export_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {}
+            },
+            "description": "A zip of all your data."
+          }
+        },
+        "summary": "Export Data",
+        "tags": [
+          "account"
         ]
       }
     },

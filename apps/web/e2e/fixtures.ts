@@ -60,6 +60,8 @@ export interface MockControls {
     activity?: unknown[];
     /** Every to-do and nudge settings change answers 500. */
     failTodoWrites?: boolean;
+    failExport?: boolean;
+    busyDelete?: boolean;
     /** The nudge settings, in the API's shape. */
     nudges?: unknown;
   }): Promise<void>;

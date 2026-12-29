@@ -270,6 +270,13 @@ async def hide_history(graph: Graph, user_id: str, at: datetime) -> None:
         await graph.aupdate_state(config, {"forgotten_at": at.isoformat()}, as_node="companion")
 
 
+async def delete_thread(graph: Graph, user_id: str) -> None:
+    """Erase the whole conversation. The caller holds the user's turn lock."""
+    saver = cast("BaseCheckpointSaver[Any] | None", cast(Any, graph).checkpointer)
+    if saver is not None:
+        await saver.adelete_thread(f"user:{user_id}")
+
+
 async def history(
     graph: Graph, user_id: str, limit: int = 50, *, readable_only: bool = False
 ) -> list[Turn]:

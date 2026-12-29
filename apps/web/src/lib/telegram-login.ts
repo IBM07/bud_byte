@@ -59,6 +59,16 @@ export function markOnboarded() {
   }
 }
 
+/** After the account is deleted: this browser starts fresh. */
+export function forgetThisBrowser() {
+  try {
+    window.localStorage.removeItem(ONBOARDED_KEY);
+    window.localStorage.removeItem(BOT_KEY);
+  } catch {
+    // Private mode: nothing was stored.
+  }
+}
+
 /** The bot and its start value from either of Telegram's web addresses. */
 function parseBotLink(link: string): { bot: string; start: string | null } | null {
   const m = /^https:\/\/(?:t|telegram)\.me\/([A-Za-z0-9_]+)(?:\?start=([A-Za-z0-9_-]+))?$/.exec(link);

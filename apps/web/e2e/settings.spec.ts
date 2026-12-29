@@ -170,11 +170,39 @@ test.describe("Settings", () => {
 
   test("what isn't built yet says so and can't be pressed", async ({ page }) => {
     await page.goto("/settings");
-    for (const name of ["Pair a new device", "Export my data", "Delete account"]) {
-      await expect(page.getByRole("button", { name })).toBeDisabled();
-    }
+    await expect(page.getByRole("button", { name: "Pair a new device" })).toBeDisabled();
     await expect(page.getByRole("region", { name: "Devices" }).getByText(/Coming later/)).toBeVisible();
-    await expect(page.getByRole("region", { name: "Your data" }).getByText("Not ready yet")).toHaveCount(2);
+  });
+
+  test("export downloads the zip, and says so when it fails", async ({ page, mock }) => {
+    await page.goto("/settings");
+    const button = page.getByRole("button", { name: "Export my data" });
+    const download = page.waitForEvent("download");
+    await button.click();
+    expect((await download).suggestedFilename()).toBe("budbyte-export-2026-12-29.zip");
+    await mock.set({ failExport: true });
+    await button.click();
+    await expect(page.getByText("Couldn't download your data")).toBeVisible();
+  });
+
+  test("deleting the account needs the typed phrase, starts on Cancel and signs out", async ({ page, mock }) => {
+    await mock.set({ busyDelete: true });
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "Delete account" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Delete your account?" });
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await expect(dialog.getByRole("button", { name: "Export my data" })).toBeVisible();
+    const confirm = dialog.getByRole("button", { name: "Delete everything" });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByRole("textbox").fill("Delete my account");
+    await confirm.click();
+    await expect(dialog.getByRole("alert")).toContainText("nothing was deleted");
+    await mock.set({ busyDelete: false });
+    await confirm.click();
+    await expect(page).toHaveURL(/\/sign-in\?deleted/);
+    await expect(page.getByText(/everything in it is deleted/)).toBeVisible();
+    await page.goto("/settings");
+    await expect(page).toHaveURL(/\/sign-in/);
   });
 
   test("quiet hours are said in words, with a warning when they cover most of the day", async ({ page }) => {

@@ -8,6 +8,7 @@ from typing import Any, Self
 import httpx
 
 API_BASE = "https://api.telegram.org"
+UPLOAD_TIMEOUT = 60.0
 
 
 class TelegramError(RuntimeError):
@@ -44,6 +45,10 @@ class TelegramClient:
             resp = await self._http.post(f"/{method}", json=payload)
         else:
             resp = await self._http.post(f"/{method}", json=payload, timeout=request_timeout)
+        return self._result(method, resp)
+
+    @staticmethod
+    def _result(method: str, resp: httpx.Response) -> Any:
         data: dict[str, Any] = resp.json()
         if not data.get("ok"):
             # Never include the token-bearing URL in the error.
@@ -68,6 +73,15 @@ class TelegramClient:
         if buttons is not None:
             payload["reply_markup"] = self._keyboard(buttons)
         return await self.call("sendMessage", payload)
+
+    async def send_document(
+        self, chat_id: int, name: str, data: bytes, *, caption: str | None = None
+    ) -> Any:
+        fields = {"chat_id": str(chat_id), **({"caption": caption} if caption else {})}
+        resp = await self._http.post(
+            "/sendDocument", data=fields, files={"document": (name, data)}, timeout=UPLOAD_TIMEOUT
+        )
+        return self._result("sendDocument", resp)
 
     async def edit_message_text(
         self,

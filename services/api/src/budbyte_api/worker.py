@@ -56,6 +56,10 @@ Handler = Callable[[Job], Awaitable[None]]
 
 async def handle_job(job: Job, *, ctx: CommandContext, chat: ChatService | None = None) -> None:
     kind = job.get("type")
+    owner = job.get("user_id")
+    if owner and await ctx.redis.exists(ctx.keys.account_deleted(str(owner))):
+        log.info("worker.account_deleted", type=kind)
+        return
     if kind == "tg.message":
         if await handle_command(ctx, job):
             return

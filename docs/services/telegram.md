@@ -23,6 +23,8 @@ Telegram is a first-class client: chat, nudges, approvals and remote desktop con
 | `/todos` | Your to-dos: today, overdue, coming up, any time (10 at most), each with a Done button |
 | `/nudges` | Tone, quiet hours, check-in, daily limit and time zone, with Pause today / Resume and Tone buttons |
 | `/timezone <city>` | Sets your time zone from a city, country or zone name. Without a city it shows the current one |
+| `/export` | Sends a zip with everything BudByte keeps about you (5 an hour, shared with the website) |
+| `/deleteaccount` | Explains what a delete does. Typing "delete my account" within 5 minutes then erases everything ([ADR 0010](../adr/0010-export-and-account-deletion.md)) |
 | `/forget` | Explains how to forget something. The real flow: say "forget my old address"; BudByte shows up to 3 matches as buttons and deletes only what you press |
 
 To-do buttons: under a reply that added a to-do, Undo, +1h, Tonight, Tomorrow morning and No time; under a nudge, Done, Snooze 1h and Tomorrow; under the check-in, Done for each to-do, plus Keep and Drop for a quiet one. A press only ever touches the presser's own to-dos.
@@ -38,6 +40,8 @@ timezone - Set my time zone, like: /timezone London
 where - Where was I? Recap of my last conversation
 profile - Show my profile and proposed changes
 forget - Make BudByte forget something
+export - Download everything BudByte keeps about me
+deleteaccount - Delete my account and all my data
 ping - Check the bot is alive
 ```
 (`/start` needs no entry.) How memory works: [../memory/README.md](../memory/README.md). How to-dos and nudges work: [../commitments/README.md](../commitments/README.md).
