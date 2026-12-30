@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from collections.abc import AsyncIterator
 from dataclasses import asdict
 from pathlib import Path
@@ -71,6 +72,10 @@ def _result_from_json(data: dict[str, Any], req: LLMRequest) -> LLMResult:
     )
 
 
+def _partial(path: Path) -> Path:
+    return path.with_name(path.name + ".partial")
+
+
 def _load(path: Path) -> dict[str, dict[str, Any]]:
     entries: dict[str, dict[str, Any]] = {}
     if not path.exists():
@@ -115,8 +120,9 @@ class CassetteGateway:
                 kept.append(line)
             else:
                 dropped += 1
-        body = "".join(line + "\n" for line in kept)
-        self.path.write_text(body, encoding="utf-8", newline="\n")
+        partial = _partial(self.path)
+        partial.write_text("".join(line + "\n" for line in kept), encoding="utf-8", newline="\n")
+        os.replace(partial, self.path)
         return dropped
 
     def stream(self, req: LLMRequest) -> AsyncIterator[StreamEvent]:
@@ -142,26 +148,44 @@ class RecordingGateway:
 
     A request whose digest is already known gets the known answer, never a fresh live one:
     later requests are built from earlier answers (route -> companion section), so record and
-    replay must agree. ``fresh=True`` (a full re-record) starts from an empty file, so the
-    cassette never keeps rows the current prompts can no longer reach. ``fresh=False`` (a
-    partial split) keeps the file and reuses its answers.
+    replay must agree. ``fresh=True`` (a full re-record) writes a new file, so the cassette never
+    keeps rows the current prompts can no longer reach; it takes the old one's place with
+    ``commit``, once it is complete. ``fresh=False`` (a partial split) adds to the file and
+    reuses its answers.
     """
 
     def __init__(self, inner: LLMGateway, path: Path, *, fresh: bool = True) -> None:
         self.inner = inner
         self.path = path
+        self.partial = _partial(path)
+        self._target = self.partial if fresh else path
         self._known: dict[str, dict[str, Any]] = {} if fresh else _load(path)
+        self._failed: set[str] = set()
+        path.parent.mkdir(parents=True, exist_ok=True)
         if fresh:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("", encoding="utf-8")
+            self.partial.write_text("", encoding="utf-8")
+
+    @property
+    def unanswered(self) -> int:
+        """Requests that failed and were not answered later either."""
+        return len(self._failed - self._known.keys())
+
+    @property
+    def pending(self) -> bool:
+        """Whether a full recording waits for ``commit``."""
+        return self._target == self.partial and self.partial.exists()
+
+    def commit(self) -> None:
+        """The recording is complete: it replaces the old one."""
+        if self.pending:
+            os.replace(self.partial, self.path)
 
     def _record(self, req: LLMRequest, result: LLMResult) -> None:
         digest = request_digest(req)
         data = _result_to_json(result)
         self._known[digest] = data
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         row = {"digest": digest, "task": req.task, "result": data}
-        with self.path.open("a", encoding="utf-8", newline="\n") as fh:
+        with self._target.open("a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(row, sort_keys=True, ensure_ascii=False) + "\n")
 
     def _replay(self, req: LLMRequest) -> LLMResult | None:
@@ -172,7 +196,11 @@ class RecordingGateway:
         known = self._replay(req)
         if known is not None:
             return known
-        result = await self.inner.complete(req)
+        try:
+            result = await self.inner.complete(req)
+        except Exception:
+            self._failed.add(request_digest(req))
+            raise
         self._record(req, result)
         return result
 
@@ -183,10 +211,14 @@ class RecordingGateway:
                 yield TextDelta(known.text)
                 yield StreamDone(known)
                 return
-            async for event in self.inner.stream(req):
-                if isinstance(event, StreamDone):
-                    self._record(req, event.result)
-                yield event
+            try:
+                async for event in self.inner.stream(req):
+                    if isinstance(event, StreamDone):
+                        self._record(req, event.result)
+                    yield event
+            except Exception:
+                self._failed.add(request_digest(req))
+                raise
 
         return gen()
 

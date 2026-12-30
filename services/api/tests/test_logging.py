@@ -20,9 +20,9 @@ def test_webhook_path_secret_is_redacted_but_route_kept() -> None:
 @pytest.mark.parametrize(
     "path",
     [
-        "/auth/telegram/status?code=8sk7TJqzFlBscUtTzqwkWQ",
-        "/auth/telegram/status?x=1&code=8sk7TJqzFlBscUtTzqwkWQ",
-        "/auth/email/verify?token=8sk7TJqzFlBscUtTzqwkWQ",
+        "/auth/telegram/status?code=not-a-real-login-code",
+        "/auth/telegram/status?x=1&code=not-a-real-login-code",
+        "/auth/email/verify?token=not-a-real-login-code",
     ],
 )
 def test_access_log_scrubs_login_codes_in_query_strings(path: str) -> None:
@@ -39,7 +39,7 @@ def test_access_log_scrubs_login_codes_in_query_strings(path: str) -> None:
     )
     assert RedactingFilter().filter(record)
     message = record.getMessage()
-    assert "8sk7TJqzFlBscUtTzqwkWQ" not in message
+    assert "not-a-real-login-code" not in message
     assert "/auth/" in message
     assert "=[REDACTED]" in message
 

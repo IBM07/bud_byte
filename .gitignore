@@ -47,6 +47,7 @@ Thumbs.db
 
 # Eval reports
 evals/reports/
+evals/**/*.partial
 
 # My suggestions for features
 .new_feature_IBM_suggestion

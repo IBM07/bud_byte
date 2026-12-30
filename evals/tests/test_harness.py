@@ -14,6 +14,7 @@ from budbyte_api.llm.types import (
     LLMGateway,
     LLMRequest,
     LLMResult,
+    QuotaExhausted,
     RerankUnavailable,
     StreamDone,
     TextDelta,
@@ -132,6 +133,7 @@ async def test_record_then_replay_round_trip(tmp_path: Path) -> None:
     structured = await rec.complete(_req("two", response_model=Route))
     assert plain.text == "live"
     assert live.calls == 2
+    rec.commit()
 
     replay = CassetteGateway(path)
     assert (await replay.complete(_req("one"))) == plain
@@ -163,7 +165,9 @@ def test_digest_depends_on_each_field() -> None:
 
 async def test_stream_replays_as_one_delta_and_done(tmp_path: Path) -> None:
     path = tmp_path / "c.jsonl"
-    await RecordingGateway(FakeLive(), path).complete(_req("s"))
+    rec = RecordingGateway(FakeLive(), path)
+    await rec.complete(_req("s"))
+    rec.commit()
     events = [e async for e in CassetteGateway(path).stream(_req("s"))]
     assert isinstance(events[0], TextDelta)
     assert events[0].text == "live"
@@ -175,6 +179,7 @@ async def test_recording_is_idempotent_and_stable(tmp_path: Path) -> None:
     rec = RecordingGateway(FakeLive(), path)
     await rec.complete(_req("z"))
     await rec.complete(_req("z"))
+    rec.commit()
     lines = path.read_text(encoding="utf-8").splitlines()
     assert len(lines) == 1
     assert list(json.loads(lines[0])) == sorted(json.loads(lines[0]))
@@ -186,17 +191,66 @@ async def test_a_recording_run_starts_fresh_and_replays_its_own_answers(tmp_path
     # then missed on replay. A run now starts from an empty file, and a repeat request within
     # the run gets the answer it was first given.
     path = tmp_path / "c.jsonl"
-    await RecordingGateway(FakeLive(), path).complete(_req("old prompt"))
+    old = RecordingGateway(FakeLive(), path)
+    await old.complete(_req("old prompt"))
+    old.commit()
     live = FakeLive()
     rec = RecordingGateway(live, path)
     first = await rec.complete(_req("q"))
     again = await rec.complete(_req("q"))
     assert again == first
     assert live.calls == 1
+    rec.commit()
     replay = CassetteGateway(path)
     assert await replay.complete(_req("q")) == first
     with pytest.raises(CassetteMiss):
         await replay.complete(_req("old prompt"))
+
+
+async def test_a_full_recording_replaces_the_file_only_when_it_is_complete(tmp_path: Path) -> None:
+    path = tmp_path / "c.jsonl"
+    path.write_text("the good recording\n", encoding="utf-8")
+    rec = RecordingGateway(FakeLive(), path)
+    await rec.complete(_req("one"))
+    assert path.read_text(encoding="utf-8") == "the good recording\n"  # half way: nothing lost
+    assert rec.partial.exists()
+    rec.commit()
+    assert not rec.partial.exists()
+    assert (await CassetteGateway(path).complete(_req("one"))).text == "live"
+
+
+async def test_a_request_that_never_got_an_answer_is_remembered(tmp_path: Path) -> None:
+    """The chat graph turns a used-up limit into a polite reply, so no example crashes."""
+
+    class Moody(FakeLive):
+        down = True
+
+        async def complete(self, req: LLMRequest) -> LLMResult:
+            if self.down:
+                raise QuotaExhausted("no_llm")
+            return await super().complete(req)
+
+    live = Moody()
+    rec = RecordingGateway(live, tmp_path / "c.jsonl")
+    for text in ("one", "two"):
+        with pytest.raises(QuotaExhausted):
+            await rec.complete(_req(text))
+    live.down = False
+    await rec.complete(_req("one"))  # asked again, and answered
+    assert rec.unanswered == 1
+
+
+async def test_recording_one_split_adds_to_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "c.jsonl"
+    full = RecordingGateway(FakeLive(), path)
+    await full.complete(_req("one"))
+    full.commit()
+    part = RecordingGateway(FakeLive(), path, fresh=False)
+    await part.complete(_req("two"))
+    part.commit()
+    replay = CassetteGateway(path)
+    for text in ("one", "two"):
+        assert (await replay.complete(_req(text))).text == "live"
 
 
 async def test_prune_keeps_only_entries_replay_used(tmp_path: Path) -> None:
@@ -205,6 +259,7 @@ async def test_prune_keeps_only_entries_replay_used(tmp_path: Path) -> None:
     rec = RecordingGateway(FakeLive(), path)
     await rec.complete(_req("stale"))
     await rec.complete(_req("live"))
+    rec.commit()
     replay = CassetteGateway(path)
     await replay.complete(_req("live"))
     assert replay.prune() == 1
@@ -265,6 +320,36 @@ async def test_gate_pass_exit_zero_and_report_written(tmp_path: Path) -> None:
     report = json.loads((tmp_path / "reports" / "latest.json").read_text())
     assert report["tasks"][0]["metrics"]["accuracy"] == 1.0
     assert "p95_latency_ms" in report["tasks"][0]["metrics"]
+
+
+@pytest.mark.parametrize("breaks", [True, False])
+async def test_a_recording_with_an_error_in_it_keeps_the_old_file(
+    tmp_path: Path, breaks: bool
+) -> None:
+    async def run(gateway: LLMGateway, ex: dict[str, Any]) -> ExampleResult:
+        if breaks and ex["id"].endswith("-1"):
+            raise RuntimeError("the daily limit is used up")
+        await gateway.complete(_req(ex["id"]))
+        return ExampleResult(ex["id"], False, {"accuracy": 0.0})  # a wrong answer is recorded
+
+    harness.register_task("route", run)
+    _write_set(tmp_path / "sets", "route", 3)
+    path = tmp_path / "route.jsonl"
+    path.write_text("the good recording\n", encoding="utf-8")
+    said: list[str] = []
+    await harness.run_all(
+        ["route"],
+        gateway_for=lambda _t: RecordingGateway(FakeLive(), path),
+        split="all",
+        allow_missing=False,
+        sets_dir=tmp_path / "sets",
+        gates_path=_gates(tmp_path / "gates.yaml", "{}\n"),
+        report_path=tmp_path / "latest.json",
+        out=said.append,
+    )
+    kept = path.read_text(encoding="utf-8") == "the good recording\n"
+    assert kept is breaks
+    assert any("route.jsonl.partial" in line for line in said) is breaks
 
 
 async def test_gate_fail_min_exit_one(tmp_path: Path) -> None:

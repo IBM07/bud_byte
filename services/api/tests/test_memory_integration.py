@@ -515,6 +515,23 @@ async def test_ambient_keeps_only_reranked_relevant_memories_and_touches_them(en
     assert counts == {tea.id: 1, gym.id: 0}
 
 
+async def test_touch_says_which_memories_are_still_there(env: Env) -> None:
+    svc = _svc(env)
+    here, gone, old = [await _put(env, f"fact number {w}") for w in ("one", "two", "three")]
+    await svc.forget(env.user, [gone])
+    async with env.sessions() as db, db.begin():
+        await ms.store(
+            db,
+            user_id=env.user,
+            items=[_item("another fact", supersedes=old)],
+            vectors=[None],
+            now=NOW,
+        )
+    assert await svc.touch(env.user, [here, gone, old]) == {here}
+    assert await svc.touch(env.other, [here]) == set()
+    assert await svc.touch(env.user, []) == set()
+
+
 async def test_service_add_recall_edit_list_forget(env: Env) -> None:
     svc = _svc(env)
     added = await svc.add_manual(env.user, "My wifi password is on the fridge", "fact")

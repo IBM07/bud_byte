@@ -57,7 +57,7 @@ f AS (
 ORDER BY score DESC, m.created_at DESC LIMIT :k"""  # noqa: S608 - constants only
 
 TOUCH_SQL = """UPDATE memories SET recall_count = recall_count + 1, last_recalled_at = :now
-WHERE user_id = :uid AND id = ANY(:ids)"""
+WHERE user_id = :uid AND id = ANY(:ids) AND superseded_by IS NULL RETURNING id"""
 
 
 def _stmt(sql: str) -> TextClause:
@@ -111,7 +111,12 @@ async def search(
     return hits
 
 
-async def touch_memories(db: AsyncSession, user_id: UUID, ids: list[UUID], now: datetime) -> None:
-    """Count a recall: more recalls means slower decay (strength.py)."""
-    if ids:
-        await db.execute(_stmt(TOUCH_SQL), {"uid": user_id, "ids": ids, "now": now})
+async def touch_memories(
+    db: AsyncSession, user_id: UUID, ids: list[UUID], now: datetime
+) -> set[UUID]:
+    """Count a recall: more recalls means slower decay (strength.py). Returns the ones still
+    there: not forgotten or corrected since they were found."""
+    if not ids:
+        return set()
+    rows = await db.execute(_stmt(TOUCH_SQL), {"uid": user_id, "ids": ids, "now": now})
+    return set(rows.scalars())

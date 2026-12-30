@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
 from budbyte_api.graphs.prompts import load_prompt, prompt_version
+from budbyte_api.graphs.reply_guard import guard_text, link_words
 from budbyte_api.llm.types import (
     AllProvidersFailed,
     ChatMessage,
@@ -379,6 +380,13 @@ def drop_refused(current: str, after: str, refused: list[ProfileRevisionRow]) ->
     return normalize("\n".join(out))
 
 
+def _guard_new_lines(current: str, after: str, allow: frozenset[str]) -> str:
+    """No links the user never wrote. Their own lines stay exactly as they are."""
+    mine = set(current.splitlines())
+    lines = (x if x in mine else guard_text(x, None, allow) for x in after.splitlines())
+    return "\n".join(lines)
+
+
 def _answer_tokens(current: str) -> int:
     extra = max(0, len(current) - ROOMY_CHARS) / (MAX_MARKDOWN - ROOMY_CHARS)
     return MIN_TOKENS + round(extra * (MAX_TOKENS - MIN_TOKENS))
@@ -486,7 +494,10 @@ class ProfileService:
             log.info("profile.propose_unchanged", memories=len(memories))
             return
         after = drop_refused(current, after, refused)
-        if after == normalize(current):
+        allow = link_words(current, *memories)
+        after = _guard_new_lines(current, after, allow)
+        reason = guard_text(draft.reason, None, allow)[:200]
+        if len(after) > MAX_MARKDOWN or after == normalize(current):
             log.info("profile.propose_refused_before", refused=len(refused))
             return
         now = self._clock()
@@ -499,7 +510,7 @@ class ProfileService:
             if old is not None:
                 await tx.set_status(user_id, old.id, "dismissed", None)
             rid = await tx.add_proposal(
-                user_id, reason=draft.reason, before=current, after=after, now=now
+                user_id, reason=reason, before=current, after=after, now=now
             )
             if rid is None:
                 log.info("profile.propose_raced")  # a concurrent propose took the slot

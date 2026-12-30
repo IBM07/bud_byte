@@ -284,13 +284,14 @@ class MemoryService:
         ranked = sorted(zip(scores, hits, strict=True), key=lambda pair: pair[0], reverse=True)
         kept = [h for score, h in ranked if score >= AMBIENT_MIN_SCORE][:AMBIENT_K]
         if kept:
-            await self.touch(user_id, [h.id for h in kept])
+            still = await self.touch(user_id, [h.id for h in kept])
+            kept = [h for h in kept if h.id in still]  # one may be forgotten meanwhile
         log.info("memory.ambient", candidates=len(hits), kept=len(kept))
         return kept
 
-    async def touch(self, user_id: UUID, ids: list[UUID]) -> None:
+    async def touch(self, user_id: UUID, ids: list[UUID]) -> set[UUID]:
         async with self._sessions() as db, db.begin():
-            await touch_memories(db, user_id, ids, self._clock())
+            return await touch_memories(db, user_id, ids, self._clock())
 
     async def _search(
         self,

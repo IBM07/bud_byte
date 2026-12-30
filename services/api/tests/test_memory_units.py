@@ -567,6 +567,7 @@ class _AmbientService(MemoryService):
         self.hits = hits
         self.recall_calls: list[dict[str, object]] = []
         self.touched: list[list[UUID]] = []
+        self.gone: set[UUID] = set()
 
     async def recall(  # type: ignore[override]
         self, user_id: UUID, query: str, **kw: object
@@ -574,8 +575,9 @@ class _AmbientService(MemoryService):
         self.recall_calls.append(kw)
         return self.hits
 
-    async def touch(self, user_id: UUID, ids: list[UUID]) -> None:
+    async def touch(self, user_id: UUID, ids: list[UUID]) -> set[UUID]:
         self.touched.append(ids)
+        return set(ids) - self.gone
 
 
 async def test_ambient_skips_small_talk_without_any_call() -> None:
@@ -598,6 +600,13 @@ async def test_ambient_keeps_only_relevant_hits_best_first_and_touches_them() ->
         ("ugh I need tea before the gym", [tea.content, mia.content, gym.content], str(uid))
     ]
     assert svc.touched == [[gym.id, tea.id]]
+
+
+async def test_a_memory_forgotten_while_it_was_ranked_is_left_out() -> None:
+    tea, gym = _hit("Likes jasmine tea"), _hit("Gym on Mondays")
+    svc = _AmbientService(_RerankGateway([0.2, 0.6]), [tea, gym])
+    svc.gone = {gym.id}
+    assert await svc.ambient(uuid4(), "ugh I need tea before the gym") == [tea]
 
 
 async def test_ambient_caps_at_ambient_k() -> None:

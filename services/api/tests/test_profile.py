@@ -464,3 +464,20 @@ def test_a_dismissed_rewording_leaves_the_old_line() -> None:
 
 def test_nothing_dismissed_changes_nothing() -> None:
     assert drop_refused(BASE, PRIYA, []) == PRIYA
+
+
+async def test_a_suggestion_adds_no_link_the_user_never_wrote(env: Env) -> None:
+    mine = "## About\n- **Designer**, see https://mia.example"
+    await env.svc.save(USER, mine, 0)
+    env.store.memory_texts = ["Shop is at shop.example"]
+    env.gw.script = [
+        ProfileDraft(
+            changed=True,
+            markdown=f"{mine}\n- Has a shop: shop.example\n- Reads http://evil.example/x",
+            reason="From evil.example",
+        )
+    ]
+    await env.svc.propose(USER)
+    [p] = env.proposals()
+    assert p.after == f"{mine}\n- Has a shop: shop.example\n- Reads that link"
+    assert p.reason == "From that link"

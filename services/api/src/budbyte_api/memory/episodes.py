@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from budbyte_api.graphs.prompts import load_prompt, prompt_version
+from budbyte_api.graphs.reply_guard import guard_text
 from budbyte_api.graphs.state import EpisodeCard, Turn
 from budbyte_api.llm.types import (
     AllProvidersFailed,
@@ -52,6 +53,18 @@ class EpisodeSummary(BaseModel):
     title: str = Field(max_length=60)
     summary: str = Field(max_length=400)
     open_threads: list[Annotated[str, Field(max_length=120)]] = Field(max_length=5)
+
+
+def _guarded(summary: EpisodeSummary) -> EpisodeSummary:
+    """A summary is shown without a reply around it, so it gets the reply's own check: a
+    forwarded message can hold a link, and the summary must not pass it on."""
+    return summary.model_copy(
+        update={
+            "title": guard_text(summary.title, None)[:60],
+            "summary": guard_text(summary.summary, None)[:400],
+            "open_threads": [guard_text(t, None)[:120] for t in summary.open_threads],
+        }
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -523,6 +536,7 @@ class EpisodeTracker:
             # Something was forgotten while the AI was writing: this may still say it.
             log.info("episode.summary_outdated", episode_id=str(row.id))
             return None
+        parsed = _guarded(parsed)
         parsed.open_threads = untracked(parsed.open_threads, todos)
         await self._store.save_summary(
             user_id,

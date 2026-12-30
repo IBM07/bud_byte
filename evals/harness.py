@@ -81,6 +81,7 @@ class TaskReport:
     metrics: dict[str, float]
     failures: list[dict[str, str]]
     registered: bool = True
+    errors: int = 0  # examples whose runner crashed: they have no answer
 
 
 def _p95(values: list[float]) -> float:
@@ -94,6 +95,7 @@ async def run_task(
     """Run examples; metrics are averaged, `latency_ms` (runner- or wall-clock) becomes p95."""
     results: list[ExampleResult] = []
     latencies: list[float] = []
+    errors = 0
     for example in examples:
         start = time.perf_counter()
         try:
@@ -101,6 +103,7 @@ async def run_task(
         except CassetteMiss:
             raise
         except Exception as exc:  # a crashing runner fails that example, not the run
+            errors += 1
             res = ExampleResult(str(example["id"]), False, {}, f"{type(exc).__name__}: {exc}")
         latencies.append(res.metrics.get("latency_ms", (time.perf_counter() - start) * 1000))
         results.append(res)
@@ -114,7 +117,7 @@ async def run_task(
         metrics["pass_rate"] = sum(r.passed for r in results) / len(results)
         metrics["p95_latency_ms"] = _p95(latencies)
     failures = [{"id": r.id, "detail": r.detail} for r in results if not r.passed]
-    return TaskReport(task, len(results), metrics, failures)
+    return TaskReport(task, len(results), metrics, failures, errors=errors)
 
 
 def load_gates(path: Path | None = None) -> Gates:
@@ -151,6 +154,20 @@ def format_table(reports: Sequence[TaskReport]) -> str:
     return "\n".join(lines)
 
 
+def _keep_recording(
+    gateway: RecordingGateway, report: TaskReport, out: Callable[[str], None]
+) -> None:
+    if not report.errors and not gateway.unanswered:
+        gateway.commit()
+    elif gateway.pending:
+        out(
+            f"{report.task}: {report.errors} examples crashed and {gateway.unanswered} requests "
+            "got no answer, so the old recording stays. The new answers are in "
+            f"{gateway.partial}; to go on from them, rename it to {gateway.path.name} and "
+            "record the missing split with --split"
+        )
+
+
 async def run_all(
     tasks: Sequence[str],
     *,
@@ -172,7 +189,11 @@ async def run_all(
             reports.append(TaskReport(task, 0, {}, [], registered=False))
             continue
         examples = select_split(load_set(task, sets_dir), split)
-        reports.append(await run_task(task, runner, gateway_for(task), examples))
+        gateway = gateway_for(task)
+        report = await run_task(task, runner, gateway, examples)
+        reports.append(report)
+        if isinstance(gateway, RecordingGateway):
+            _keep_recording(gateway, report, out)
     problems = check_gates(reports, load_gates(gates_path))
     if missing and not allow_missing:
         problems.extend(f"{t}: no runner registered" for t in missing)
