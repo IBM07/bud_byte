@@ -107,13 +107,16 @@ export const test = base.extend<{ signedIn: boolean; onboarded: boolean; mock: M
   // - A click or a typed letter before React is attached to an element is lost.
   page: async ({ page }, provide) => {
     const settled = () =>
-      page.waitForFunction(async () => {
-        if (document.querySelector('[hidden][id^="S:"]')) return false;
+      // Checked once per frame. Not an async function: its promise would count as "yes" at once.
+      page.waitForFunction(() => {
+        const seen = window as { __readyFrames?: number };
         const controls = document.querySelectorAll("button, a[href], input, textarea, select, [role=tab]");
-        if (![...controls].every((el) => Object.keys(el).some((key) => key.startsWith("__reactFiber$")))) return false;
-        // Effects (window listeners, for one) run just after React attached.
-        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-        return true;
+        const ready =
+          !document.querySelector('[hidden][id^="S:"]') &&
+          [...controls].every((el) => Object.keys(el).some((key) => key.startsWith("__reactFiber$")));
+        // Three frames in a row: effects (window listeners, for one) run just after React attached.
+        seen.__readyFrames = ready ? (seen.__readyFrames ?? 0) + 1 : 0;
+        return seen.__readyFrames >= 3;
       });
     const goto = page.goto.bind(page);
     const reload = page.reload.bind(page);
