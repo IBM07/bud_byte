@@ -179,6 +179,7 @@ async def create_memory(
 @router.patch(
     "/memories/{memory_id}",
     response_model=MemoryOut,
+    responses={409: {"model": dict[str, str]}},
 )
 async def patch_memory(
     memory_id: UUID, body: MemoryPatch, request: Request, user: CurrentUser, memory: Memory

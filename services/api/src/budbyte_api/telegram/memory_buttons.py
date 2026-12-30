@@ -118,6 +118,10 @@ def _saved_rows(job: Job) -> list[list[list[str]]]:
     return raw if raw else []
 
 
+def has_button(job: Job, data: object) -> bool:
+    return any(callback == data for row in _saved_rows(job) for _, callback in row)
+
+
 def _label_of(job: Job, data: str) -> str:
     for row in _saved_rows(job):
         for text, callback in row:

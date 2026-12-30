@@ -552,3 +552,37 @@ async def test_apply_version_conflict_button(env: Env, monkeypatch: pytest.Monke
     assert env.tg.edited == [
         (TG_ID, 7, "Your profile changed at the same time. Try again from /profile.")
     ]
+
+
+# --- quick taps: the second press still carries the message as it was before the first ---------
+
+
+async def test_two_quick_taps_never_bring_a_used_button_back(env: Env) -> None:
+    a = env.memory.seed(env.me.id, "old address")
+    b = env.memory.seed(env.me.id, "old phone")
+    rows = _reply_rows(a.id, b.id)
+    for item in (a, b):
+        await env.press(f"mem:f:{item.id}", text=REPLY, buttons=rows)
+    assert env.tg.edited_buttons == [[rows[1], rows[2]], None]
+    assert env.tg.edited[-1][2] == (
+        f"{REPLY}\n\nForgotten: old address ✅\n\nForgotten: old phone ✅"
+    )
+
+
+async def test_the_same_button_tapped_twice_counts_once(env: Env) -> None:
+    a = env.memory.seed(env.me.id, "old address")
+    b = env.memory.seed(env.me.id, "old phone")
+    for _ in range(2):
+        await env.press(f"mem:f:{a.id}", text=REPLY, buttons=_reply_rows(a.id, b.id))
+    assert env.tg.edited == [(TG_ID, 7, f"{REPLY}\n\nForgotten: old address ✅")]
+    assert env.tg.sent == []
+
+
+async def test_a_busy_tap_can_be_repeated(env: Env) -> None:
+    a = env.memory.seed(env.me.id, "old address")
+    rows = _reply_rows(a.id, uuid4())
+    env.chat.busy = True
+    await env.press(f"mem:f:{a.id}", text=REPLY, buttons=rows)
+    env.chat.busy = False
+    await env.press(f"mem:f:{a.id}", text=REPLY, buttons=rows)
+    assert env.tg.edited == [(TG_ID, 7, f"{REPLY}\n\nForgotten: old address ✅")]

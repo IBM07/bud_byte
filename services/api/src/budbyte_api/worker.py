@@ -55,8 +55,33 @@ DbNow = Callable[[], Awaitable[datetime]] | None
 Handler = Callable[[Job], Awaitable[None]]
 
 
+# The numbers and ids each job can't do without.
+NEEDS: dict[str, tuple[str, ...]] = {
+    "nudge.fire": ("user_id", "commitment_id", "due"),
+    "checkin.fire": ("user_id", "due"),
+    "memory.ingest": ("user_id",),
+    "memory.forget": ("user_id", "id"),
+    "episode.summarize": ("user_id", "episode_id"),
+    "profile.propose": ("user_id",),
+}
+
+
+def _broken_field(job: Job) -> str | None:
+    """The first field this job needs that is missing or unreadable."""
+    for name in NEEDS.get(str(job.get("type")), ()):
+        try:
+            int(job[name]) if name == "due" else uuid.UUID(str(job[name]))
+        except (KeyError, TypeError, ValueError):
+            return name
+    return None
+
+
 async def handle_job(job: Job, *, ctx: CommandContext, chat: ChatService | None = None) -> None:
     kind = job.get("type")
+    broken = _broken_field(job)
+    if broken is not None:  # another try can't mend it
+        log.error("worker.bad_job_dropped", type=kind, field=broken)
+        return
     owner = job.get("user_id")
     if owner and await ctx.redis.exists(ctx.keys.account_deleted(str(owner))):
         log.info("worker.account_deleted", type=kind)
