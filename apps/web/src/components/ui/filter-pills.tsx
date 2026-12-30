@@ -1,10 +1,10 @@
 "use client";
 
 import { motion } from "motion/react";
-import { useRef } from "react";
 
 import { cn } from "@/lib/cn";
 import { spring } from "@/lib/motion";
+import { useRovingRadio } from "@/lib/use-roving-radio";
 
 export type FilterOption<T extends string> = { value: T; label: string; count?: number };
 
@@ -29,17 +29,7 @@ export function FilterPills<T extends string>({
   layoutId: string;
   className?: string;
 }) {
-  const refs = useRef<(HTMLButtonElement | null)[]>([]);
-
-  const onKeyDown = (e: React.KeyboardEvent, index: number) => {
-    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-    const jump = e.key === "Home" ? 0 : e.key === "End" ? options.length - 1 : null;
-    if (!step && jump === null) return;
-    e.preventDefault();
-    const next = jump ?? (index + step + options.length) % options.length;
-    onChange(options[next].value);
-    refs.current[next]?.focus();
-  };
+  const radio = useRovingRadio(options.length, (i) => onChange(options[i].value));
 
   return (
     <div
@@ -55,15 +45,11 @@ export function FilterPills<T extends string>({
         return (
           <button
             key={o.value}
-            ref={(el) => {
-              refs.current[i] = el;
-            }}
+            {...radio(i, active)}
             type="button"
             role="radio"
             aria-checked={active}
-            tabIndex={active ? 0 : -1}
             onClick={() => onChange(o.value)}
-            onKeyDown={(e) => onKeyDown(e, i)}
             className={cn(
               "relative inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-[0.9375rem] font-medium transition-colors duration-(--duration-fast)",
               active ? "border-primary text-on-primary" : "border-border bg-surface text-fg-muted hover:text-fg",

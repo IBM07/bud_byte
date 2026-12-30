@@ -8,6 +8,7 @@ import { flushSync } from "react-dom";
 
 import { cn } from "@/lib/cn";
 import { spring } from "@/lib/motion";
+import { useRovingRadio } from "@/lib/use-roving-radio";
 
 const OPTIONS = [
   { value: "light", label: "Light", Icon: Sun },
@@ -56,6 +57,8 @@ export function ThemeToggle({ className }: { className?: string }) {
   const current = mounted ? theme : undefined;
   // Unique per instance: the sidebar and Settings can both show a switch.
   const pillId = `theme-toggle-pill-${useId()}`;
+  const pick = (value: string, from: HTMLElement) => value !== current && switchTheme(setTheme, value, from);
+  const radio = useRovingRadio(OPTIONS.length, (i, el) => el && pick(OPTIONS[i].value, el));
 
   return (
     <div
@@ -63,17 +66,19 @@ export function ThemeToggle({ className }: { className?: string }) {
       aria-label="Theme"
       className={cn("inline-flex rounded-full border border-border bg-surface-2 p-1", className)}
     >
-      {OPTIONS.map(({ value, label, Icon }) => {
+      {OPTIONS.map(({ value, label, Icon }, i) => {
         const active = current === value;
         return (
           <button
             key={value}
+            // Before the theme is known the first one is the tab stop, so there always is one.
+            {...radio(i, current === undefined ? i === 0 : active)}
             type="button"
             role="radio"
             aria-checked={active}
             aria-label={label}
             title={label}
-            onClick={(e) => value !== current && switchTheme(setTheme, value, e.currentTarget)}
+            onClick={(e) => pick(value, e.currentTarget)}
             className="relative grid size-9 cursor-pointer place-items-center rounded-full text-fg-muted transition-colors duration-(--duration-fast) hover:text-fg aria-checked:text-fg"
           >
             {active && (

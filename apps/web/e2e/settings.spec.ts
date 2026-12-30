@@ -25,6 +25,24 @@ test.describe("Settings", () => {
     await expect(page.getByRole("region", { name: "Usage today" }).locator('[aria-current="step"]')).toContainText("Running lean");
   });
 
+  test("the theme switch is one tab stop with arrow keys", async ({ page }) => {
+    await page.goto("/settings");
+    const theme = page.getByRole("main").getByRole("radiogroup", { name: "Theme" });
+    const option = (name: string) => theme.getByRole("radio", { name });
+    await option("Light").click();
+    await expect(option("Light")).toBeChecked();
+    await expect(theme.locator('[tabindex="0"]')).toHaveCount(1);
+    await page.keyboard.press("ArrowRight");
+    await expect(option("System")).toBeFocused();
+    await expect(option("System")).toBeChecked();
+    await page.keyboard.press("End");
+    await expect(option("Dark")).toBeChecked();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await page.keyboard.press("ArrowRight"); // round to the first
+    await expect(option("Light")).toBeFocused();
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
+  });
+
   test("adding your own provider key validates, shows the last four and can be removed", async ({ page }) => {
     await page.goto("/settings");
     await page.getByRole("button", { name: "Add your own Groq key" }).click();

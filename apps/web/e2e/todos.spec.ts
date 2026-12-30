@@ -42,6 +42,31 @@ test.describe("To-dos board", () => {
     await expect(target.getByText("Book passport renewal appointment")).toBeVisible();
   });
 
+  test("on a phone the board scrolls while a card is held near the edge", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/todos");
+    const today = column(page, "Today");
+    const card = column(page, "Upcoming").getByRole("listitem").filter({ hasText: "Book passport renewal appointment" });
+    const handle = card.getByTitle("Drag to move");
+    await column(page, "Upcoming").evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+    const heading = today.getByRole("heading", { name: "Today" });
+    await expect(heading).not.toBeInViewport();
+
+    const from = (await handle.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(200, 40, { steps: 10 }); // then held still
+    await expect(heading).toBeInViewport();
+    expect((await card.boundingBox())!.y).toBeLessThan(80); // still under the finger
+    await page.mouse.move(200, 400, { steps: 5 });
+    await expect(today).toHaveClass(/border-primary/);
+    const y = await page.evaluate(() => window.scrollY);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect(await page.evaluate(() => window.scrollY)).toBe(y); // away from the edge it stops
+    await page.mouse.up();
+    await expect(today.getByText("Book passport renewal appointment")).toBeVisible();
+  });
+
   test("Mark done moves it to Done, and Undo puts it back", async ({ page }) => {
     await page.goto("/todos");
     await page.getByRole("button", { name: 'Move "Call Sam about the weekend"' }).click();
