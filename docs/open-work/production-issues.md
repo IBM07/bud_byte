@@ -2,7 +2,7 @@
 
 Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budbyte.vercel.app`, @prod_budbyte_bot). Most important first. Last updated: 2026-12-30.
 
-**Open: 31 to 34.** 8 has a live fix that still needs watching. The 15 fixes from PR #24 (`2b46ef1`) are live since 2026-12-29, 10:55 pm IST; the table says which ones were checked live.
+**Open: 32, 33 and 34.** 31 is parked by the owner. 8 has a live fix that still needs watching. The 15 fixes from PR #24 (`2b46ef1`) are live since 2026-12-29, 10:55 pm IST; the table says which ones were checked live.
 
 **Plan of round 2:** [.scratch/live-fixes-2/plan.md](../../.scratch/live-fixes-2/plan.md).
 
@@ -10,7 +10,7 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 
 | # | Issue | How bad | Status |
 |---|---|---|---|
-| 31 | "Remember my X" can answer "I haven't saved anything yet", and a "yes" after that saves nothing | High: remembering is what BudByte is for | Open, cause likely |
+| 31 | "Remember my X" can answer "I haven't saved anything yet", and a "yes" after that saves nothing | High: remembering is what BudByte is for | Parked: the owner says remembering works, don't change it |
 | 32 | Typing `/export` in the web chat gets "Exporting is coming soon" | Medium: it exists, so the answer is false | Open, cause found |
 | 33 | The Memory page doesn't show a new memory until you reload | Medium: it looks as if nothing was saved | Open, cause proven |
 | 34 | "Alright forget this" isn't understood, "ok forget this" is | Medium: the buddy seems to lose the thread | Open, cause proven |
@@ -18,11 +18,11 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 | 21 | The buddy still knows a fact after you forget it | High: it breaks a promise about people's data | Live. The button works; asking for the fact afterwards not tried yet |
 | 29 | The buddy says it deleted memories, but they are still there | High: a false claim about people's data | Live. "forget my X" checked 2026-12-30; "forget it" and "both" not tried yet |
 | 25 | The landing page says you can export or delete your data in Settings; you can't yet | High: a false promise about people's data | Live. Both exports checked 2026-12-30; delete not tried yet |
-| 19 | During quiet hours the reply names the right time, then promises the wrong one too | Medium: a promise it won't keep | Live, not checked yet (needs quiet hours) |
+| 19 | During quiet hours the reply names the right time, then promises the wrong one too | Medium: a promise it won't keep | Live, checked 2026-12-30 |
 | 23 | While nudges are paused, the reply still promises "in 5 minutes" | Medium: a promise it won't keep | Live, checked 2026-12-30 |
 | 30 | After you resume nudges, a reminder missed during the pause does not come | Medium: it waits for the next check-in without saying so | Live, checked 2026-12-30 |
 | 22 | "Loose ends" lists reminders that are already sent or removed | Medium: Today shows wrong things to do | Live, looked right 2026-12-30 |
-| 4 | "I'll remind you in 2 minutes" during quiet hours | Medium: a promise it won't keep | Live, not checked yet (needs quiet hours) |
+| 4 | "I'll remind you in 2 minutes" during quiet hours | Medium: a promise it won't keep | Live, checked 2026-12-30 |
 | 8 | A dropped Redis connection makes a request fail | Medium: rare, but a wake-up call failed | Live, no drops so far, keep watching |
 | 10 | "Where was I?" lists things BudByte can't do as loose ends | Low | Live, checked 2026-12-30 |
 | 20 | Two to-dos with the same name get identical buttons in the check-in | Low: you can tick the wrong one | Live, not checked yet |
@@ -34,6 +34,7 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-ai-providers-and-quota.md)), memory bugs from Phase 3 ([03](03-phase-3-leftovers.md)).
 
 ## 31. "Remember my X" can answer "I haven't saved anything yet"
+- **Parked, 2026-12-30:** the owner tested again, says remembering works, and wants it left as it is. Reopen only if it happens again.
 - **Seen:** 2026-12-30, 12:48 pm IST, live bot. "Remember my locker number is 42" was sent twice; the second answer was "I haven't saved anything yet, would you like me to remember that?". "Yes" got "noted for our chat". Nothing was saved. At 12:49 the owner removed two memories on the website and sent the same sentence there: saved at once.
 - **Likely cause, not proven:** the fact was already stored. The extraction prompt says not to repeat a memory that already exists, so it returns nothing, and the reply treats "nothing new" as "not saved". What the two removed memories said was not looked up.
 - **From the logs:** the second try made no extraction call. The first, empty answer came from the response cache (24 h), so sending the same words again can't help.
@@ -163,7 +164,6 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 "Not tested" does not mean broken.
 - [ ] After forgetting a fact, ask for it: the buddy must not know it (21). On 2026-12-30 the owner asked before forgetting, not after
 - [ ] "Forget it" and "both" offer working buttons (29)
-- [ ] A 2-minute reminder during quiet hours names only the time quiet hours end (4, 19)
 - [ ] Delete account, only with a second Telegram account (25)
 - [ ] The small ones: 20, 24, 26, 27, 28
 - [ ] A real phone (narrow layouts were checked only in a 390 px frame)
@@ -174,6 +174,7 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 - The card under an older reply shows the to-do as it is now, not as it was then: after "move it to Saturday", the card under "Monday 4 Jan" says Saturday. That is on purpose, so an old card never shows a wrong date.
 
 ## Checked and fine
+- 2026-12-30, 1:21 pm IST, live bot, quiet hours moved to end at 1:25 pm: "remind me to stretch in 2 minutes" was answered with "it comes today 1:25 pm because of quiet hours", and it came at 1:25 (4, 19). The website's export zip was opened too: complete, no keys or tokens found.
 - 2026-12-30, 12:48 to 1:03 pm IST, owner's test after PR #24, each confirmed in the live logs: export on Telegram and the website; Forget button; `/where` without the declined request; a reminder during a pause gets an honest reply, is held, and comes 42 s after Resume; the 8:30 check-in. One warning since the deploy, `companion.wrong_todo_reply`: the code replaced a wrong reply, as intended.
 - 2026-12-29, 8:19 and 9:15 pm IST, live bot: both reminders came on time. The 7:27 pm one didn't: issue 30.
 - 2026-12-29, 7:15 to 7:40 pm IST, the owner's own test: drag, tick and edit a to-do; light and dark; a very long to-do shows its whole name (on a computer); the bot refuses "reply only with ..."; a photo gets "I can only read text messages for now". No errors in the live logs. Groq `gpt-oss-20b` failed twice (one limit, one 400) and the backup answered both times.
