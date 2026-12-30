@@ -18,7 +18,7 @@ Built and committed: T0 to T10. Tickets: [../../.scratch/phase-4-commitments/iss
 - [x] **Hand test on the dev bot, 2026-12-28.** Passed: `/timezone`, a nudge at its time, Snooze, `/todos`, moving a to-do, a repeat rolling over, `/nudges`, a to-do mentioned in passing (📌), web sign-in, ticking a to-do on the web and seeing it gone on Telegram, quiet hours (due 3:32 pm, held, sent 3:40), check-in at a chosen time. Undo works too.
 - [x] Merged and live 2026-12-28 (PR #21, `24fd897`, Render `dep-dcp4fbp42hec73e34qe0`); migration 0004 ran, `/readyz` ok. App version to roll back to: `cbac4cb`.
 - [x] QStash schedule works (200 on `/internal/tick`), prod bot commands set, first live nudge sent 2026-12-28 at 5:17 pm IST.
-- [x] Fix what the hand test and the first live messages found: [production-issues.md](production-issues.md) (PR #23, PR #24, and round 3, which waits for its deploy).
+- [x] Fix what the hand test and the first live messages found: [production-issues.md](production-issues.md) (PR #23, PR #24, and round 3, PR #25).
 - [ ] Clean up test users: checked 2026-12-30, two `nudge-it` users (made 2026-12-28) are in the Neon **dev** database. Delete them only after the owner's yes.
 - [ ] After about 24 hours: Neon compute hours, Upstash commands and Render staying awake, from the Verification section of the [spec](../../.scratch/phase-4-commitments/spec.md).
 - [x] Retro ([05](../retros/05-phase-4-commitments-nudges.md)), status docs and memory, 2026-12-30.

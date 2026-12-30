@@ -1,8 +1,8 @@
 # Production Issues
 
-Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budbyte.vercel.app`, @prod_budbyte_bot). Most important first. Last updated: 2026-12-30.
+Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budbyte.vercel.app`, @prod_budbyte_bot). Most important first. Last updated: 2026-12-31.
 
-**32, 33 and 34 are fixed on `fix/live-issues-3`, not deployed yet.** 31 is parked by the owner. 8 has a live fix that still needs watching. The 15 fixes from PR #24 (`2b46ef1`) are live since 2026-12-29, 10:55 pm IST; the table says which ones were checked live.
+**32, 33 and 34 are live since 2026-12-31, 1:45 am IST (PR #25, `4c3f327`), not checked by the owner yet.** 31 is parked by the owner. 8 has a live fix that still needs watching. The 15 fixes from PR #24 (`2b46ef1`) are live since 2026-12-29, 10:55 pm IST; the table says which ones were checked live.
 
 **Plans:** round 2 [.scratch/live-fixes-2/plan.md](../../.scratch/live-fixes-2/plan.md), round 3 [.scratch/live-fixes-3/plan.md](../../.scratch/live-fixes-3/plan.md).
 
@@ -11,9 +11,9 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 | # | Issue | How bad | Status |
 |---|---|---|---|
 | 31 | "Remember my X" can answer "I haven't saved anything yet", and a "yes" after that saves nothing | High: remembering is what BudByte is for | Parked: the owner says remembering works, don't change it |
-| 32 | Typing `/export` in the web chat gets "Exporting is coming soon" | Medium: it exists, so the answer is false | Fixed, not deployed |
-| 33 | The Memory page doesn't show a new memory until you reload | Medium: it looks as if nothing was saved | Fixed, not deployed |
-| 34 | "Alright forget this" isn't understood, "ok forget this" is | Medium: the buddy seems to lose the thread | Fixed, not deployed |
+| 32 | Typing `/export` in the web chat gets "Exporting is coming soon" | Medium: it exists, so the answer is false | Live, not checked yet |
+| 33 | The Memory page doesn't show a new memory until you reload | Medium: it looks as if nothing was saved | Live, not checked yet |
+| 34 | "Alright forget this" isn't understood, "ok forget this" is | Medium: the buddy seems to lose the thread | Live, not checked yet |
 | 18 | Sign-in can't open Telegram where the network blocks `t.me` | High: these people can't sign in at all | Live, not checked yet |
 | 21 | The buddy still knows a fact after you forget it | High: it breaks a promise about people's data | Live, checked 2026-12-30: the button works, and the buddy no longer knows the fact afterwards |
 | 29 | The buddy says it deleted memories, but they are still there | High: a false claim about people's data | Live. "forget my X" checked 2026-12-30; "forget it" and "both" not tried yet |
