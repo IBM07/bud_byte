@@ -4,7 +4,7 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 
 **Open: 32, 33 and 34.** 31 is parked by the owner. 8 has a live fix that still needs watching. The 15 fixes from PR #24 (`2b46ef1`) are live since 2026-12-29, 10:55 pm IST; the table says which ones were checked live.
 
-**Plan of round 2:** [.scratch/live-fixes-2/plan.md](../../.scratch/live-fixes-2/plan.md).
+**Plans:** round 2 [.scratch/live-fixes-2/plan.md](../../.scratch/live-fixes-2/plan.md), round 3 (in progress) [.scratch/live-fixes-3/plan.md](../../.scratch/live-fixes-3/plan.md).
 
 **Rules:** add an issue the day it is found, with what the user sees, the cause (say if it is only suspected), and the next step. When the fix is live, move it to "Fixed" with the date and PR. Never paste private messages, keys or user ids here: this repo is public.
 
@@ -15,9 +15,9 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 | 33 | The Memory page doesn't show a new memory until you reload | Medium: it looks as if nothing was saved | Open, cause proven |
 | 34 | "Alright forget this" isn't understood, "ok forget this" is | Medium: the buddy seems to lose the thread | Open, cause proven |
 | 18 | Sign-in can't open Telegram where the network blocks `t.me` | High: these people can't sign in at all | Live, not checked yet |
-| 21 | The buddy still knows a fact after you forget it | High: it breaks a promise about people's data | Live. The button works; asking for the fact afterwards not tried yet |
+| 21 | The buddy still knows a fact after you forget it | High: it breaks a promise about people's data | Live, checked 2026-12-30: the button works, and the buddy no longer knows the fact afterwards |
 | 29 | The buddy says it deleted memories, but they are still there | High: a false claim about people's data | Live. "forget my X" checked 2026-12-30; "forget it" and "both" not tried yet |
-| 25 | The landing page says you can export or delete your data in Settings; you can't yet | High: a false promise about people's data | Live. Both exports checked 2026-12-30; delete not tried yet |
+| 25 | The landing page says you can export or delete your data in Settings; you can't yet | High: a false promise about people's data | Live, checked 2026-12-30: both exports, and the Delete account window with Cancel. A real delete was not tried |
 | 19 | During quiet hours the reply names the right time, then promises the wrong one too | Medium: a promise it won't keep | Live, checked 2026-12-30 |
 | 23 | While nudges are paused, the reply still promises "in 5 minutes" | Medium: a promise it won't keep | Live, checked 2026-12-30 |
 | 30 | After you resume nudges, a reminder missed during the pause does not come | Medium: it waits for the next check-in without saying so | Live, checked 2026-12-30 |
@@ -162,18 +162,17 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 
 ## Not tested yet on the live site
 "Not tested" does not mean broken.
-- [ ] After forgetting a fact, ask for it: the buddy must not know it (21). On 2026-12-30 the owner asked before forgetting, not after
 - [ ] "Forget it" and "both" offer working buttons (29)
-- [ ] Delete account, only with a second Telegram account (25)
+- [ ] Really deleting an account, only with a second Telegram account (25). The window and Cancel are checked
 - [ ] The small ones: 20, 24, 26, 27, 28
 - [ ] A real phone (narrow layouts were checked only in a 390 px frame)
 - [ ] Sign-in on a phone with mobile data (issue 18): later, the owner's choice (2026-12-29)
-- [ ] Tapping Forget on the live bot (no button came: issue 29)
 
 ## Seen and left as it is
 - The card under an older reply shows the to-do as it is now, not as it was then: after "move it to Saturday", the card under "Monday 4 Jan" says Saturday. That is on purpose, so an old card never shows a wrong date.
 
 ## Checked and fine
+- 2026-12-30, owner's test: after tapping Forget, asking for the fact again: the buddy no longer knows it (21). The Delete account window opens and Cancel leaves everything as it was (25).
 - 2026-12-30, 1:21 pm IST, live bot, quiet hours moved to end at 1:25 pm: "remind me to stretch in 2 minutes" was answered with "it comes today 1:25 pm because of quiet hours", and it came at 1:25 (4, 19). The website's export zip was opened too: complete, no keys or tokens found.
 - 2026-12-30, 12:48 to 1:03 pm IST, owner's test after PR #24, each confirmed in the live logs: export on Telegram and the website; Forget button; `/where` without the declined request; a reminder during a pause gets an honest reply, is held, and comes 42 s after Resume; the 8:30 check-in. One warning since the deploy, `companion.wrong_todo_reply`: the code replaced a wrong reply, as intended.
 - 2026-12-29, 8:19 and 9:15 pm IST, live bot: both reminders came on time. The 7:27 pm one didn't: issue 30.
