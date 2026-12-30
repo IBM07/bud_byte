@@ -44,6 +44,7 @@ Daily, weekdays, weekly (chosen days) or monthly. Finishing one creates the next
 
 - **Settings changed:** new quiet hours, daily limit, pause or time zone make every held nudge due now, and the table above decides again (`store.release_held`). A snooze is not a held nudge and stays put.
 - **Resuming early** also sends the timed reminders that fell due during the pause and were left for the check-in (`release_held(missed_since=...)`). The daily limit and quiet hours still count.
+- **Turning the check-in off** decides again about the reminders of the last two days that were left for it, because it will not come.
 - One nudge per due time, no repeat pings. A date-only to-do comes up only in the check-in.
 - The check-in lists up to 5 to-dos: today's first, then overdue ones. It is skipped when there is nothing to say.
 - A failed send is tried again every minute for up to 6 hours. If Telegram refuses the chat, the nudge goes to the web chat instead.

@@ -1,4 +1,4 @@
-Status: open
+Status: done (live 2026-12-16; checked against the code 2026-12-30)
 Type: feature
 Blocked by: 05, 07
 Acceptance: Eval tests pass; gates added; recall p@5 >= 0.8 in CI

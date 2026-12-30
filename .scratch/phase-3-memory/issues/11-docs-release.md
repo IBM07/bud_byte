@@ -1,4 +1,4 @@
-Status: open
+Status: done (live 2026-12-16; checked against the code 2026-12-30)
 Type: feature
 Blocked by: 01-10
 Acceptance: Section 6 verification done; PR merged; deployed; retro written

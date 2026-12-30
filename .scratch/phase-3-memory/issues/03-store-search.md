@@ -1,4 +1,4 @@
-Status: open
+Status: done (live 2026-12-16; checked against the code 2026-12-30)
 Type: feature
 Blocked by: 01, 02
 Acceptance: Unit + integration tests listed pass; just check green
