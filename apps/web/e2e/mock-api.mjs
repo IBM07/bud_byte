@@ -657,6 +657,8 @@ const server = http.createServer(async (req, res) => {
     const { markdown, version } = await readJson(req);
     if (typeof markdown !== "string" || markdown.length > 4000) return send(res, 422, { detail: "invalid markdown" });
     if (version !== state.profile.version) return send(res, 409, { error: "version_conflict" });
+    // Like the real API: a suggestion is a whole new text for the old one.
+    if (state.profile.proposal && state.profile.proposal.before !== markdown) state.profile.proposal = null;
     applyProfile(state, markdown, "you", "");
     return send(res, 200, state.profile);
   }

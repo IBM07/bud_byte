@@ -111,7 +111,7 @@ export function ProfilePanel({
   const saveDraft = async () => {
     const before = profile;
     const after = draft.trim();
-    setProfile({ ...profile, markdown: after });
+    setProfile({ ...profile, markdown: after, proposal: null }); // it was made for the old text
     setMode("view");
     const res = await send(() => actions.saveProfile(after, profile.version));
     if (!res.ok) {

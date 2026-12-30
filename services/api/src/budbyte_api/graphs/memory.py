@@ -35,7 +35,7 @@ from budbyte_api.graphs.state import (
     TurnAction,
     readable,
 )
-from budbyte_api.memory.config import FORGET_K, FORGET_MIN_COS, RECALL_K
+from budbyte_api.memory.config import FORGET_K, FORGET_MIN_COS, MAX_MARKDOWN, RECALL_K
 from budbyte_api.memory.types import Channel, OnTodos, Recalled, Trust
 from budbyte_api.models import Commitment
 from budbyte_api.queue import Lane
@@ -48,7 +48,6 @@ if TYPE_CHECKING:  # type-only: a runtime import closes the graphs <-> memory cy
 log = structlog.get_logger()
 
 MIN_CONFIDENCE = 0.6  # below this the companion asks a clarifying question instead
-PROFILE_CHARS = 2000
 LABEL_CHARS = 60
 OFFER_TURNS = 3  # how many buddy turns after a forget request still count as being about it
 EXCHANGE_CHARS = 500
@@ -145,7 +144,7 @@ async def _build(
     zone = zone_of(configurable.get("timezone") or "UTC")
     text = turn["text"]
     intent = _intent(state.get("route"))
-    profile = (await memory.profiles.get(user_id)).markdown[:PROFILE_CHARS]
+    profile = (await memory.profiles.get(user_id)).markdown[:MAX_MARKDOWN]
     ctx: MemoryContext = {"mode": "ambient", "profile": profile, "recalled": []}
     turns = readable(state.get("messages", []), state.get("forgotten_at"))
     earlier = turns[:-1]  # without the message being answered

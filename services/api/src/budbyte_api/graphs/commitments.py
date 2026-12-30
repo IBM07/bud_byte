@@ -32,6 +32,7 @@ from budbyte_api.graphs.state import (
     readable,
 )
 from budbyte_api.llm.types import LLMGateway
+from budbyte_api.memory.config import MAX_MARKDOWN
 from budbyte_api.models import Commitment
 from budbyte_api.nudges.policy import Defer, Send, decide
 from budbyte_api.nudges.prefs import NudgePrefs
@@ -48,7 +49,6 @@ MIN_CONFIDENCE = 0.6
 SHOWN_TODOS = 30
 LISTED_TODOS = 8
 QUOTE_CHARS = 300
-PROFILE_CHARS = 2000
 
 
 def wants_commitments(state: AgentState) -> bool:
@@ -348,7 +348,7 @@ async def _profile_only(memory: MemoryService | None, user_id: UUID) -> MemoryCo
     if memory is None:
         return None
     try:
-        profile = (await memory.profiles.get(user_id)).markdown[:PROFILE_CHARS]
+        profile = (await memory.profiles.get(user_id)).markdown[:MAX_MARKDOWN]
     except Exception as exc:
         log.warning("memory.node_failed", error=type(exc).__name__)
         return None

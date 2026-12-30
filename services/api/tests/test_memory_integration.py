@@ -716,19 +716,63 @@ async def test_correction_that_lands_on_another_active_row_retires_the_old_one(e
     assert (await _row(env, keep)).superseded_by is None
 
 
-async def test_untrusted_correction_landing_on_a_trusted_row_changes_nothing(env: Env) -> None:
+async def test_untrusted_correction_landing_on_a_trusted_row_retires_only_its_original(
+    env: Env,
+) -> None:
     keep = await _put(env, "I live in Mumbai")
     old = await _put(env, "I live in Delhi", trust="untrusted")
+    before = await _row(env, keep)
     async with env.sessions() as db, db.begin():
-        await ms.store(
+        [out] = await ms.store(
             db,
             user_id=env.user,
             items=[_item("I live in Mumbai", trust="untrusted", supersedes=old)],
             vectors=[None],
             now=NOW,
         )
-    assert (await _row(env, old)).superseded_by is None
-    assert (await _row(env, keep)).superseded_by is None
+    assert (out.id, out.action) == (keep, "skipped")
+    assert (await _row(env, old)).superseded_by == keep  # the wrong one is gone
+    after = await _row(env, keep)
+    assert (after.superseded_by, after.trust) == (None, "trusted")
+    assert (after.salience, after.updated_at) == (before.salience, before.updated_at)
+
+
+async def _pin(env: Env, memory_id: UUID) -> None:
+    async with env.sessions() as db, db.begin():
+        await ms.update_memory(db, env.user, memory_id, now=NOW, pinned=True)
+
+
+@pytest.mark.parametrize("already_there", [False, True], ids=["new_text", "known_text"])
+async def test_a_corrected_memory_stays_pinned(env: Env, already_there: bool) -> None:
+    if already_there:
+        await _put(env, "I live in Mumbai")
+    old = await _put(env, "I live in Delhi")
+    await _pin(env, old)
+    async with env.sessions() as db, db.begin():
+        [out] = await ms.store(
+            db,
+            user_id=env.user,
+            items=[_item("I live in Mumbai", supersedes=old)],
+            vectors=[None],
+            now=NOW,
+        )
+    assert (await _row(env, out.id)).pinned
+
+
+async def test_correcting_an_unpinned_memory_leaves_the_pin_as_it_was(env: Env) -> None:
+    keep = await _put(env, "I live in Mumbai")
+    await _pin(env, keep)
+    for text_, pinned in [("I live in Mumbai", True), ("I live in Pune", False)]:
+        old = await _put(env, f"Not {text_}")
+        async with env.sessions() as db, db.begin():
+            [out] = await ms.store(
+                db,
+                user_id=env.user,
+                items=[_item(text_, supersedes=old)],
+                vectors=[None],
+                now=NOW,
+            )
+        assert (await _row(env, out.id)).pinned is pinned
 
 
 async def test_untrusted_reinforce_never_downgrades(env: Env) -> None:
@@ -918,7 +962,7 @@ async def test_one_pending_proposal_is_enforced_by_the_unique_index(env: Env) ->
 
 
 async def test_profile_save_propose_apply_round_trip(env: Env) -> None:
-    from budbyte_api.memory.profile import ProposalNotFound, StaleProposal, VersionConflict
+    from budbyte_api.memory.profile import ProposalNotFound, VersionConflict
 
     await _put(env, "Likes oat milk", salience=0.8)
     svc = _profiles(env, _ProfileGateway("## About\n- mine\n\n## Preferences\n- Oat milk"))
@@ -937,14 +981,14 @@ async def test_profile_save_propose_apply_round_trip(env: Env) -> None:
     assert "Oat milk" in applied.markdown
     assert applied.proposal is None
 
-    # a second proposal goes stale when the user edits first
+    # the user edits first: the second proposal goes with the old text
     gw = _ProfileGateway("## About\n- changed again\n\n## Preferences\n- Oat milk")
     svc2 = _profiles(env, gw)
     await svc2.propose(env.user)
     pending = (await svc2.get(env.user)).proposal
     assert pending is not None
     await svc2.save(env.user, "my own words", 2)
-    with pytest.raises(StaleProposal):
+    with pytest.raises(ProposalNotFound):
         await svc2.apply(env.user, pending.id)
     final = await svc2.get(env.user)
     assert final.proposal is None
@@ -956,6 +1000,31 @@ async def test_profile_save_propose_apply_round_trip(env: Env) -> None:
             )
         ).scalar_one()
     assert n == 4  # save, applied proposal, dismissed stale proposal, save
+
+
+async def test_only_suggestions_the_user_dismissed_count_as_refused(env: Env) -> None:
+    from budbyte_api.memory.profile import PgProfileStore
+
+    store = PgProfileStore(env.sessions)
+    later = NOW + timedelta(days=1)
+
+    async def suggest(after: str, now: datetime) -> UUID:
+        async with store.tx() as tx:
+            rid = await tx.add_proposal(env.user, reason="r", before="", after=after, now=now)
+        assert rid is not None
+        return rid
+
+    async def close(rid: UUID, decided_at: datetime | None) -> None:
+        async with store.tx() as tx:
+            await tx.set_status(env.user, rid, "dismissed", decided_at)
+
+    await close(await suggest("dropped by the app", NOW), None)
+    # What the app wrote until this version: the moment the next suggestion was made.
+    await close(await suggest("replaced, old style", NOW), later)
+    await close(await suggest("dismissed", later), later + timedelta(minutes=5))
+    async with store.tx() as tx:
+        assert [r.after for r in await tx.refused(env.user, 20)] == ["dismissed"]
+        assert await tx.refused(env.other, 20) == []
 
 
 async def _fetch_ids(env: Env, content: str) -> UUID:

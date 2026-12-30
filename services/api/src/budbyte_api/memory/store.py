@@ -211,11 +211,19 @@ async def _active_by_hash_trust(
 async def _mark_superseded(
     db: AsyncSession, user_id: UUID, old_id: UUID, new_id: UUID, now: datetime
 ) -> None:
-    await db.execute(
+    """The new row takes the old one's place, also its pin."""
+    was_pinned = await db.scalar(
         update(Memory)
         .where(Memory.user_id == user_id, Memory.id == old_id, Memory.id != new_id)
         .values(superseded_by=new_id, updated_at=now)
+        .returning(Memory.pinned)
     )
+    if was_pinned:
+        await db.execute(
+            update(Memory)
+            .where(Memory.user_id == user_id, Memory.id == new_id)
+            .values(pinned=True, updated_at=now)
+        )
 
 
 async def _may_supersede(db: AsyncSession, user_id: UUID, item: NewMemory) -> bool:
@@ -314,11 +322,16 @@ async def _merge_by_hash(
     content_hash = str(row["content_hash"])
     found = await _active_by_hash_trust(db, user_id, content_hash)
     if found is not None and hash_dedupe_decision(item.trust, found[1]) == "skip":
-        return StoreOutcome(found[0], "skipped")  # untrusted never touches trusted
+        # Untrusted never touches trusted, but the untrusted row it corrects is still wrong.
+        if retire is not None:
+            await _mark_superseded(db, user_id, retire, found[0], now)
+        return StoreOutcome(found[0], "skipped")
     got = (await db.execute(upsert_statement(row, item, vector, embed_model, now))).first()
     if got is None:  # a trusted row won a race and the guard refused the update
         winner = await _active_by_hash(db, user_id, content_hash)
         assert winner is not None
+        if retire is not None:
+            await _mark_superseded(db, user_id, retire, winner, now)
         return StoreOutcome(winner, "skipped")
     if retire is not None and retire != got.id:
         await _mark_superseded(db, user_id, retire, got.id, now)

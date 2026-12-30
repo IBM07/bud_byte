@@ -18,6 +18,7 @@ from budbyte_api.llm.providers import BadResponse, map_transport_errors, raise_f
 
 MAX_INPUT_CHARS = 2000  # bge-small caps at 512 tokens; this keeps a request cheap and safe
 EMBED_TIMEOUT_SECONDS = 10.0
+REPLY_EMBED_TIMEOUT_SECONDS = 3.0  # someone is waiting: better keyword search than a slow reply
 _CF_RUN = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model}"
 
 
@@ -26,7 +27,9 @@ class Embedder(Protocol):
     model: str
     dims: int
 
-    async def embed(self, texts: list[str]) -> list[list[float]]: ...
+    async def embed(
+        self, texts: list[str], *, seconds: float = EMBED_TIMEOUT_SECONDS
+    ) -> list[list[float]]: ...
 
 
 class CloudflareEmbedder:
@@ -42,13 +45,15 @@ class CloudflareEmbedder:
         self.model = model
         self.dims = dims
 
-    async def embed(self, texts: list[str]) -> list[list[float]]:
+    async def embed(
+        self, texts: list[str], *, seconds: float = EMBED_TIMEOUT_SECONDS
+    ) -> list[list[float]]:
         with map_transport_errors():
             response = await self._http.post(
                 self._url,
                 headers={"Authorization": f"Bearer {self._token}"},
                 json={"text": [t[:MAX_INPUT_CHARS] for t in texts]},
-                timeout=EMBED_TIMEOUT_SECONDS,
+                timeout=seconds,
             )
         raise_for_status(response)
         try:
@@ -98,7 +103,9 @@ class FakeEmbedder:
     def __init__(self, dims: int = 384) -> None:
         self.dims = dims
 
-    async def embed(self, texts: list[str]) -> list[list[float]]:
+    async def embed(
+        self, texts: list[str], *, seconds: float = EMBED_TIMEOUT_SECONDS
+    ) -> list[list[float]]:
         return [self._one(t) for t in texts]
 
     def _one(self, text: str) -> list[float]:
@@ -131,7 +138,9 @@ class StaticEmbedder:
     def key(text: str) -> str:
         return hashlib.sha256(text.encode()).hexdigest()
 
-    async def embed(self, texts: list[str]) -> list[list[float]]:
+    async def embed(
+        self, texts: list[str], *, seconds: float = EMBED_TIMEOUT_SECONDS
+    ) -> list[list[float]]:
         out: list[list[float]] = []
         for text in texts:
             try:

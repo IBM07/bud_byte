@@ -312,6 +312,14 @@ async def test_the_profile_is_mentioned_when_it_holds_the_fact(
     assert "profile" in done.text
 
 
+async def test_the_end_of_a_long_profile_is_read_too(make: Callable[..., Buddy]) -> None:
+    b = make("Favourite tea is jasmine")
+    b.memory.profile = "- filler line\n" * 250 + "- favourite tea: jasmine\n"
+    assert 3500 < len(b.memory.profile) < 4000
+    done, _ = await b.say("forget my favourite tea", "memory_forget")
+    assert "profile" in done.text
+
+
 # --- no false claims ------------------------------------------------------------------------
 
 
