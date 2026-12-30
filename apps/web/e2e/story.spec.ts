@@ -242,6 +242,9 @@ for (const [width, height] of [[844, 390], [780, 360]]) {
   test(`the trust card fits without scrolling at ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/");
+    // The display font is held back until after load; the fallback is wider on some systems.
+    await page.waitForSelector("html.fonts-ready");
+    await page.evaluate(() => document.fonts.load("700 1em 'Bricolage Grotesque'").then(() => document.fonts.ready));
     const card = page.locator("[data-station=trust] [data-tall]");
     expect(await card.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
   });
