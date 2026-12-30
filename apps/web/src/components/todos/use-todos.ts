@@ -59,7 +59,10 @@ export function useTodos(initial: Commitment[]) {
     }
     if (from.status === "done" && to.status !== "done") {
       const next = following.current.get(to.id);
-      if (next) drop(next);
+      if (next) {
+        drop(next);
+        removed.current.add(next); // a list read before this may still have it
+      }
       following.current.delete(to.id);
     }
     if (res.following) {

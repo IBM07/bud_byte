@@ -120,9 +120,10 @@ class CassetteGateway:
                 kept.append(line)
             else:
                 dropped += 1
-        partial = _partial(self.path)
-        partial.write_text("".join(line + "\n" for line in kept), encoding="utf-8", newline="\n")
-        os.replace(partial, self.path)
+        # Not the ``.partial`` name: an unfinished recording may be waiting there.
+        pruned = self.path.with_name(self.path.name + ".pruned.partial")
+        pruned.write_text("".join(line + "\n" for line in kept), encoding="utf-8", newline="\n")
+        os.replace(pruned, self.path)
         return dropped
 
     def stream(self, req: LLMRequest) -> AsyncIterator[StreamEvent]:

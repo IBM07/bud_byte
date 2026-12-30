@@ -343,6 +343,26 @@ async def test_resuming_sends_what_was_missed_during_the_pause(w: World) -> None
     assert ["Call Sam" in text for _, text, _ in w.sent] == [True]
 
 
+async def test_turning_the_checkin_off_keeps_what_was_left_to_it(w: World) -> None:
+    """A pause leaves a due reminder to the next check-in. No check-in: it comes after the pause."""
+    midnight = NOW.replace(hour=0) + timedelta(days=1)
+    await w.save(paused_until=midnight)
+    cid = await w.add()
+    await w.tick(DUE, only="nudge.fire")
+    row = await w.row(cid)
+    assert row is not None
+    assert row.next_nudge_at is None  # left to the check-in
+    w.now = DUE + timedelta(hours=2)
+    async with w.scope() as db:
+        new = NudgePrefs(paused_until=midnight, checkin_enabled=False)
+        done = await changes.save_prefs(db, w.user, new, tz="UTC", now=w.now)
+    await changes.apply(w.redis, w.keys, w.user, done)
+    await w.tick(w.now, only="nudge.fire")
+    assert w.sent == []  # still paused
+    await w.tick(midnight + timedelta(hours=9), only="nudge.fire")
+    assert ["Call Sam" in text for _, text, _ in w.sent] == [True]
+
+
 async def test_a_new_time_zone_decides_a_held_nudge_again(w: World) -> None:
     late = NOW.replace(hour=23)
     cid = await w.add(due=late)

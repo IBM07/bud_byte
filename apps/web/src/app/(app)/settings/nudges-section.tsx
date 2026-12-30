@@ -29,7 +29,7 @@ export function NudgesSection({ initial, timeZone, now }: { initial: NudgePrefs;
   const dirty = JSON.stringify(prefs) !== JSON.stringify(saved);
 
   // Changed elsewhere, such as a pause on Telegram. Unsaved edits wait their turn.
-  useFresh(
+  const skipWaiting = useFresh(
     initial,
     (fresh) => {
       setSaved(fresh);
@@ -47,6 +47,7 @@ export function NudgesSection({ initial, timeZone, now }: { initial: NudgePrefs;
     const res = await actions.saveNudgePrefs(saved, next);
     setSaving(false);
     if (res.ok) {
+      skipWaiting();
       // Show what was changed elsewhere too, and keep edits that weren't part of this save.
       setPrefs((p) => applyEdits(next, p, res.prefs));
       setSaved(res.prefs);

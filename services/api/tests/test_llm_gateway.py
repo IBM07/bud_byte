@@ -1086,6 +1086,24 @@ async def test_a_hanging_embedder_is_skipped_for_half_a_minute(
 
 
 @respx.mock
+async def test_a_slow_embedding_in_a_reply_does_not_stop_background_work(
+    http: httpx.AsyncClient,
+    clock: Clock,
+    rkeys: RedisKeys,
+    fake_redis: fakeredis.FakeAsyncRedis,
+) -> None:
+    """Saved without a vector, a memory misses the look for near copies."""
+    route = respx.post(CF_EMBED).mock(side_effect=httpx.ReadTimeout("slow"))
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings())
+    with pytest.raises(EmbeddingUnavailable):
+        await gw.embed(["a"], user_id=None, lane=Lane.INTERACTIVE)
+    route.mock(side_effect=cf_reply)
+    with pytest.raises(EmbeddingUnavailable):
+        await gw.embed(["a"], user_id=None, lane=Lane.INTERACTIVE)
+    assert len((await gw.embed(["a"], user_id=None, lane=Lane.INGEST)).vectors) == 1
+
+
+@respx.mock
 @pytest.mark.parametrize(("lane", "seconds"), [(Lane.INTERACTIVE, 3.0), (Lane.INGEST, 10.0)])
 async def test_a_reply_waits_less_for_embeddings_than_background_work(
     http: httpx.AsyncClient,

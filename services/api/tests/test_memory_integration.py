@@ -1044,6 +1044,27 @@ async def test_only_suggestions_the_user_dismissed_count_as_refused(env: Env) ->
         assert await tx.refused(env.other, 20) == []
 
 
+async def test_suggestions_that_came_to_nothing_do_not_push_out_the_history(env: Env) -> None:
+    from budbyte_api.memory.profile import PgProfileStore
+
+    store = PgProfileStore(env.sessions)
+    async with store.tx() as tx:
+        await tx.add_revision(
+            env.user, author="you", status="applied", reason="", before="", after="mine", now=NOW
+        )
+        for minute in range(1, 4):
+            await tx.add_revision(
+                env.user,
+                author="budbyte",
+                status="dismissed",
+                reason="",
+                before="mine",
+                after="x",
+                now=NOW + timedelta(minutes=minute),
+            )
+        assert [r.after for r in await tx.recent(env.user, 3)] == ["mine"]
+
+
 async def _fetch_ids(env: Env, content: str) -> UUID:
     async with env.sessions() as db:
         return (

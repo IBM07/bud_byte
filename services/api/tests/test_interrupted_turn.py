@@ -123,6 +123,20 @@ async def test_a_nudge_that_came_in_between_is_not_the_answer() -> None:
     assert len(ids) == len(set(ids))
 
 
+async def test_a_second_shutdown_after_a_nudge_does_not_ask_a_third_time() -> None:
+    gw = Hanging("agent")
+    graph = make_graph(gw, InMemorySaver())
+    await _killed(graph, gw, "hello")
+    nudge = Turn(
+        id="nudge-1", role="buddy", text="Call Sam", at=NOW.isoformat(), channel="telegram"
+    )
+    await append_turn(graph, USER, nudge)
+    first = await say(graph, "hello")
+    seen = await _texts(graph)
+    assert await say(graph, "hello") == first  # answered, but the job was never ticked off
+    assert await _texts(graph) == seen
+
+
 async def test_a_to_do_ticked_off_before_the_shutdown_is_not_ticked_off_again() -> None:
     class HangingTodos(Hanging, Gw):
         def __init__(self, *items: ParsedItem) -> None:

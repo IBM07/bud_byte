@@ -27,8 +27,9 @@ from budbyte_api.graphs.forget_reply import (
 from budbyte_api.graphs.state import readable
 from budbyte_api.memory.service import MemoryService
 from budbyte_api.memory.types import MemoryView, Recalled
+from budbyte_api.queue import MAX_ATTEMPTS, Consumer, Lane, enqueue
 from budbyte_api.redis_keys import RedisKeys
-from budbyte_api.worker import handle_job
+from budbyte_api.worker import handle_job, process_one
 from tests.test_graph import CANARY, FakeGateway
 
 USER = uuid4()
@@ -195,6 +196,32 @@ async def test_the_worker_finishes_a_delete_the_page_could_not_wait_for(
     ctx = cast(Any, SimpleNamespace(redis=b.redis, keys=b.keys))
     job = {"type": "memory.forget", "user_id": str(USER), "id": str(row)}
     await handle_job(job, ctx=ctx, chat=b.chat)
+    assert b.memory.rows == {}
+
+
+async def test_a_delete_that_meets_a_long_reply_waits_in_line(
+    make: Callable[..., Buddy], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    b = make("Locker number is 42")
+    [row] = b.memory.rows
+    b.chat.memory = cast(MemoryService, b.memory)
+    monkeypatch.setattr("budbyte_api.chat.service.HIDE_WAIT_S", 0.0)
+    ctx = cast(Any, SimpleNamespace(redis=b.redis, keys=b.keys))
+    consumer = Consumer(b.redis, b.keys, "w1")
+    await b.redis.set(b.keys.turn_lock(str(USER)), "someone else")
+    job = {"type": "memory.forget", "user_id": str(USER), "id": str(row)}
+    await enqueue(b.redis, b.keys, Lane.INGEST, job)
+
+    async def run() -> None:
+        await process_one(
+            consumer, handler=lambda j: handle_job(j, ctx=ctx, chat=b.chat), block_seconds=0.01
+        )
+
+    for _ in range(MAX_ATTEMPTS + 2):
+        await run()
+    assert list(b.memory.rows) == [row]
+    await b.redis.delete(b.keys.turn_lock(str(USER)))
+    await run()
     assert b.memory.rows == {}
 
 

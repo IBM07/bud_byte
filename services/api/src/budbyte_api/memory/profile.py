@@ -44,7 +44,7 @@ MIN_SALIENCE = 0.6
 MAX_MEMORIES = 30
 REVISION_LIMIT = 10
 REFUSED_LIMIT = 20  # how many dismissed suggestions are remembered
-SAME_LINE = 0.8  # share of a line's words that a dismissed line already had
+STEM = 4  # letters two words share to count as forms of one word ("reply", "replies")
 MIN_TOKENS, MAX_TOKENS = 900, 3000  # for the answer: it holds the whole profile again
 ROOMY_CHARS = 1000  # a profile up to this long fits in MIN_TOKENS
 _BLANK_RUNS = re.compile(r"\n\s*\n+")
@@ -131,7 +131,9 @@ class ProfileTx(Protocol):
 
     async def pending(self, user_id: UUID) -> ProfileRevisionRow | None: ...
 
-    async def recent(self, user_id: UUID, limit: int) -> list[ProfileRevisionRow]: ...
+    async def recent(self, user_id: UUID, limit: int) -> list[ProfileRevisionRow]:
+        """Changes that were made, newest first; suggestions that came to nothing are not."""
+        ...
 
     async def refused(self, user_id: UUID, limit: int) -> list[ProfileRevisionRow]:
         """Suggestions the user themselves dismissed, newest first."""
@@ -258,7 +260,7 @@ class _PgTx:
     async def recent(self, user_id: UUID, limit: int) -> list[ProfileRevisionRow]:
         stmt = (
             select(ProfileRevision)
-            .where(ProfileRevision.user_id == user_id)
+            .where(ProfileRevision.user_id == user_id, ProfileRevision.status == "applied")
             .order_by(ProfileRevision.created_at.desc(), ProfileRevision.id)
             .limit(limit)
         )
@@ -339,7 +341,9 @@ def _same_fact(new: str, refused: str) -> bool:
     a, b = _words(new), _words(refused)
     if not a or not b or _negative(a) != _negative(b) or adds_details(new, refused):
         return new.strip() == refused.strip()
-    return len(a & b) / len(a) >= SAME_LINE
+    # One new word can turn the meaning around ("long replies", "short replies").
+    stems = {w[:STEM] for w in b if len(w) >= STEM}
+    return all(w in b or w[:STEM] in stems for w in a)
 
 
 def _is_text(line: str) -> bool:

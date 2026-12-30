@@ -156,16 +156,20 @@ def format_table(reports: Sequence[TaskReport]) -> str:
 
 def _keep_recording(
     gateway: RecordingGateway, report: TaskReport, out: Callable[[str], None]
-) -> None:
+) -> bool:
+    """False when a full recording is not complete: the old one stays."""
     if not report.errors and not gateway.unanswered:
         gateway.commit()
-    elif gateway.pending:
+        return True
+    if gateway.pending:
         out(
             f"{report.task}: {report.errors} examples crashed and {gateway.unanswered} requests "
             "got no answer, so the old recording stays. The new answers are in "
             f"{gateway.partial}; to go on from them, rename it to {gateway.path.name} and "
             "record the missing split with --split"
         )
+        return False
+    return True
 
 
 async def run_all(
@@ -179,9 +183,11 @@ async def run_all(
     report_path: Path | None = None,
     out: Callable[[str], None] = print,
 ) -> int:
-    """Run the tasks; returns the exit code (0 ok, 1 failed gate or missing runner)."""
+    """Run the tasks; returns the exit code (0 ok, 1 failed gate, missing runner or
+    unfinished recording)."""
     reports: list[TaskReport] = []
     missing: list[str] = []
+    complete = True
     for task in tasks:
         runner = _REGISTRY.get(task)
         if runner is None:
@@ -193,7 +199,7 @@ async def run_all(
         report = await run_task(task, runner, gateway, examples)
         reports.append(report)
         if isinstance(gateway, RecordingGateway):
-            _keep_recording(gateway, report, out)
+            complete = _keep_recording(gateway, report, out) and complete
     problems = check_gates(reports, load_gates(gates_path))
     if missing and not allow_missing:
         problems.extend(f"{t}: no runner registered" for t in missing)
@@ -217,7 +223,7 @@ async def run_all(
         "gate_failures": problems,
     }
     target.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
-    return 1 if problems else 0
+    return 1 if problems or not complete else 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:

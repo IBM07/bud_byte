@@ -210,6 +210,33 @@ test.describe("To-dos show what changed meanwhile", () => {
   });
 });
 
+test("a list from before Undo does not bring the next repeat back", async ({ page }) => {
+  await page.goto("/todos");
+  const main = page.getByRole("main");
+  const column = (name: string) => main.getByRole("region", { name, exact: true });
+  await page.getByRole("checkbox", { name: 'Mark "Water the plants" as done' }).click();
+  await expect(column("Upcoming").getByText("Water the plants")).toBeVisible();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let read!: () => void;
+  const wasRead = new Promise<void>((r) => (read = r));
+  await page.route("**/todos?_rsc=**", async (route) => {
+    const old = await route.fetch();
+    read();
+    await gate;
+    await route.fulfill({ response: old });
+  });
+  await focusWindow(page);
+  await wasRead;
+  await toasts(page).getByRole("button", { name: "Undo" }).click();
+  await expect(column("Upcoming").getByText("Water the plants")).toHaveCount(0);
+  const late = page.waitForResponse((r) => r.url().includes("/todos?_rsc="));
+  release();
+  await (await late).finished();
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(column("Upcoming").getByText("Water the plants")).toHaveCount(0);
+});
+
 test.describe("Settings show what changed meanwhile", () => {
   const nudges = (tone: string) => ({
     quiet_start: "22:30", quiet_end: "08:00", tone, channel: "telegram", max_per_day: 8,
@@ -235,5 +262,9 @@ test.describe("Settings show what changed meanwhile", () => {
     await fresh;
     await expect(page.getByRole("radio", { name: "Playful" })).toBeChecked();
     await expect(page.getByText("You have unsaved changes.")).toBeVisible();
+    // The copy that waited is older than what is saved now.
+    await page.getByRole("button", { name: /^Save/ }).click();
+    await expect(toasts(page).getByText(/saved/i).first()).toBeVisible();
+    await expect(page.getByRole("radio", { name: "Playful" })).toBeChecked();
   });
 });

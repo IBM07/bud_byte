@@ -107,7 +107,7 @@ class FakeTx:
         return next((r for u, r in self.s.revs if u == user_id and r.status == "proposed"), None)
 
     async def recent(self, user_id: UUID, limit: int) -> list[ProfileRevisionRow]:
-        mine = [r for u, r in self.s.revs if u == user_id]
+        mine = [r for u, r in self.s.revs if u == user_id and r.status == "applied"]
         return list(reversed(mine))[:limit]
 
     async def refused(self, user_id: UUID, limit: int) -> list[ProfileRevisionRow]:
@@ -447,6 +447,7 @@ def refused(before: str, after: str) -> ProfileRevisionRow:
         ("- PIN is 1234", "- PIN is 5678"),
         ("- Does not like green tea", "- Likes green tea"),  # the opposite
         ("- Likes tea", "- Has two cats and a dog"),
+        ("- Prefers long replies with bullet points", "- Prefers short replies with bullet points"),
     ],
 )
 def test_a_different_fact_is_not_the_dismissed_one(said_no_to: str, now_suggested: str) -> None:

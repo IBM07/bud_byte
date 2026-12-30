@@ -40,16 +40,24 @@ async def save_prefs(
     old = await prefs.load(db, user_id)
     at = await prefs.save(db, user_id, new, tz=tz, now=now)
     released: list[NudgeEntry] = []
-    if holds_less(old, new, now):
-        # A pause ends at the next midnight, so an ended one began on the day before that.
-        until = old.paused_until if _paused(old, now) and not _paused(new, now) else None
-        since = None if until is None else until - timedelta(days=1)
+    since = missed_since(old, new, now)
+    if since is not None or holds_less(old, new, now):
         released = await store.release_held(db, user_id, now=now, missed_since=since)
     return IndexChange(at, released)
 
 
 def _paused(p: NudgePrefs, now: datetime) -> bool:
     return p.paused_until is not None and p.paused_until > now
+
+
+def missed_since(old: NudgePrefs, new: NudgePrefs, now: datetime) -> datetime | None:
+    """From when on a nudge left to the next check-in must be decided again, if at all."""
+    if old.checkin_enabled and not new.checkin_enabled:
+        return now - timedelta(days=2)  # no check-in comes any more; the last one may be skipped
+    if old.paused_until is not None and _paused(old, now) and not _paused(new, now):
+        # A pause ends at the next midnight, so an ended one began on the day before that.
+        return old.paused_until - timedelta(days=1)
+    return None
 
 
 def holds_less(old: NudgePrefs, new: NudgePrefs, now: datetime) -> bool:

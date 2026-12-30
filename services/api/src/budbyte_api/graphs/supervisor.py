@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
-from uuid import uuid4
+from uuid import NAMESPACE_OID, uuid4, uuid5
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -267,8 +267,9 @@ async def run_turn(
     if resume:
         snapshot = await graph.aget_state(config)
         messages: list[Turn] = snapshot.values.get("messages", []) if snapshot.values else []
-        at = next((i for i, t in enumerate(messages) if t["id"] == incoming_id), None)
-        if at is not None:
+        place = {t["id"]: i for i, t in enumerate(messages)}
+        while incoming_id in place:
+            at = place[incoming_id]
             after = messages[at + 1 :]
             if after and _is_answer(after[0]):
                 if len(after) == 1:
@@ -279,9 +280,11 @@ async def run_turn(
                 return
             if not after and snapshot.next:
                 state_in = None  # LangGraph goes on with the steps that were not finished
-            else:  # the thread moved on without an answer: ask again, as a message of its own
-                incoming_id = uuid4().hex
-                state_in = {"incoming": {"id": incoming_id, "text": text, "channel": channel}}
+                break
+            # The thread moved on without an answer: ask again, as a message of its own. Its id
+            # follows from the first, so the next run of the job finds this one too.
+            incoming_id = uuid5(NAMESPACE_OID, incoming_id).hex
+            state_in = {"incoming": {"id": incoming_id, "text": text, "channel": channel}}
     stream: AsyncIterator[Any] = graph.astream(  # pyright: ignore[reportUnknownMemberType]
         state_in, config, stream_mode=["custom", "values"]
     )

@@ -260,9 +260,11 @@ async def test_prune_keeps_only_entries_replay_used(tmp_path: Path) -> None:
     await rec.complete(_req("stale"))
     await rec.complete(_req("live"))
     rec.commit()
+    rec.partial.write_text("answers of a recording that is not finished", encoding="utf-8")
     replay = CassetteGateway(path)
     await replay.complete(_req("live"))
     assert replay.prune() == 1
+    assert rec.partial.exists()
     fresh = CassetteGateway(path)
     assert (await fresh.complete(_req("live"))).text == "live"
     with pytest.raises(CassetteMiss):
@@ -337,7 +339,7 @@ async def test_a_recording_with_an_error_in_it_keeps_the_old_file(
     path = tmp_path / "route.jsonl"
     path.write_text("the good recording\n", encoding="utf-8")
     said: list[str] = []
-    await harness.run_all(
+    code = await harness.run_all(
         ["route"],
         gateway_for=lambda _t: RecordingGateway(FakeLive(), path),
         split="all",
@@ -350,6 +352,7 @@ async def test_a_recording_with_an_error_in_it_keeps_the_old_file(
     kept = path.read_text(encoding="utf-8") == "the good recording\n"
     assert kept is breaks
     assert any("route.jsonl.partial" in line for line in said) is breaks
+    assert (code != 0) is breaks  # `just eval-record` must not go on to prune
 
 
 async def test_gate_fail_min_exit_one(tmp_path: Path) -> None:

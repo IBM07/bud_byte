@@ -9,16 +9,23 @@ const REFRESH_EVERY_MS = 30_000;
  * Calls `take` when the server sent newer data than the page started with. Next keeps visited pages
  * alive, so `useState(initial)` alone would show old data on return. While `hold` is true (someone is
  * editing) the data waits.
+ *
+ * Returns `skip`: drops what is waiting. Call it after a save, whose answer is newer.
  */
 export function useFresh<T>(initial: T, take: (fresh: T) => void, hold = false) {
   const taken = useRef(initial);
+  const latest = useRef(initial);
   const onFresh = useEffectEvent(take);
   useEffect(() => {
+    latest.current = initial;
     // Effects also run again when a hidden page comes back, still with the old data.
     if (hold || taken.current === initial) return;
     taken.current = initial;
     onFresh(initial);
   }, [initial, hold]);
+  return () => {
+    taken.current = latest.current;
+  };
 }
 
 /** Asks the server again when the user comes back to this window, at most every 30 seconds. */

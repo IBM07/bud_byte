@@ -318,6 +318,11 @@ class Gateway:
         offline = embedder.provider == "fake"  # no quota, cooldown or usage for the hash embedder
         reply = lane is Lane.INTERACTIVE
         seconds = REPLY_EMBED_TIMEOUT_SECONDS if reply else EMBED_TIMEOUT_SECONDS
+        # A reply gives up sooner, so its impatience must not stop background work: a memory
+        # saved without a vector misses the look for near copies.
+        hang_key = f"{cfg.model.model}:reply" if reply else cfg.model.model
+        if reply and not offline and await self._cooling(cfg.model.provider, hang_key):
+            raise EmbeddingUnavailable("embed provider is cooling down")
         vectors: list[list[float]] = []
         for start in range(0, len(texts), cfg.max_batch):
             batch = texts[start : start + cfg.max_batch]
@@ -331,7 +336,7 @@ class Gateway:
             try:
                 vectors.extend(await embedder.embed(batch, seconds=seconds))
             except ProviderError as exc:
-                await self._metered_failed(meter, cfg.model, exc)
+                await self._metered_failed(meter, cfg.model, exc, hang_key)
                 raise EmbeddingUnavailable(f"embedding failed ({exc.reason})") from exc
             await self._metered_recorded(cfg.model, batch)
         return EmbedResult(vectors=vectors, model=embedder.model, provider=embedder.provider)
@@ -358,7 +363,7 @@ class Gateway:
         try:
             scores = await reranker.rerank(query, texts)
         except ProviderError as exc:
-            await self._metered_failed(meter, cfg.model, exc)
+            await self._metered_failed(meter, cfg.model, exc, cfg.model.model)
             raise RerankUnavailable(f"rerank failed ({exc.reason})") from exc
         await self._metered_recorded(cfg.model, [query, *texts])
         return scores
@@ -419,7 +424,9 @@ class Gateway:
         if used > daily_limit:
             raise QuotaExhausted("no_llm", next_utc_midnight(self._clock()))
 
-    async def _metered_failed(self, meter: _Meter, step: Step, exc: ProviderError) -> None:
+    async def _metered_failed(
+        self, meter: _Meter, step: Step, exc: ProviderError, hang_key: str
+    ) -> None:
         log.info(
             f"llm_{meter.name}_failed", provider=step.provider, model=step.model, reason=exc.reason
         )
@@ -430,7 +437,7 @@ class Gateway:
         elif isinstance(exc, AuthError):
             await self._set_cooldown(step.provider, ALL_MODELS, AUTH_COOLDOWN_SECONDS)
         elif isinstance(exc, (Timeout, ConnectFailed)):
-            await self._set_cooldown(step.provider, step.model, HANG_COOLDOWN_SECONDS)
+            await self._set_cooldown(step.provider, hang_key, HANG_COOLDOWN_SECONDS)
 
     async def _metered_recorded(self, step: Step, texts: list[str]) -> None:
         try:

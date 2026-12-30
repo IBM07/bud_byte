@@ -52,7 +52,7 @@ evals/**/*.partial
 # My suggestions for features
 .new_feature_IBM_suggestion
 feat_1
-budbyte-export-2026-12-30.zip
+budbyte-export-*.zip
 
 # Owner's private notes and data export: never commit
 new_feature_IBM_suggestion/

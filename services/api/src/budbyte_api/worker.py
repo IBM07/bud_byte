@@ -17,7 +17,7 @@ from redis.exceptions import RedisError
 
 from budbyte_api.chat.factory import build_chat_service
 from budbyte_api.chat.forget import forget_memories
-from budbyte_api.chat.service import ChatService
+from budbyte_api.chat.service import ChatService, TurnBusy
 from budbyte_api.chat.telegram_reply import reply_to_message
 from budbyte_api.commitments.capture import FoundTodo, capture
 from budbyte_api.db import db_now as engine_now
@@ -34,6 +34,8 @@ from budbyte_api.queue import (
     Claimed,
     Consumer,
     Job,
+    Lane,
+    enqueue,
 )
 from budbyte_api.redis_conn import close, redis_from_url
 from budbyte_api.redis_keys import RedisKeys
@@ -50,6 +52,8 @@ from budbyte_api.telegram.todo_notes import note_added
 log = structlog.get_logger()
 
 REDIS_RETRY_SECONDS = 1.0
+# Each wait is up to HIDE_WAIT_S: together about two minutes, more than any reply or lock lasts.
+FORGET_WAITS = 15
 
 DbNow = Callable[[], Awaitable[datetime]] | None
 Handler = Callable[[Job], Awaitable[None]]
@@ -97,7 +101,7 @@ async def handle_job(job: Job, *, ctx: CommandContext, chat: ChatService | None 
     elif kind == "memory.ingest":
         await _ingest(ctx, chat, job)
     elif kind == "memory.forget":
-        await _forget(chat, job)
+        await _forget(ctx, chat, job)
     elif kind == "episode.summarize":
         await _summarize_episode(chat, job)
     elif kind == "profile.propose":
@@ -166,13 +170,22 @@ def _todo_catcher(ctx: CommandContext, job: Job) -> OnTodos | None:
     return on_todos
 
 
-async def _forget(chat: ChatService | None, job: Job) -> None:
-    """A delete the website could not wait for. ``TurnBusy`` puts it back in line."""
+async def _forget(ctx: CommandContext, chat: ChatService | None, job: Job) -> None:
+    """A delete the website could not wait for. While a reply is being written it goes back in
+    line, for longer than an ordinary job: the user was told it is gone."""
     memory = chat.memory if chat is not None else None
     if chat is None or memory is None:
         log.warning("worker.memory_unavailable", type="memory.forget")
         return
-    await forget_memories(chat, memory, uuid.UUID(str(job["user_id"])), [uuid.UUID(str(job["id"]))])
+    try:
+        await forget_memories(
+            chat, memory, uuid.UUID(str(job["user_id"])), [uuid.UUID(str(job["id"]))]
+        )
+    except TurnBusy:
+        waits = int(job.get("_waits", 0)) + 1
+        if waits > FORGET_WAITS:
+            raise
+        await enqueue(ctx.redis, ctx.keys, Lane.INTERACTIVE, {**job, "_waits": waits})
 
 
 async def _summarize_episode(chat: ChatService | None, job: Job) -> None:

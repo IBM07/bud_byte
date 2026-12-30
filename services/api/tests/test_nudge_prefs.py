@@ -26,8 +26,17 @@ USER = SimpleNamespace(id=uuid4(), timezone="Asia/Dubai")
 
 
 @pytest.fixture
+def released() -> list[Any]:
+    """From when on held nudges were decided again, per save that asked for it."""
+    return []
+
+
+@pytest.fixture
 async def client(
-    settings: Settings, fake_redis: fakeredis.FakeAsyncRedis, monkeypatch: pytest.MonkeyPatch
+    settings: Settings,
+    fake_redis: fakeredis.FakeAsyncRedis,
+    monkeypatch: pytest.MonkeyPatch,
+    released: list[Any],
 ) -> AsyncIterator[httpx.AsyncClient]:
     saved: dict[UUID, NudgePrefs] = {}
 
@@ -41,6 +50,11 @@ async def client(
         saved[user_id] = prefs
         return next_checkin(prefs, now, tz)
 
+    async def release_held(_db: Any, _uid: UUID, **kw: Any) -> list[Any]:
+        released.append(kw["missed_since"])
+        return []
+
+    monkeypatch.setattr("budbyte_api.commitments.store.release_held", release_held)
     monkeypatch.setattr(np, "load", load)
     monkeypatch.setattr(np, "save", save)
     app = create_app(settings, redis=fake_redis)
@@ -57,12 +71,17 @@ async def client(
 
 
 async def test_saving_schedules_the_checkin_and_turning_it_off_removes_it(
-    client: httpx.AsyncClient, fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys
+    client: httpx.AsyncClient,
+    fake_redis: fakeredis.FakeAsyncRedis,
+    keys: RedisKeys,
+    released: list[Any],
 ) -> None:
     await client.put("/settings/nudges", json={})
+    assert released == []
     assert await cast(Any, fake_redis).zrange(keys.nudge_due(), 0, -1) == [f"k:{USER.id}"]
     await client.put("/settings/nudges", json={"checkin_enabled": False})
     assert await cast(Any, fake_redis).zrange(keys.nudge_due(), 0, -1) == []
+    assert [since is not None for since in released] == [True]  # what the check-in would have said
 
 
 async def test_defaults_then_save(client: httpx.AsyncClient) -> None:
@@ -119,6 +138,19 @@ def test_when_a_changed_pause_decides_held_nudges_again(
         return NudgePrefs(paused_until=until, checkin_enabled=checkin)
 
     assert changes.holds_less(paused(old_days), paused(new_days), now) is again
+
+
+def test_what_was_left_to_the_checkin_is_decided_again() -> None:
+    now = datetime(2026, 1, 1, 12, tzinfo=UTC)
+    midnight = now + timedelta(hours=12)
+    on, off = NudgePrefs(), NudgePrefs(checkin_enabled=False)
+    paused = NudgePrefs(paused_until=midnight)
+    quiet = NudgePrefs(paused_until=midnight, checkin_enabled=False)
+    assert changes.missed_since(on, off, now) == now - timedelta(days=2)
+    assert changes.missed_since(paused, quiet, now) == now - timedelta(days=2)  # still paused
+    assert changes.missed_since(paused, on, now) == midnight - timedelta(days=1)
+    for old, new in [(on, on), (off, on), (on, paused), (off, quiet)]:
+        assert changes.missed_since(old, new, now) is None
 
 
 def test_next_checkin_is_local_and_can_be_off() -> None:
