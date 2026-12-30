@@ -16,5 +16,5 @@
 - [ ] Leftover local git state, not checked for unmerged work: a worktree on `docs/landing-closeout`, one stash ("hook ask fix"), and old local branches. Look before deleting, and ask the owner.
 
 ## Buttons that wait for real features
-- [x] **Before real users:** data export and account deletion. Built 2026-12-29 on `fix/live-issues-2` ([ADR 0010](../adr/0010-export-and-account-deletion.md)); not live yet.
+- [x] **Before real users:** data export and account deletion. Built 2026-12-29 on `fix/live-issues-2` ([ADR 0010](../adr/0010-export-and-account-deletion.md)); live since 2026-12-29 (PR #24).
 - [ ] **Phase 6:** pairing a computer. The button in Settings > Devices is disabled ("Coming later").

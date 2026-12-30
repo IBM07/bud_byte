@@ -2,6 +2,9 @@
 
 Newest first. One entry per increment.
 
+## 2026-12-30
+- **Round 2 is live** (PR #24, `2b46ef1`, 2026-12-29, 10:55 pm IST): the 15 fixes, export and account deletion. First live check passed; two new issues, 31 and 32: [../open-work/production-issues.md](../open-work/production-issues.md).
+
 ## 2026-12-29
 - **All 15 open live issues fixed, not deployed** (`fix/live-issues-2`): forgetting really forgets, replies promise only reminders that will come, resuming sends what the pause held back, sign-in works where `t.me` is blocked, and small screen fixes. List: [../open-work/production-issues.md](../open-work/production-issues.md).
 - **Export and account deletion are real, not deployed:** Settings, and `/export` and `/deleteaccount` on Telegram ([ADR 0010](../adr/0010-export-and-account-deletion.md)).
