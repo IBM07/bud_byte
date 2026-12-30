@@ -17,7 +17,8 @@ import { seekChapter } from "./use-story-progress";
  *    focus: Tab lands on the active chapter, arrows move, Home/End jump to the ends;
  *    Enter/click scrolls there and focuses its heading.
  *  - Narrow screens show "5 / 9" instead of the dots.
- * Reduced motion: it stays at the bottom of the screen.
+ * Reduced motion: the cards scroll by, so it is a solid strip on the bottom edge (a floating
+ * pill would lie on their text).
  */
 export function ChapterRail() {
   const active = useChapterN();
@@ -65,7 +66,10 @@ export function ChapterRail() {
           "fixed left-1/2 top-(--bar-top,calc(100dvh-var(--cap))) z-30 flex -translate-x-1/2 -translate-y-[65%] items-center rounded-full bg-paper/90 px-0.5 text-paper-ink shadow-md ring-1 ring-paper-ink/15 backdrop-blur-md",
           // Short landscape: centred on the card column, not the screen.
           "side:left-[calc(var(--edge)+(var(--col)-var(--edge)-1.25rem)/2)] side:-translate-y-1/2",
-          "motion-reduce:bottom-3 motion-reduce:top-auto motion-reduce:translate-y-0",
+          "motion-reduce:inset-x-0 motion-reduce:bottom-0 motion-reduce:top-auto motion-reduce:translate-0 motion-reduce:justify-center",
+          "motion-reduce:rounded-none motion-reduce:bg-paper motion-reduce:pb-[env(safe-area-inset-bottom)]",
+          // Beside the pictures, not over them.
+          "side:motion-reduce:right-auto side:motion-reduce:left-0 side:motion-reduce:w-(--col) side:motion-reduce:translate-0",
         )}
       >
         <button

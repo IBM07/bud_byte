@@ -221,3 +221,28 @@ test("the hero picture follows the .dark class, not the OS setting", async ({ pa
   await expect(dark).toBeVisible();
   await expect(light).toBeHidden();
 });
+
+for (const [width, height] of [[390, 844], [844, 390]]) {
+  test(`reduced motion at ${width}x${height}: the chapter control never lies on the text`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    const bar = page.locator("[data-chapter-bar]");
+    const b = (await bar.boundingBox())!;
+    const card = (await page.locator("[data-card]").first().boundingBox())!;
+    // A solid strip on the bottom edge, as wide as the words: text ends above it.
+    expect(b.y + b.height).toBeCloseTo(height, 0);
+    expect(b.x).toBeLessThanOrEqual(card.x);
+    expect(b.x + b.width).toBeGreaterThanOrEqual(card.x + card.width);
+    expect(await bar.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toMatch(/\/|rgba/); // opaque
+  });
+}
+
+for (const [width, height] of [[844, 390], [780, 360]]) {
+  test(`the trust card fits without scrolling at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    const card = page.locator("[data-station=trust] [data-tall]");
+    expect(await card.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+  });
+}
