@@ -20,7 +20,7 @@ from budbyte_api.settings import Settings
 from budbyte_api.telegram.client import TelegramError
 from budbyte_api.telegram.commands import DB_DOWN, CommandContext
 from budbyte_api.telegram.text import split_message
-from budbyte_api.worker import handle_job
+from budbyte_api.worker import MAX_ATTEMPTS, handle_job
 
 
 @dataclass
@@ -45,6 +45,7 @@ class Chat:
     def __init__(self) -> None:
         self.zones: list[str] = []
         self.trusts: list[str] = []
+        self.message_ids: list[str | None] = []
         self.reply = "hello there"
         self.error: Exception | None = None
         self.calls: list[tuple[str, str, str]] = []
@@ -57,7 +58,9 @@ class Chat:
         *,
         timezone: str = "UTC",
         trust: str = "trusted",
+        message_id: str | None = None,
     ) -> AsyncIterator[TurnEvent]:
+        self.message_ids.append(message_id)
         self.trusts.append(trust)
         self.zones.append(timezone)
         self.calls.append((user_id, channel, text))
@@ -91,6 +94,7 @@ class Env:
         update_id: int | None = 5,
         chat: bool = True,
         forwarded: bool = False,
+        attempts: int = 0,
     ) -> None:
         job: dict[str, Any] = {
             "type": "tg.message",
@@ -102,6 +106,8 @@ class Env:
         }
         if forwarded:
             job["forwarded"] = True
+        if attempts:
+            job["_attempts"] = attempts
         if update_id is not None:
             job["update_id"] = update_id
         await handle_job(job, ctx=self.ctx, chat=self.chat if chat else None)  # type: ignore[arg-type]
@@ -182,10 +188,38 @@ async def test_failed_send_is_not_marked_done_so_the_retry_runs(env: Env) -> Non
     assert await env.redis.exists(env.keys.tg_turn_done(8)) == 0
 
 
-async def test_busy_gets_a_friendly_message(env: Env) -> None:
+async def test_a_message_sent_during_a_web_reply_is_tried_again_by_itself(env: Env) -> None:
     env.chat.error = TurnBusy()
-    await env.run()
+    for attempts in range(MAX_ATTEMPTS - 1):
+        with pytest.raises(TurnBusy):  # the worker puts it back in line
+            await env.run(attempts=attempts)
+    assert env.tg.sent == []
+    env.chat.error = None
+    await env.run(attempts=MAX_ATTEMPTS - 1)
+    assert env.tg.sent == [(42, "hello there")]
+
+
+async def test_only_the_last_try_asks_to_send_it_again(env: Env) -> None:
+    env.chat.error = TurnBusy()
+    await env.run(attempts=MAX_ATTEMPTS - 1)
     assert env.tg.sent == [(42, BUSY)]
+
+
+async def test_a_job_that_runs_again_keeps_its_message_id(env: Env) -> None:
+    env.tg.send_message = _fails  # type: ignore[method-assign]
+    for update_id in (7, 8):
+        with pytest.raises(TelegramError):
+            await env.run(update_id=update_id)
+        await env.redis.delete(env.keys.tg_turn_reply(update_id))  # stopped before it was kept
+        with pytest.raises(TelegramError):
+            await env.run(update_id=update_id)
+    first, again, other, _ = env.chat.message_ids
+    assert first is not None
+    assert first == again != other
+
+
+async def _fails(_chat_id: int, _text: str) -> None:
+    raise TelegramError("send failed")
 
 
 async def test_unexpected_error_gets_a_friendly_message_without_leaking(env: Env) -> None:

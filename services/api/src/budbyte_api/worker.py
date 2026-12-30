@@ -30,6 +30,7 @@ from budbyte_api.nudges.fire import FireContext, fire_checkin, fire_nudge
 from budbyte_api.nudges.ticker import run_ticker
 from budbyte_api.observability import init_sentry
 from budbyte_api.queue import (
+    MAX_ATTEMPTS,
     Claimed,
     Consumer,
     Job,
@@ -48,7 +49,6 @@ from budbyte_api.telegram.todo_notes import note_added
 
 log = structlog.get_logger()
 
-MAX_ATTEMPTS = 3
 REDIS_RETRY_SECONDS = 1.0
 
 DbNow = Callable[[], Awaitable[datetime]] | None

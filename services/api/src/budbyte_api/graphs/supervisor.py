@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable, Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
@@ -204,40 +205,12 @@ def thread_config(user_id: str) -> RunnableConfig:
     return {"configurable": {"thread_id": f"user:{user_id}", "user_id": user_id}}
 
 
-async def run_turn(
-    graph: Graph,
-    *,
-    user_id: str,
-    channel: str,
-    text: str,
-    message_id: str | None = None,
-    timezone: str = "UTC",
-    trust: str = "trusted",
-) -> AsyncIterator[TurnEvent]:
-    """Run one user turn. Yields TurnDelta(s), then exactly one TurnDone."""
-    incoming_id = message_id or uuid4().hex
-    state_in: AgentState = {"incoming": {"id": incoming_id, "text": text, "channel": channel}}
-    final: dict[str, Any] = {}
-    config: RunnableConfig = {
-        "configurable": {
-            **thread_config(user_id).get("configurable", {}),
-            "timezone": timezone,
-            "trust": trust,
-        }
-    }
-    stream: AsyncIterator[Any] = graph.astream(  # pyright: ignore[reportUnknownMemberType]
-        state_in, config, stream_mode=["custom", "values"]
-    )
-    async for item in stream:
-        mode, chunk = item
-        if mode == "custom":
-            delta: object = (
-                cast(dict[str, Any], chunk).get("delta") if isinstance(chunk, dict) else None
-            )
-            if isinstance(delta, str) and delta:
-                yield TurnDelta(delta)
-        elif mode == "values":
-            final = chunk
+def _is_answer(turn: Turn) -> bool:
+    """A buddy turn that answers the message before it, not a nudge the buddy sent on its own."""
+    return turn["role"] == "buddy" and not turn["id"].startswith(("nudge-", "checkin-"))
+
+
+def _done(final: dict[str, Any], incoming_id: str) -> TurnDone:
     buddy: Turn = final["messages"][-1]
     tier: Tier = final.get("tier", "full")
     sent = next(
@@ -247,7 +220,7 @@ async def run_turn(
     mem: MemoryContext | None = final.get("memory")
     todo: TodoContext | None = final.get("todo")
     direct = final.get("direct") is not None  # nothing in it to remember or to add
-    yield TurnDone(
+    return TurnDone(
         message_id=buddy["id"],
         tier=tier,
         text=buddy["text"],
@@ -262,6 +235,67 @@ async def run_turn(
         other_facts=todo is not None
         and (todo["mode"] == "unavailable" or todo.get("other_facts", False)),
     )
+
+
+async def run_turn(
+    graph: Graph,
+    *,
+    user_id: str,
+    channel: str,
+    text: str,
+    message_id: str | None = None,
+    timezone: str = "UTC",
+    trust: str = "trusted",
+    resume: bool = False,
+) -> AsyncIterator[TurnEvent]:
+    """Run one user turn. Yields TurnDelta(s), then exactly one TurnDone.
+
+    ``resume``: the message may have been here before, under the same ``message_id``, and been
+    cut off by a shutdown. Then it goes on where it stopped, or only repeats its answer."""
+    incoming_id = message_id or uuid4().hex
+    state_in: AgentState | None = {
+        "incoming": {"id": incoming_id, "text": text, "channel": channel}
+    }
+    final: dict[str, Any] = {}
+    config: RunnableConfig = {
+        "configurable": {
+            **thread_config(user_id).get("configurable", {}),
+            "timezone": timezone,
+            "trust": trust,
+        }
+    }
+    if resume:
+        snapshot = await graph.aget_state(config)
+        messages: list[Turn] = snapshot.values.get("messages", []) if snapshot.values else []
+        at = next((i for i, t in enumerate(messages) if t["id"] == incoming_id), None)
+        if at is not None:
+            after = messages[at + 1 :]
+            if after and _is_answer(after[0]):
+                if len(after) == 1:
+                    yield _done(snapshot.values, incoming_id)
+                else:  # what the turn did is overwritten: read nothing out of the message again
+                    known = {"messages": messages[: at + 2]}
+                    yield replace(_done(known, incoming_id), memory_saved=True, todos_handled=True)
+                return
+            if not after and snapshot.next:
+                state_in = None  # LangGraph goes on with the steps that were not finished
+            else:  # the thread moved on without an answer: ask again, as a message of its own
+                incoming_id = uuid4().hex
+                state_in = {"incoming": {"id": incoming_id, "text": text, "channel": channel}}
+    stream: AsyncIterator[Any] = graph.astream(  # pyright: ignore[reportUnknownMemberType]
+        state_in, config, stream_mode=["custom", "values"]
+    )
+    async for item in stream:
+        mode, chunk = item
+        if mode == "custom":
+            delta: object = (
+                cast(dict[str, Any], chunk).get("delta") if isinstance(chunk, dict) else None
+            )
+            if isinstance(delta, str) and delta:
+                yield TurnDelta(delta)
+        elif mode == "values":
+            final = chunk
+    yield _done(final, incoming_id)
 
 
 async def append_turn(graph: Graph, user_id: str, turn: Turn) -> None:

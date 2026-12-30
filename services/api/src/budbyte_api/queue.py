@@ -56,6 +56,8 @@ from budbyte_api.redis_keys import RedisKeys
 
 log = structlog.get_logger()
 
+MAX_ATTEMPTS = 3  # runs of one job before the worker drops it
+
 
 class Lane(Enum):
     INTERACTIVE = "interactive"
