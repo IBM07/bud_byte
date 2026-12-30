@@ -100,10 +100,12 @@ class ChatService:
         *,
         timezone: str = "UTC",
         trust: Trust = "trusted",
+        message_id: str | None = None,
     ) -> AsyncIterator[TurnEvent]:
         """Run one turn under the user's lock. Raises ``TurnBusy`` before yielding anything.
 
-        ``trust`` is "untrusted" for text the user did not write (a forwarded Telegram message)."""
+        ``trust`` is "untrusted" for text the user did not write (a forwarded Telegram message).
+        ``message_id``: the same one for every try of a message that may arrive twice."""
         key = self._keys.turn_lock(user_id)
         token = await self._acquire(key)
         try:
@@ -113,7 +115,9 @@ class ChatService:
             raise
         heartbeat = asyncio.create_task(self._heartbeat(key, token))
         try:
-            message_id = uuid4().hex  # the user turn's id: chat history and memory share it
+            resume = message_id is not None
+            # The user turn's id: chat history and memory share it.
+            message_id = message_id or uuid4().hex
             async for event in run_turn(
                 self._graph,
                 user_id=user_id,
@@ -122,6 +126,7 @@ class ChatService:
                 message_id=message_id,
                 timezone=timezone,
                 trust=trust,
+                resume=resume,
             ):
                 yield event
                 if isinstance(event, TurnDone):

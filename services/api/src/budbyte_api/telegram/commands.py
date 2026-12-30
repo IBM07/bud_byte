@@ -293,13 +293,20 @@ async def _memory_press(ctx: CommandContext, job: Job, chat_id: int) -> None:
     if ctx.memory is None or ctx.chat is None or ctx.session_scope is None:
         await ctx.tg.send_message(chat_id, DB_DOWN)
         return
+    saved = await _last_edit(ctx, job, chat_id)
+    if saved is not None and not memory_buttons.has_button(saved, job.get("data")):
+        return  # tapped twice: done already, and the message says so
     press = await memory_buttons.answer_press(ctx.session_scope, ctx.memory, ctx.chat, job)
     if press is None:
         return
     if press.retry:
         await ctx.tg.send_message(chat_id, press.line)
         return
-    await _apply_edit(ctx, job, chat_id, memory_buttons.compose_edit(job, press), press.line)
+    job = {**job, **(saved or {})}
+    edit = memory_buttons.compose_edit(job, press)
+    known = job.get("message_text") is not None  # not for a message too old to come with its text
+    if await _apply_edit(ctx, job, chat_id, edit, press.line) and known:
+        await _keep_edit(ctx, job, chat_id, edit)
 
 
 def commitment_service(ctx: CommandContext) -> CommitmentService | None:
@@ -314,16 +321,25 @@ async def _todo_press(ctx: CommandContext, job: Job, chat_id: int) -> None:
         await ctx.tg.send_message(chat_id, DB_DOWN)
         return
     line = await todo_buttons.answer_press(ctx.session_scope, service, job)
-    # A press carries the message as it was when tapped. After a quick second tap that is out
-    # of date, so the last edit is kept and built upon.
-    key = ctx.keys.todo_message(chat_id, int(job["message_id"]))
-    saved = await ctx.redis.get(key)
-    if saved is not None:
-        job = {**job, **json.loads(saved)}
+    job = {**job, **(await _last_edit(ctx, job, chat_id) or {})}
     edit = todo_buttons.compose_edit(job, line)
     if await _apply_edit(ctx, job, chat_id, edit, line):
-        state = {"message_text": edit.text, "message_buttons": edit.buttons or []}
-        await ctx.redis.set(key, json.dumps(state), ex=TODO_MESSAGE_TTL_SECONDS)
+        await _keep_edit(ctx, job, chat_id, edit)
+
+
+async def _last_edit(ctx: CommandContext, job: Job, chat_id: int) -> Job | None:
+    """The message as the last press left it. A press carries it as it was when tapped, and after
+    a quick second tap that is out of date."""
+    saved = await ctx.redis.get(ctx.keys.todo_message(chat_id, int(job["message_id"])))
+    return None if saved is None else json.loads(saved)
+
+
+async def _keep_edit(
+    ctx: CommandContext, job: Job, chat_id: int, edit: memory_buttons.Edit
+) -> None:
+    state = {"message_text": edit.text, "message_buttons": edit.buttons or []}
+    key = ctx.keys.todo_message(chat_id, int(job["message_id"]))
+    await ctx.redis.set(key, json.dumps(state), ex=TODO_MESSAGE_TTL_SECONDS)
 
 
 async def _apply_edit(

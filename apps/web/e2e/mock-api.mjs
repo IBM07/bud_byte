@@ -32,7 +32,8 @@ import crypto from "node:crypto";
 import http from "node:http";
 
 const port = Number(process.env.MOCK_API_PORT ?? 8765);
-const WEB_ORIGIN = process.env.MOCK_WEB_ORIGIN ?? `http://localhost:${process.env.WEB_PORT ?? 3100}`;
+// Comma separated when several copies of the web app share this mock.
+const WEB_ORIGINS = (process.env.MOCK_WEB_ORIGIN ?? `http://localhost:${process.env.WEB_PORT ?? 3100}`).split(",");
 const TOKEN_DELAY_MS = Number(process.env.MOCK_TOKEN_DELAY_MS ?? 80);
 
 /** @type {Map<string, ReturnType<typeof newState>>} */
@@ -410,13 +411,13 @@ const server = http.createServer(async (req, res) => {
 
   // Origin check, like the real API: state-changing requests with a session cookie must come from the web origin.
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && !path.startsWith("/__mock") && cookies(req).bb_session) {
-    if (req.headers.origin !== WEB_ORIGIN) return send(res, 403, { error: "origin" });
+    if (!WEB_ORIGINS.includes(req.headers.origin)) return send(res, 403, { error: "origin" });
   }
 
   if (path === "/__mock/state" && method === "POST") {
     const state = sessionFor(req);
     if (!state) return send(res, 401, { detail: "no session" });
-    const { append, proposal, bumpProfileVersion, ...patch } = await readJson(req);
+    const { append, addMemories, addCommitments, proposal, bumpProfileVersion, ...patch } = await readJson(req);
     Object.assign(state, patch);
     if (proposal !== undefined) {
       state.profile.proposal = proposal
@@ -428,6 +429,9 @@ const server = http.createServer(async (req, res) => {
       state.profile.markdown += "\n- Changed somewhere else.";
     }
     if (Array.isArray(append)) state.messages.push(...append);
+    const base = { source: "telegram", trust: "trusted", strength: 0.7, pinned: false, created_at: new Date().toISOString(), last_recalled_at: null };
+    for (const m of addMemories ?? []) state.memories.push({ ...base, kind: "fact", ...m });
+    for (const c of addCommitments ?? []) state.commitments.push(commitment(c.id, c.title, c));
     return send(res, 204);
   }
 
@@ -653,6 +657,8 @@ const server = http.createServer(async (req, res) => {
     const { markdown, version } = await readJson(req);
     if (typeof markdown !== "string" || markdown.length > 4000) return send(res, 422, { detail: "invalid markdown" });
     if (version !== state.profile.version) return send(res, 409, { error: "version_conflict" });
+    // Like the real API: a suggestion is a whole new text for the old one.
+    if (state.profile.proposal && state.profile.proposal.before !== markdown) state.profile.proposal = null;
     applyProfile(state, markdown, "you", "");
     return send(res, 200, state.profile);
   }

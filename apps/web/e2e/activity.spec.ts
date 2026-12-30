@@ -18,11 +18,9 @@ test.describe("Activity", () => {
     await page.goto("/activity");
     const all = page.getByRole("radio", { name: /^All/ });
     const actions = page.getByRole("radio", { name: /Actions/ });
-    await expect(async () => {
-      await all.focus();
-      await page.keyboard.press("ArrowRight");
-      await expect(actions).toHaveAttribute("aria-checked", "true", { timeout: 1000 });
-    }).toPass({ timeout: 10_000 });
+    await all.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(actions).toHaveAttribute("aria-checked", "true");
     await expect(page.getByRole("main").getByRole("article")).toHaveCount(1);
   });
 

@@ -1,4 +1,4 @@
-Status: open
+Status: done (smoke test left: docs/open-work/03)
 Type: follow-up
 Blocked by: none
 Acceptance: injection eval gate green on replay; reviews done; prod smoke test recorded; Phase 3 closed (retro, status, memory)
@@ -19,3 +19,4 @@ The ambient recall reranker (ADR 0008, branch `feat/phase-3-ambient-recall`) shi
 
 ## Comments
 - 2026-12-27: item 1 done. Re-recorded on Groq/Gemini: 0 of 38, no prompt change.
+- 2026-12-30: item 2 done: both reviews ran over everything since Phase 3; security found nothing, code findings are fixed in round 3. Item 4 done. Item 5: fixed are the rerank error, the memory forgotten between search and rerank, the provider check and the two dates in the counters. Left on purpose: `chains.yaml` needs its `rerank:` block, the reranker reads 1000 characters, `evals/rerank_sets.py` is started by hand.

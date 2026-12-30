@@ -348,6 +348,21 @@ test.describe("Memory", () => {
     await expect(editor).toHaveValue(/Likes mornings\./);
   });
 
+  test("editing the profile takes the waiting suggestion away", async ({ page }) => {
+    await page.goto("/memory");
+    const main = page.getByRole("main");
+    await main.getByRole("tab", { name: /1 suggestion/ }).click();
+    await main.getByRole("button", { name: "Edit profile" }).click();
+    const editor = main.getByLabel("Edit your profile");
+    await editor.press("ControlOrMeta+End");
+    await editor.pressSequentially("\n- Likes mornings.");
+    await main.getByRole("button", { name: "Review changes" }).click();
+    await main.getByRole("button", { name: "Save changes" }).click();
+    await expect(toasts(page).getByText("Profile saved")).toBeVisible();
+    await expect(main.getByRole("heading", { name: "BudByte suggests an update" })).toHaveCount(0);
+    await expect(main.getByRole("tab", { name: /suggestion/ })).toHaveCount(0);
+  });
+
   test("a suggestion made against an older profile is stale", async ({ page, mock }) => {
     await page.goto("/memory");
     const main = page.getByRole("main");

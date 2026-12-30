@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 import structlog
 
@@ -14,7 +14,7 @@ from budbyte_api.chat.service import ChatService, TurnBusy
 from budbyte_api.graphs import TurnDelta
 from budbyte_api.graphs.state import TurnAction
 from budbyte_api.memory.types import Trust
-from budbyte_api.queue import Job
+from budbyte_api.queue import MAX_ATTEMPTS, Job
 from budbyte_api.telegram.client import TelegramError
 from budbyte_api.telegram.commands import DB_DOWN, CommandContext
 from budbyte_api.telegram.memory_buttons import Buttons, forget_buttons
@@ -89,9 +89,12 @@ async def reply_to_message(ctx: CommandContext, chat: ChatService | None, job: J
     try:
         trust: Trust = "untrusted" if job.get("forwarded") else "trusted"
         reply, actions, reply_id = await _run(
-            chat, user_id, text[:MAX_INPUT_CHARS], timezone, trust
+            chat, user_id, text[:MAX_INPUT_CHARS], timezone, trust, _message_id(update_id)
         )
     except TurnBusy:
+        # A reply is being written, on the web perhaps. Back in line: others are not kept waiting.
+        if int(job.get("_attempts", 0)) + 1 < MAX_ATTEMPTS:
+            raise
         reply, actions, reply_id = BUSY, [], None
     except Exception as exc:
         # Not retried: the turn may already be checkpointed, and a rerun would duplicate it.
@@ -162,14 +165,21 @@ async def _keep_typing(ctx: CommandContext, chat_id: int) -> None:
         await _send_typing(ctx, chat_id)
 
 
+def _message_id(update_id: object) -> str | None:
+    """The same for every run of a job, so a turn cut off by a shutdown is not recorded twice."""
+    return None if update_id is None else uuid5(NAMESPACE_URL, f"tg:{update_id}").hex
+
+
 async def _run(
-    chat: ChatService, user_id: str, text: str, timezone: str, trust: Trust
+    chat: ChatService, user_id: str, text: str, timezone: str, trust: Trust, message_id: str | None
 ) -> tuple[str, list[TurnAction], str | None]:
     streamed: list[str] = []
     final: str | None = None
     actions: list[TurnAction] = []
     reply_id: str | None = None
-    async for event in chat.turn(user_id, "telegram", text, timezone=timezone, trust=trust):
+    async for event in chat.turn(
+        user_id, "telegram", text, timezone=timezone, trust=trust, message_id=message_id
+    ):
         if isinstance(event, TurnDelta):
             streamed.append(event.text)
         else:

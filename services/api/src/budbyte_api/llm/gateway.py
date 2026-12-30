@@ -24,13 +24,21 @@ import structlog
 from pydantic import BaseModel, SecretStr
 
 from budbyte_api.llm.chains import ChainConfig, Step, load_chains
-from budbyte_api.llm.embeddings import CloudflareEmbedder, Embedder, FakeEmbedder
+from budbyte_api.llm.embeddings import (
+    EMBED_TIMEOUT_SECONDS,
+    REPLY_EMBED_TIMEOUT_SECONDS,
+    CloudflareEmbedder,
+    Embedder,
+    FakeEmbedder,
+)
 from budbyte_api.llm.providers import (
     AuthError,
     BadResponse,
+    ConnectFailed,
     OpenAICompatClient,
     ProviderError,
     RateLimited,
+    Timeout,
     raise_for_status,
 )
 from budbyte_api.llm.quota import next_utc_midnight
@@ -65,6 +73,7 @@ from budbyte_api.settings import Settings, secret
 log = structlog.get_logger()
 
 DEFAULT_COOLDOWN_SECONDS = 60.0
+HANG_COOLDOWN_SECONDS = 30.0  # an embed or rerank call that hung: do not wait for the next one
 MAX_COOLDOWN_SECONDS = 3600.0
 AUTH_COOLDOWN_SECONDS = 3600.0
 ALL_MODELS = "*"
@@ -301,12 +310,19 @@ class Gateway:
         raises ``EmbeddingUnavailable`` (so does one user passing ``per_user_daily_limit``); the
         global daily call limit raises ``QuotaExhausted``. ``user_id`` only drives that per-user
         cap, never the user's LLM credits.
-        ``lane`` is reserved for future lane priority."""
+        A reply waits less for the provider than background work does."""
         cfg = self._chains.embeddings
         embedder = self._embedder
         if embedder is None:
             raise EmbeddingUnavailable("embeddings are not configured")
         offline = embedder.provider == "fake"  # no quota, cooldown or usage for the hash embedder
+        reply = lane is Lane.INTERACTIVE
+        seconds = REPLY_EMBED_TIMEOUT_SECONDS if reply else EMBED_TIMEOUT_SECONDS
+        # A reply gives up sooner, so its impatience must not stop background work: a memory
+        # saved without a vector misses the look for near copies.
+        hang_key = f"{cfg.model.model}:reply" if reply else cfg.model.model
+        if reply and not offline and await self._cooling(cfg.model.provider, hang_key):
+            raise EmbeddingUnavailable("embed provider is cooling down")
         vectors: list[list[float]] = []
         for start in range(0, len(texts), cfg.max_batch):
             batch = texts[start : start + cfg.max_batch]
@@ -318,23 +334,24 @@ class Gateway:
                 meter, cfg.model, user_id, cfg.daily_limit, cfg.per_user_daily_limit
             )
             try:
-                vectors.extend(await embedder.embed(batch))
+                vectors.extend(await embedder.embed(batch, seconds=seconds))
             except ProviderError as exc:
-                await self._metered_failed(meter, cfg.model, exc)
+                await self._metered_failed(meter, cfg.model, exc, hang_key)
                 raise EmbeddingUnavailable(f"embedding failed ({exc.reason})") from exc
             await self._metered_recorded(cfg.model, batch)
         return EmbedResult(vectors=vectors, model=embedder.model, provider=embedder.provider)
 
     async def rerank(self, query: str, texts: list[str], *, user_id: str | None) -> list[float]:
         """Relevance of each text to ``query`` in [0, 1], in input order (ADR 0008). At most
-        ``max_contexts`` texts per call. Any provider failure, a missing reranker or the per-user
-        cap raises ``RerankUnavailable``; the global daily limit raises ``QuotaExhausted``."""
+        ``max_contexts`` texts per call. More texts, any provider failure, a missing reranker or
+        the per-user cap raises ``RerankUnavailable``; the global daily limit raises
+        ``QuotaExhausted``."""
         cfg = self._chains.rerank
         reranker = self._reranker
         if reranker is None:
             raise RerankUnavailable("reranker is not configured")
         if len(texts) > cfg.max_contexts:
-            raise ValueError(f"rerank takes at most {cfg.max_contexts} texts")
+            raise RerankUnavailable(f"rerank takes at most {cfg.max_contexts} texts")
         if not texts:
             return []
         if reranker.provider == "fake":
@@ -346,7 +363,7 @@ class Gateway:
         try:
             scores = await reranker.rerank(query, texts)
         except ProviderError as exc:
-            await self._metered_failed(meter, cfg.model, exc)
+            await self._metered_failed(meter, cfg.model, exc, cfg.model.model)
             raise RerankUnavailable(f"rerank failed ({exc.reason})") from exc
         await self._metered_recorded(cfg.model, [query, *texts])
         return scores
@@ -358,27 +375,28 @@ class Gateway:
         # attempts. The user's own cap goes first so an abuser never spends the shared one.
         # Rejected calls (cooling provider, exhausted global limit) never reach the user's
         # counter: they must not eat the user's own cap.
-        await self._metered_precheck(meter, step, daily_limit)
+        # One date for the whole call, so both counters agree when midnight falls in between.
+        day = datetime.fromtimestamp(self._clock(), UTC).strftime("%Y-%m-%d")
+        await self._metered_precheck(meter, step, daily_limit, day)
         if user_id is not None:
-            await self._metered_user_gate(meter, user_id, user_limit)
-        await self._metered_gate(meter, step, daily_limit)
+            await self._metered_user_gate(meter, user_id, user_limit, day)
+        await self._metered_gate(meter, step, daily_limit, day)
 
-    def _today(self) -> str:
-        return datetime.fromtimestamp(self._clock(), UTC).strftime("%Y-%m-%d")
-
-    async def _metered_precheck(self, meter: _Meter, step: Step, daily_limit: int) -> None:
+    async def _metered_precheck(
+        self, meter: _Meter, step: Step, daily_limit: int, day: str
+    ) -> None:
         """Cooldown and a read-only look at the global counter, before the per-user bump."""
         if await self._cooling(step.provider, step.model):
             raise meter.unavailable(f"{meter.name} provider is cooling down")
         try:
-            used = int(await self._redis.get(meter.global_key(self._today())) or 0)
+            used = int(await self._redis.get(meter.global_key(day)) or 0)
         except Exception:
             return  # fail open, like the counter itself
         if used >= daily_limit:
             raise QuotaExhausted("no_llm", next_utc_midnight(self._clock()))
 
-    async def _metered_user_gate(self, meter: _Meter, user_id: str, limit: int) -> None:
-        key = meter.user_key(self._today(), user_id)
+    async def _metered_user_gate(self, meter: _Meter, user_id: str, limit: int, day: str) -> None:
+        key = meter.user_key(day, user_id)
         try:
             used = int(await self._redis.incr(key))
             await self._redis.expire(key, 2 * 86400)
@@ -391,10 +409,10 @@ class Gateway:
             log.info(f"llm_{meter.name}_user_capped")
             raise meter.unavailable(f"per-user daily {meter.name} limit reached")
 
-    async def _metered_gate(self, meter: _Meter, step: Step, daily_limit: int) -> None:
+    async def _metered_gate(self, meter: _Meter, step: Step, daily_limit: int, day: str) -> None:
         if await self._cooling(step.provider, step.model):
             raise meter.unavailable(f"{meter.name} provider is cooling down")
-        key = meter.global_key(self._today())
+        key = meter.global_key(day)
         try:
             used = int(await self._redis.incr(key))
             await self._redis.expire(key, 2 * 86400)
@@ -406,7 +424,9 @@ class Gateway:
         if used > daily_limit:
             raise QuotaExhausted("no_llm", next_utc_midnight(self._clock()))
 
-    async def _metered_failed(self, meter: _Meter, step: Step, exc: ProviderError) -> None:
+    async def _metered_failed(
+        self, meter: _Meter, step: Step, exc: ProviderError, hang_key: str
+    ) -> None:
         log.info(
             f"llm_{meter.name}_failed", provider=step.provider, model=step.model, reason=exc.reason
         )
@@ -416,6 +436,8 @@ class Gateway:
             )
         elif isinstance(exc, AuthError):
             await self._set_cooldown(step.provider, ALL_MODELS, AUTH_COOLDOWN_SECONDS)
+        elif isinstance(exc, (Timeout, ConnectFailed)):
+            await self._set_cooldown(step.provider, hang_key, HANG_COOLDOWN_SECONDS)
 
     async def _metered_recorded(self, step: Step, texts: list[str]) -> None:
         try:

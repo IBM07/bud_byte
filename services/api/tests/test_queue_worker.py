@@ -2,6 +2,7 @@ import asyncio
 import json
 from datetime import UTC, datetime
 from typing import Any
+from uuid import uuid4
 
 import fakeredis
 import httpx
@@ -179,6 +180,31 @@ async def test_ping_job_still_replies_when_db_is_down(keys: RedisKeys) -> None:
         )
 
     assert b"database unavailable" in route.calls.last.request.content
+
+
+@pytest.mark.parametrize(
+    "job",
+    [
+        {"type": "memory.ingest", "user_id": "PRIVATE", "text": "PRIVATE"},
+        {"type": "memory.forget", "user_id": str(uuid4()), "id": "PRIVATE"},
+        {"type": "episode.summarize", "user_id": str(uuid4())},
+        {"type": "profile.propose"},
+        {"type": "nudge.fire", "user_id": str(uuid4()), "commitment_id": "PRIVATE", "due": 1},
+        {"type": "nudge.fire", "user_id": str(uuid4()), "commitment_id": str(uuid4()), "due": "x"},
+        {"type": "checkin.fire", "user_id": "PRIVATE", "due": 1},
+    ],
+)
+async def test_a_job_with_a_broken_id_is_dropped_at_once_and_named(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys, settings: Settings, job: Job
+) -> None:
+    from structlog.testing import capture_logs
+
+    ctx = CommandContext(tg=None, redis=fake_redis, keys=keys, settings=settings)  # type: ignore[arg-type]
+    with capture_logs() as logs:
+        await handle_job(job, ctx=ctx)  # no error: another try can't mend it
+    assert [e["event"] for e in logs] == ["worker.bad_job_dropped"]
+    assert logs[0]["type"] == job["type"]
+    assert "PRIVATE" not in str(logs)
 
 
 async def test_unknown_job_type_is_ignored_without_error(keys: RedisKeys) -> None:

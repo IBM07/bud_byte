@@ -26,10 +26,12 @@ import { Chip } from "@/components/ui/primitives";
 import { EmptyState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/cn";
-import { actions } from "@/lib/data/actions";
+import { actions, type Result } from "@/lib/data/actions";
 import type { Channel, Memory, MemoryKind } from "@/lib/data/types";
 import { formatRelative } from "@/lib/format";
+import { mergeFresh, trackSaves } from "@/lib/fresh-list";
 import { duration, spring } from "@/lib/motion";
+import { useFresh } from "@/lib/use-fresh";
 
 type Filter = "all" | "pinned" | MemoryKind | "untrusted";
 
@@ -74,9 +76,16 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
   // The meaning-search answer for one term. It only counts while that is still the term typed, so a
   // dropped request can never leave the screen waiting: `searching` is derived, not stored.
   const [found, setFound] = useState<{ term: string; items: Memory[] } | null>(null);
-  // Forgotten memories whose DELETE is held back so Undo can bring them back untouched.
-  const pending = useRef(
-    new Map<string, { memory: Memory; index: number; hit: { term: string; index: number } | null; dismiss: () => void }>(),
+  // Forgotten here. They stay in the lists and are only not drawn, so a late list or search answer
+  // can't show one again, and Undo or a failed delete puts it back where it was.
+  const [forgotten, setForgotten] = useState<ReadonlySet<string>>(new Set());
+  // The ones whose DELETE is held back while Undo is on screen.
+  const pending = useRef(new Map<string, { dismiss: () => void }>());
+  const saves = useRef(trackSaves());
+  const editing = useRef(new Set<string>());
+
+  useFresh(initial, (fresh) =>
+    setMemories((shown) => mergeFresh(fresh, shown, (id) => saves.current.has(id), (id) => editing.current.has(id))),
   );
 
   // Meaning search: from 3 characters, 300 ms after the last keystroke; a newer query aborts the older one.
@@ -90,8 +99,7 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
       const res = await actions.searchMemories(term, controller.signal);
       if (controller.signal.aborted) return;
       // A failed search just means no extra group: the instant filter still works.
-      // Not what is being forgotten: the server still has it until the delete goes out.
-      setFound({ term, items: res.ok ? res.memories.filter((m) => !pending.current.has(m.id)) : [] });
+      setFound({ term, items: res.ok ? res.memories : [] });
     }, SEARCH_DEBOUNCE_MS);
     return () => {
       clearTimeout(timer);
@@ -101,11 +109,12 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
 
   const test = FILTERS.find((f) => f.value === filter)!.test;
   const q = deferredQuery.toLowerCase();
-  const visible = memories.filter((m) => test(m) && (!q || m.content.toLowerCase().includes(q))).sort(byImportance);
+  const kept = memories.filter((m) => !forgotten.has(m.id));
+  const visible = kept.filter((m) => test(m) && (!q || m.content.toLowerCase().includes(q))).sort(byImportance);
   // Closest matches: what the server found that the instant filter hasn't already shown. Rows come
   // from the response, so a memory past the loaded list still appears.
   const shown = new Set(visible.map((m) => m.id));
-  const closest = searchable && found?.term === term ? found.items.filter((m) => !shown.has(m.id) && test(m)) : [];
+  const closest = searchable && found?.term === term ? found.items.filter((m) => !shown.has(m.id) && !forgotten.has(m.id) && test(m)) : [];
 
   const failToast = (error: string) => toast({ title: "Couldn't save that change", description: error, tone: "danger" });
 
@@ -115,27 +124,29 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
     setMemories(apply);
     setFound((f) => (f ? { ...f, items: apply(f.items) } : f));
   };
-  const drop = (id: string) => {
-    setMemories((list) => list.filter((m) => m.id !== id));
-    setFound((f) => (f ? { ...f, items: f.items.filter((m) => m.id !== id) } : f));
-  };
-  // `index` is -1 when it was never in the loaded list; `hit` says where it stood among the search hits.
-  const restore = (m: Memory, index: number, hit: { term: string; index: number } | null) => {
-    if (index >= 0) {
-      setMemories((list) => (list.some((x) => x.id === m.id) ? list : list.toSpliced(Math.min(index, list.length), 0, m)));
-    }
-    if (hit) {
-      setFound((f) =>
-        f && f.term === hit.term && !f.items.some((x) => x.id === m.id)
-          ? { ...f, items: f.items.toSpliced(Math.min(hit.index, f.items.length), 0, m) }
-          : f,
-      );
+  const hide = (id: string, hidden: boolean) =>
+    setForgotten((set) => {
+      const next = new Set(set);
+      if (hidden) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
+  /** Send a change; until it is answered (and a moment longer) a fresh list can't undo it. */
+  const change = async (id: string, send: () => Promise<Result>) => {
+    saves.current.start(id);
+    try {
+      return await send();
+    } finally {
+      saves.current.end(id);
     }
   };
 
+  const setEditing = (id: string, open: boolean) => void (open ? editing.current.add(id) : editing.current.delete(id));
+
   const togglePin = async (m: Memory) => {
     patch(m.id, { pinned: !m.pinned, strength: m.pinned ? m.strength : Math.max(m.strength, 0.9) });
-    const res = await actions.pinMemory(m.id, !m.pinned);
+    const res = await change(m.id, () => actions.pinMemory(m.id, !m.pinned));
     if (!res.ok) {
       patch(m.id, { pinned: m.pinned, strength: m.strength });
       return failToast(res.error);
@@ -145,7 +156,7 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
 
   const save = async (m: Memory, content: string) => {
     patch(m.id, { content });
-    const res = await actions.editMemory(m.id, content);
+    const res = await change(m.id, () => actions.editMemory(m.id, content));
     if (!res.ok) {
       patch(m.id, { content: m.content });
       return failToast(res.error);
@@ -157,7 +168,7 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
         label: "Undo",
         onClick: async () => {
           patch(m.id, { content: m.content });
-          const undone = await actions.editMemory(m.id, m.content);
+          const undone = await change(m.id, () => actions.editMemory(m.id, m.content));
           if (!undone.ok) {
             patch(m.id, { content });
             failToast(undone.error);
@@ -176,7 +187,7 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
     held.dismiss();
     const res = await actions.forgetMemory(id, { keepalive });
     if (res.ok) return;
-    restore(held.memory, held.index, held.hit);
+    hide(id, false);
     failToast(res.error);
   };
 
@@ -197,11 +208,8 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
 
   /** Hides the card now; the real delete waits until the Undo toast closes. Undo sends nothing. */
   const forget = (m: Memory) => {
-    const index = memories.findIndex((x) => x.id === m.id);
-    const hitIndex = found?.items.findIndex((x) => x.id === m.id) ?? -1;
-    const hit = found && hitIndex >= 0 ? { term: found.term, index: hitIndex } : null;
-    drop(m.id);
-    const entry = { memory: m, index, hit, dismiss: () => {} };
+    hide(m.id, true);
+    const entry = { dismiss: () => {} };
     pending.current.set(m.id, entry);
     const handle = toast({
       title: "Forgotten",
@@ -209,7 +217,7 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
       action: {
         label: "Undo",
         onClick: () => {
-          if (pending.current.delete(m.id)) restore(m, index, hit);
+          if (pending.current.delete(m.id)) hide(m.id, false);
         },
       },
       onClose: () => void flush(m.id),
@@ -250,7 +258,7 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
         layoutId="memory-filter-pill"
         value={filter}
         onChange={setFilter}
-        options={FILTERS.map((f) => ({ value: f.value, label: f.label, count: memories.filter(f.test).length })).filter(
+        options={FILTERS.map((f) => ({ value: f.value, label: f.label, count: kept.filter(f.test).length })).filter(
           (o) => o.count > 0 || o.value === "all" || o.value === filter,
         )}
       />
@@ -260,7 +268,7 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
         {deferredQuery && ` matching "${deferredQuery}"`}
       </p>
 
-      {memories.length === 0 ? (
+      {kept.length === 0 ? (
         <EmptyState icon={Brain} title="No memories yet">
           Tell BudByte something to remember, on Telegram or in Chat.
         </EmptyState>
@@ -296,6 +304,7 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
             onTogglePin={togglePin}
             onSave={save}
             onForget={forget}
+            onEditing={setEditing}
           />
           {searchable && (closest.length > 0 || searching) && (
             <section aria-labelledby={`${searchId}-closest`} className="flex flex-col gap-3">
@@ -310,6 +319,7 @@ export function MemoryList({ initial, now }: { initial: Memory[]; now: number })
                   onTogglePin={togglePin}
                   onSave={save}
                   onForget={forget}
+                  onEditing={setEditing}
                 />
               ) : (
                 <p className="text-[0.9375rem] text-fg-muted" role="status">
@@ -331,6 +341,7 @@ function CardList({
   onTogglePin,
   onSave,
   onForget,
+  onEditing,
 }: {
   memories: Memory[];
   query: string;
@@ -338,6 +349,7 @@ function CardList({
   onTogglePin: (m: Memory) => void;
   onSave: (m: Memory, content: string) => void;
   onForget: (m: Memory) => void;
+  onEditing: (id: string, open: boolean) => void;
 }) {
   return (
     <ul className="flex flex-col gap-3">
@@ -351,7 +363,7 @@ function CardList({
             exit={{ opacity: 0, scale: 0.96, transition: { duration: duration.fast } }}
             transition={spring.gentle}
           >
-            <MemoryCard memory={m} query={query} now={now} onTogglePin={onTogglePin} onSave={onSave} onForget={onForget} />
+            <MemoryCard memory={m} query={query} now={now} onTogglePin={onTogglePin} onSave={onSave} onForget={onForget} onEditing={onEditing} />
           </motion.li>
         ))}
       </AnimatePresence>
@@ -372,6 +384,7 @@ function MemoryCard({
   onTogglePin,
   onSave,
   onForget,
+  onEditing,
 }: {
   memory: Memory;
   query: string;
@@ -379,10 +392,19 @@ function MemoryCard({
   onTogglePin: (m: Memory) => void;
   onSave: (m: Memory, content: string) => void;
   onForget: (m: Memory) => void;
+  onEditing: (id: string, open: boolean) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(m.content);
   const editId = useId();
+  // A fresh list must not take away the card someone is typing in.
+  const report = useEffectEvent(onEditing);
+  useEffect(() => {
+    if (!editing) return;
+    const id = m.id;
+    report(id, true);
+    return () => report(id, false);
+  }, [editing, m.id]);
   const { label: kindLabel, Icon: KindIcon } = KIND[m.kind];
   const source = SOURCE[m.source];
   const strength = strengthLabel(m.strength);
@@ -511,7 +533,10 @@ function MemoryCard({
               size="icon"
               aria-label="Edit memory"
               title="Edit"
-              onClick={() => setEditing(true)}
+              onClick={() => {
+                setDraft(m.content); // it may have changed since this card was first drawn
+                setEditing(true);
+              }}
               className="text-fg-muted"
             >
               <Pencil aria-hidden="true" />

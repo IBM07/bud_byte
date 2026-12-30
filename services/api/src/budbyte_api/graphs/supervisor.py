@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable, Sequence
+from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
-from uuid import uuid4
+from uuid import NAMESPACE_OID, uuid4, uuid5
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from budbyte_api.graphs.app_reply import app_reply
 from budbyte_api.graphs.commitments import make_commitments_node, wants_commitments
 from budbyte_api.graphs.companion import make_companion_node
 from budbyte_api.graphs.memory import make_memory_node
@@ -103,12 +105,20 @@ def make_supervisor_node(gateway: LLMGateway, *, clock: Callable[[], datetime]) 
             "channel": incoming["channel"],
         }
         history = readable(state.get("messages", []), state.get("forgotten_at"))
-        user_id = (config.get("configurable") or {}).get("user_id")
+        configurable = config.get("configurable") or {}
+        user_id = configurable.get("user_id")
+        # Only what the user wrote: a forwarded message asks us nothing about the app.
+        direct = (
+            app_reply(incoming["text"], incoming["channel"])
+            if configurable.get("trust") == "trusted"
+            else None
+        )
         route: Route | None = None
         failure: Failure | None = None
         tier: Tier = "full"
         try:
-            route = await classify(gateway, incoming["text"], history, user_id=user_id)
+            if direct is None:
+                route = await classify(gateway, incoming["text"], history, user_id=user_id)
         except QuotaExhausted as exc:
             tier = cast(Tier, exc.tier)
             failure = {
@@ -128,12 +138,15 @@ def make_supervisor_node(gateway: LLMGateway, *, clock: Callable[[], datetime]) 
             # Refilled by their nodes; never carry last turn's over.
             "memory": None,
             "todo": None,
+            "direct": direct,
         }
 
     return supervisor
 
 
 def _after_supervisor(state: AgentState) -> str:
+    if state.get("direct") is not None:
+        return "companion"
     return "commitments" if wants_commitments(state) else "memory"
 
 
@@ -175,7 +188,7 @@ def build_graph(
     builder.add_conditional_edges(
         "supervisor",
         _after_supervisor,
-        ["commitments", "memory"],
+        ["commitments", "memory", "companion"],
     )
     # Nothing to do with the list after all: an ordinary turn.
     builder.add_conditional_edges(
@@ -192,6 +205,38 @@ def thread_config(user_id: str) -> RunnableConfig:
     return {"configurable": {"thread_id": f"user:{user_id}", "user_id": user_id}}
 
 
+def _is_answer(turn: Turn) -> bool:
+    """A buddy turn that answers the message before it, not a nudge the buddy sent on its own."""
+    return turn["role"] == "buddy" and not turn["id"].startswith(("nudge-", "checkin-"))
+
+
+def _done(final: dict[str, Any], incoming_id: str) -> TurnDone:
+    buddy: Turn = final["messages"][-1]
+    tier: Tier = final.get("tier", "full")
+    sent = next(
+        (t for t in reversed(final["messages"]) if t["role"] == "user" and t["id"] == incoming_id),
+        None,
+    )
+    mem: MemoryContext | None = final.get("memory")
+    todo: TodoContext | None = final.get("todo")
+    direct = final.get("direct") is not None  # nothing in it to remember or to add
+    return TurnDone(
+        message_id=buddy["id"],
+        tier=tier,
+        text=buddy["text"],
+        actions=(*buddy.get("actions", ()), *((todo or {}).get("actions") or ())),
+        # False when the node failed (mode unavailable): background ingest retries extraction.
+        memory_saved=mem is not None and mem.get("mode") == "saved",
+        user_at=sent["at"] if sent else "",
+        memory_mode=mem.get("mode") if mem is not None else None,
+        # "unavailable" counts too: the reply said nothing was added, so ingest must not add it.
+        todos_handled=direct
+        or (todo is not None and todo["mode"] in ("changed", "list", "unavailable")),
+        other_facts=todo is not None
+        and (todo["mode"] == "unavailable" or todo.get("other_facts", False)),
+    )
+
+
 async def run_turn(
     graph: Graph,
     *,
@@ -201,10 +246,16 @@ async def run_turn(
     message_id: str | None = None,
     timezone: str = "UTC",
     trust: str = "trusted",
+    resume: bool = False,
 ) -> AsyncIterator[TurnEvent]:
-    """Run one user turn. Yields TurnDelta(s), then exactly one TurnDone."""
+    """Run one user turn. Yields TurnDelta(s), then exactly one TurnDone.
+
+    ``resume``: the message may have been here before, under the same ``message_id``, and been
+    cut off by a shutdown. Then it goes on where it stopped, or only repeats its answer."""
     incoming_id = message_id or uuid4().hex
-    state_in: AgentState = {"incoming": {"id": incoming_id, "text": text, "channel": channel}}
+    state_in: AgentState | None = {
+        "incoming": {"id": incoming_id, "text": text, "channel": channel}
+    }
     final: dict[str, Any] = {}
     config: RunnableConfig = {
         "configurable": {
@@ -213,6 +264,27 @@ async def run_turn(
             "trust": trust,
         }
     }
+    if resume:
+        snapshot = await graph.aget_state(config)
+        messages: list[Turn] = snapshot.values.get("messages", []) if snapshot.values else []
+        place = {t["id"]: i for i, t in enumerate(messages)}
+        while incoming_id in place:
+            at = place[incoming_id]
+            after = messages[at + 1 :]
+            if after and _is_answer(after[0]):
+                if len(after) == 1:
+                    yield _done(snapshot.values, incoming_id)
+                else:  # what the turn did is overwritten: read nothing out of the message again
+                    known = {"messages": messages[: at + 2]}
+                    yield replace(_done(known, incoming_id), memory_saved=True, todos_handled=True)
+                return
+            if not after and snapshot.next:
+                state_in = None  # LangGraph goes on with the steps that were not finished
+                break
+            # The thread moved on without an answer: ask again, as a message of its own. Its id
+            # follows from the first, so the next run of the job finds this one too.
+            incoming_id = uuid5(NAMESPACE_OID, incoming_id).hex
+            state_in = {"incoming": {"id": incoming_id, "text": text, "channel": channel}}
     stream: AsyncIterator[Any] = graph.astream(  # pyright: ignore[reportUnknownMemberType]
         state_in, config, stream_mode=["custom", "values"]
     )
@@ -226,28 +298,7 @@ async def run_turn(
                 yield TurnDelta(delta)
         elif mode == "values":
             final = chunk
-    buddy: Turn = final["messages"][-1]
-    tier: Tier = final.get("tier", "full")
-    sent = next(
-        (t for t in reversed(final["messages"]) if t["role"] == "user" and t["id"] == incoming_id),
-        None,
-    )
-    mem: MemoryContext | None = final.get("memory")
-    todo: TodoContext | None = final.get("todo")
-    yield TurnDone(
-        message_id=buddy["id"],
-        tier=tier,
-        text=buddy["text"],
-        actions=(*buddy.get("actions", ()), *((todo or {}).get("actions") or ())),
-        # False when the node failed (mode unavailable): background ingest retries extraction.
-        memory_saved=mem is not None and mem.get("mode") == "saved",
-        user_at=sent["at"] if sent else "",
-        memory_mode=mem.get("mode") if mem is not None else None,
-        # "unavailable" counts too: the reply said nothing was added, so ingest must not add it.
-        todos_handled=todo is not None and todo["mode"] in ("changed", "list", "unavailable"),
-        other_facts=todo is not None
-        and (todo["mode"] == "unavailable" or todo.get("other_facts", False)),
-    )
+    yield _done(final, incoming_id)
 
 
 async def append_turn(graph: Graph, user_id: str, turn: Turn) -> None:

@@ -1,4 +1,4 @@
-Status: open
+Status: done (live 2026-12-16; checked against the code 2026-12-30)
 Type: feature
 Blocked by: 03
 Acceptance: Tests in 4.10 pass; just check green

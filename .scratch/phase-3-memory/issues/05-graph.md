@@ -1,4 +1,4 @@
-Status: open
+Status: done (live 2026-12-16; checked against the code 2026-12-30)
 Type: feature
 Blocked by: 04, 07
 Acceptance: Tests in 4.9 pass; route eval set gains memory_forget examples (cassette re-record is done in ticket 09); just check green

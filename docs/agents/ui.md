@@ -27,6 +27,7 @@ Goal: the smoothest, most polished UI the user has ever seen, across web app, la
 - Accessibility: WCAG 2.2 AA, full keyboard support, visible focus, Radix semantics, 4.5:1 contrast, screen-reader labels, 44px touch targets.
 - Consistency: everything from design tokens; no one-off colors, spacings or durations.
 - Hierarchy and restraint: one primary action per view; generous whitespace; typographic scale from the design system.
+- Server data copied into `useState` must also take over fresh data: use `useFresh` / `mergeFresh` (`apps/web/src/lib/`). Next keeps visited pages alive, so a plain copy stays old until a reload (retro 05).
 - States: design empty, loading, error, offline, partial and success states for every screen.
 - Dark and light themes from day one; responsive from 360 px to ultrawide; desktop app respects Windows theme.
 - Trust UI for agent actions: every desktop/remote action shows what will happen, a risk level, approve/deny, and an undo or log entry.

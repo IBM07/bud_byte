@@ -254,3 +254,12 @@ def test_rerank_provider_must_exist() -> None:
     raw["rerank"]["model"] = "ghost/some-model"
     with pytest.raises(ValidationError, match="rerank"):
         ChainConfig.model_validate(raw)
+
+
+@pytest.mark.parametrize("block", ["embeddings", "rerank"])
+def test_embed_and_rerank_run_on_cloudflare_only(block: str) -> None:
+    """The client for both speaks Cloudflare's own API, whatever the config names."""
+    raw = deepcopy(_raw())
+    raw[block]["model"] = "groq/some-model"
+    with pytest.raises(ValidationError, match=f"{block}.*cloudflare"):
+        ChainConfig.model_validate(raw)

@@ -1065,6 +1065,88 @@ async def test_embed_transport_error_becomes_embedding_unavailable(
         await gw.embed(["a"], user_id=None, lane=Lane.INTERACTIVE)
 
 
+@respx.mock
+@pytest.mark.parametrize("error", [httpx.ReadTimeout("slow"), httpx.ConnectError("boom")])
+async def test_a_hanging_embedder_is_skipped_for_half_a_minute(
+    http: httpx.AsyncClient,
+    clock: Clock,
+    rkeys: RedisKeys,
+    fake_redis: fakeredis.FakeAsyncRedis,
+    error: Exception,
+) -> None:
+    route = respx.post(CF_EMBED).mock(side_effect=error)
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings())
+    for _ in range(3):  # one turn asks more than once: only the first ask may wait
+        with pytest.raises(EmbeddingUnavailable):
+            await gw.embed(["a"], user_id=None, lane=Lane.INTERACTIVE)
+    assert route.call_count == 1
+    clock.now += 31
+    route.mock(side_effect=cf_reply)
+    assert len((await gw.embed(["a"], user_id=None, lane=Lane.INTERACTIVE)).vectors) == 1
+
+
+@respx.mock
+async def test_a_slow_embedding_in_a_reply_does_not_stop_background_work(
+    http: httpx.AsyncClient,
+    clock: Clock,
+    rkeys: RedisKeys,
+    fake_redis: fakeredis.FakeAsyncRedis,
+) -> None:
+    """Saved without a vector, a memory misses the look for near copies."""
+    route = respx.post(CF_EMBED).mock(side_effect=httpx.ReadTimeout("slow"))
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings())
+    with pytest.raises(EmbeddingUnavailable):
+        await gw.embed(["a"], user_id=None, lane=Lane.INTERACTIVE)
+    route.mock(side_effect=cf_reply)
+    with pytest.raises(EmbeddingUnavailable):
+        await gw.embed(["a"], user_id=None, lane=Lane.INTERACTIVE)
+    assert len((await gw.embed(["a"], user_id=None, lane=Lane.INGEST)).vectors) == 1
+
+
+@respx.mock
+@pytest.mark.parametrize(("lane", "seconds"), [(Lane.INTERACTIVE, 3.0), (Lane.INGEST, 10.0)])
+async def test_a_reply_waits_less_for_embeddings_than_background_work(
+    http: httpx.AsyncClient,
+    clock: Clock,
+    rkeys: RedisKeys,
+    fake_redis: fakeredis.FakeAsyncRedis,
+    lane: Lane,
+    seconds: float,
+) -> None:
+    route = respx.post(CF_EMBED).mock(side_effect=cf_reply)
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings())
+    await gw.embed(["a"], user_id=None, lane=lane)
+    assert route.calls.last.request.extensions["timeout"]["read"] == seconds
+
+
+@respx.mock
+async def test_both_daily_counters_use_the_same_day(
+    http: httpx.AsyncClient, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    """Midnight falls between two reads of the clock."""
+
+    class Midnight(Clock):
+        def __call__(self) -> float:
+            self.now += 1
+            return self.now
+
+    respx.post(CF_EMBED).mock(side_effect=cf_reply)
+    for start in range(86400 - 12, 86400):
+        for day in ("1970-01-01", "1970-01-02"):
+            await fake_redis.delete(rkeys.embed_calls(day), rkeys.embed_user_calls(day, "u1"))
+        clock = Midnight()
+        clock.now = float(start)
+        gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings())
+        await gw.embed(["a"], user_id="u1", lane=Lane.INTERACTIVE)
+        days = [
+            day
+            for day in ("1970-01-01", "1970-01-02")
+            for key in (rkeys.embed_calls(day), rkeys.embed_user_calls(day, "u1"))
+            if await fake_redis.get(key)
+        ]
+        assert days[0] == days[1], start
+
+
 async def test_embed_without_credentials_is_unavailable_and_logs_once(
     http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
 ) -> None:
@@ -1179,7 +1261,8 @@ async def test_rerank_refuses_more_than_max_contexts(
     gw = gateway(
         http, clock, rkeys, fake_redis, settings=cf_settings(), chains=rerank_chains(max_contexts=2)
     )
-    with pytest.raises(ValueError, match="at most 2"):
+    # The callers turn RerankUnavailable into "no ambient memories"; a ValueError ended the turn.
+    with pytest.raises(RerankUnavailable, match="at most 2"):
         await gw.rerank("q", ["a", "b", "c"], user_id=None)
 
 
@@ -1215,6 +1298,18 @@ async def test_rerank_per_user_cap_is_rerank_unavailable(
         await gw.rerank("q", ["a"], user_id="u1")
     await gw.rerank("q", ["a"], user_id="u2")
     assert route.call_count == 2
+
+
+@respx.mock
+async def test_a_hanging_reranker_is_skipped_for_half_a_minute(
+    http: httpx.AsyncClient, clock: Clock, rkeys: RedisKeys, fake_redis: fakeredis.FakeAsyncRedis
+) -> None:
+    route = respx.post(CF_RERANK).mock(side_effect=httpx.ReadTimeout("slow"))
+    gw = gateway(http, clock, rkeys, fake_redis, settings=cf_settings())
+    for _ in range(2):
+        with pytest.raises(RerankUnavailable):
+            await gw.rerank("q", ["a"], user_id=None)
+    assert route.call_count == 1
 
 
 @respx.mock

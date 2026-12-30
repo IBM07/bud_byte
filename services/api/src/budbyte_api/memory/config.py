@@ -19,3 +19,4 @@ RECALL_K = 8  # memories returned for an explicit recall
 FORGET_K = 3
 FORGET_MIN_COS = 0.6
 DEDUPE_COS = 0.90  # a new fact this close to an active one reinforces it instead
+MAX_MARKDOWN = 4000  # how long the profile can be; the buddy reads all of it

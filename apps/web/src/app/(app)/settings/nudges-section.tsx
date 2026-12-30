@@ -15,6 +15,7 @@ import type { NudgePrefs } from "@/lib/data/types";
 import { formatDay, formatTime } from "@/lib/format";
 import { CHANNELS, radioCard, TONES } from "@/lib/nudge-options";
 import { spring } from "@/lib/motion";
+import { useFresh } from "@/lib/use-fresh";
 import { addDays, dayOf, momentOf } from "@/lib/zoned";
 
 import { SettingsSection } from "./section";
@@ -27,6 +28,16 @@ export function NudgesSection({ initial, timeZone, now }: { initial: NudgePrefs;
   const id = useId();
   const dirty = JSON.stringify(prefs) !== JSON.stringify(saved);
 
+  // Changed elsewhere, such as a pause on Telegram. Unsaved edits wait their turn.
+  const skipWaiting = useFresh(
+    initial,
+    (fresh) => {
+      setSaved(fresh);
+      setPrefs(fresh);
+    },
+    dirty || saving,
+  );
+
   const set = <K extends keyof NudgePrefs>(key: K, value: NudgePrefs[K]) => setPrefs((p) => ({ ...p, [key]: value }));
 
   const complete = [prefs.quietHours.start, prefs.quietHours.end, prefs.checkin.time].every(Boolean);
@@ -36,6 +47,7 @@ export function NudgesSection({ initial, timeZone, now }: { initial: NudgePrefs;
     const res = await actions.saveNudgePrefs(saved, next);
     setSaving(false);
     if (res.ok) {
+      skipWaiting();
       // Show what was changed elsewhere too, and keep edits that weren't part of this save.
       setPrefs((p) => applyEdits(next, p, res.prefs));
       setSaved(res.prefs);

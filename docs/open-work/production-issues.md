@@ -1,33 +1,64 @@
 # Production Issues
 
-Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budbyte.vercel.app`, @prod_budbyte_bot). Most important first. Last updated: 2026-12-29.
+Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budbyte.vercel.app`, @prod_budbyte_bot). Most important first. Last updated: 2026-12-30.
 
-**Open: 18 to 30, and 10 and 4, whose fixes were not enough.** 8 has a live fix that still needs watching. The other 14 fixes from PR #23 (`cf86b60`, live since 2026-12-28, 11:59 pm IST) were checked on the live app on 2026-12-29 and are under "Fixed".
+**32, 33 and 34 are fixed on `fix/live-issues-3`, not deployed yet.** 31 is parked by the owner. 8 has a live fix that still needs watching. The 15 fixes from PR #24 (`2b46ef1`) are live since 2026-12-29, 10:55 pm IST; the table says which ones were checked live.
 
-**All open issues are fixed on branch `fix/live-issues-2`, not live yet.** Plan: [.scratch/live-fixes-2/plan.md](../../.scratch/live-fixes-2/plan.md). They move to "Fixed" after a check on the live app.
+**Plans:** round 2 [.scratch/live-fixes-2/plan.md](../../.scratch/live-fixes-2/plan.md), round 3 [.scratch/live-fixes-3/plan.md](../../.scratch/live-fixes-3/plan.md).
 
 **Rules:** add an issue the day it is found, with what the user sees, the cause (say if it is only suspected), and the next step. When the fix is live, move it to "Fixed" with the date and PR. Never paste private messages, keys or user ids here: this repo is public.
 
 | # | Issue | How bad | Status |
 |---|---|---|---|
-| 18 | Sign-in can't open Telegram where the network blocks `t.me` | High: these people can't sign in at all | Fixed on the branch, not live |
-| 21 | The buddy still knows a fact after you forget it | High: it breaks a promise about people's data | Fixed on the branch, not live |
-| 29 | The buddy says it deleted memories, but they are still there | High: a false claim about people's data | Fixed on the branch, not live |
-| 25 | The landing page says you can export or delete your data in Settings; you can't yet | High: a false promise about people's data | Fixed on the branch, not live |
-| 19 | During quiet hours the reply names the right time, then promises the wrong one too | Medium: a promise it won't keep | Fixed on the branch, not live |
-| 23 | While nudges are paused, the reply still promises "in 5 minutes" | Medium: a promise it won't keep | Fixed on the branch, not live |
-| 30 | After you resume nudges, a reminder missed during the pause does not come | Medium: it waits for the next check-in without saying so | Fixed on the branch, not live |
-| 22 | "Loose ends" lists reminders that are already sent or removed | Medium: Today shows wrong things to do | Fixed on the branch, not live |
-| 4 | "I'll remind you in 2 minutes" during quiet hours | Medium: a promise it won't keep | Fixed on the branch, not live |
+| 31 | "Remember my X" can answer "I haven't saved anything yet", and a "yes" after that saves nothing | High: remembering is what BudByte is for | Parked: the owner says remembering works, don't change it |
+| 32 | Typing `/export` in the web chat gets "Exporting is coming soon" | Medium: it exists, so the answer is false | Fixed, not deployed |
+| 33 | The Memory page doesn't show a new memory until you reload | Medium: it looks as if nothing was saved | Fixed, not deployed |
+| 34 | "Alright forget this" isn't understood, "ok forget this" is | Medium: the buddy seems to lose the thread | Fixed, not deployed |
+| 18 | Sign-in can't open Telegram where the network blocks `t.me` | High: these people can't sign in at all | Live, not checked yet |
+| 21 | The buddy still knows a fact after you forget it | High: it breaks a promise about people's data | Live, checked 2026-12-30: the button works, and the buddy no longer knows the fact afterwards |
+| 29 | The buddy says it deleted memories, but they are still there | High: a false claim about people's data | Live. "forget my X" checked 2026-12-30; "forget it" and "both" not tried yet |
+| 25 | The landing page says you can export or delete your data in Settings; you can't yet | High: a false promise about people's data | Live, checked 2026-12-30: both exports, and the Delete account window with Cancel. A real delete was not tried |
+| 19 | During quiet hours the reply names the right time, then promises the wrong one too | Medium: a promise it won't keep | Live, checked 2026-12-30 |
+| 23 | While nudges are paused, the reply still promises "in 5 minutes" | Medium: a promise it won't keep | Live, checked 2026-12-30 |
+| 30 | After you resume nudges, a reminder missed during the pause does not come | Medium: it waits for the next check-in without saying so | Live, checked 2026-12-30 |
+| 22 | "Loose ends" lists reminders that are already sent or removed | Medium: Today shows wrong things to do | Live, looked right 2026-12-30 |
+| 4 | "I'll remind you in 2 minutes" during quiet hours | Medium: a promise it won't keep | Live, checked 2026-12-30 |
 | 8 | A dropped Redis connection makes a request fail | Medium: rare, but a wake-up call failed | Live, no drops so far, keep watching |
-| 10 | "Where was I?" lists things BudByte can't do as loose ends | Low | Fixed on the branch, not live |
-| 20 | Two to-dos with the same name get identical buttons in the check-in | Low: you can tick the wrong one | Fixed on the branch, not live |
-| 24 | The landing header button says "Try it", the others "Try BudByte" | Low | Fixed on the branch, not live |
-| 26 | Replies in web chat can show raw `**` marks | Low: looks broken | Fixed on the branch, not live |
-| 27 | The sample approvals look real | Low: only a small "Preview data" label says so | Fixed on the branch, not live |
-| 28 | Finished to-dos: the name does nothing, and Remove is under the calendar button | Low: hard to find | Fixed on the branch, not live |
+| 10 | "Where was I?" lists things BudByte can't do as loose ends | Low | Live, checked 2026-12-30 |
+| 20 | Two to-dos with the same name get identical buttons in the check-in | Low: you can tick the wrong one | Live, not checked yet |
+| 24 | The landing header button says "Try it", the others "Try BudByte" | Low | Live, not checked yet |
+| 26 | Replies in web chat can show raw `**` marks | Low: looks broken | Live, not checked yet |
+| 27 | The sample approvals look real | Low: only a small "Preview data" label says so | Live, not checked yet |
+| 28 | Finished to-dos: the name does nothing, and Remove is under the calendar button | Low: hard to find | Live, not checked yet |
 
 Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-ai-providers-and-quota.md)), memory bugs from Phase 3 ([03](03-phase-3-leftovers.md)).
+
+## 31. "Remember my X" can answer "I haven't saved anything yet"
+- **Parked, 2026-12-30:** the owner tested again, says remembering works, and wants it left as it is. Reopen only if it happens again.
+- **Seen:** 2026-12-30, 12:48 pm IST, live bot. "Remember my locker number is 42" was sent twice; the second answer was "I haven't saved anything yet, would you like me to remember that?". "Yes" got "noted for our chat". Nothing was saved. At 12:49 the owner removed two memories on the website and sent the same sentence there: saved at once.
+- **Likely cause, not proven:** the fact was already stored. The extraction prompt says not to repeat a memory that already exists, so it returns nothing, and the reply treats "nothing new" as "not saved". What the two removed memories said was not looked up.
+- **From the logs:** the second try made no extraction call. The first, empty answer came from the response cache (24 h), so sending the same words again can't help.
+- **Also wrong:** "yes" to the buddy's own offer is handled as small talk, so nothing is saved.
+- **Next step:** when nothing new was found but a stored memory matches, say "I already have that: ...". Don't cache an empty extraction for an explicit "remember". Make "yes" to the offer save the message before it.
+
+## 32. The web chat says exporting is "coming soon"
+- **Seen:** 2026-12-30, 12:50 pm IST, live website. `/export` in the chat got "Exporting is coming soon". The same command on Telegram sent the zip in the same minute, and the button in Settings works.
+- **Cause:** slash commands exist only on Telegram; on the web the text goes to the AI, whose prompt doesn't know that export and account deletion exist. Asking in plain words probably fails the same way, on both.
+- **Next step:** for commands typed on the web, and for "export my data" or "delete my account" in words, let code answer where to do it.
+- **Fix:** `graphs/app_reply.py` answers `/export` and the other bot commands typed on the web, and "export my data" or "delete my account" in words on both. The sentence itself never exports or deletes anything.
+
+## 33. The Memory page doesn't show a new memory until you reload
+- **Seen:** 2026-12-30, about 1:07 pm IST, live website, by the owner.
+- **Cause, reproduced in a browser test on fake data:** Next keeps recently visited pages alive in the background. Coming back to Memory fetches the new list, but `memory-list.tsx` copies the list only once (`useState(initial)`) and ignores the fresh one. First visit: 10 cards. Visited before, then a memory saved in chat: still 9, although the response held the new one. After a reload: 10.
+- **Also:** a Memory page that stays open has no refresh of its own, so a memory saved on Telegram doesn't appear.
+- **Next step:** take over the fresh list without losing a search, an edit or a forget that waits for Undo; refresh when the window gets focus. Not checked yet: whether `profile-panel.tsx` and `use-todos.ts` have the same fault.
+- **Fix:** To-dos, Today, Profile and the nudge settings had the same fault, each proven with a failing browser test. All take the fresh data now and keep a search, an open edit, a save under way and a forget waiting for Undo (`lib/fresh-list.ts`, `lib/use-fresh.ts`). Memory and To-dos also refresh when you return to the window.
+
+## 34. "Alright forget this" isn't understood
+- **Seen:** 2026-12-30, 1:08 pm IST, live bot. "What is my locker no" was answered; "alright forget this" right after it got "I couldn't find which saved memory you mean".
+- **Cause, checked by running the code:** `points_back` (`graphs/forget_reply.py`) accepts only words from a fixed list. "ok" and "okay" are in it; "alright", "hey" and "cool" are not. So the code searched for a memory about the words "alright forget this" and never looked at the last reply. The chat itself was not lost.
+- **Next step:** when the search by the message's own words finds nothing, look at what was just said. Add the missing filler words too.
+- **Fix:** both (`ends_pointing` in `graphs/forget_reply.py`). You still have to tap the button.
 
 ## 18. Sign-in can't open Telegram where the network blocks `t.me`
 - **Seen:** 2026-12-29, 12:05 am IST, live website on an Android phone. "Open Telegram" opened a browser page instead of the app: "This site can't provide a secure connection. t.me sent an invalid response. ERR_SSL_PROTOCOL_ERROR".
@@ -134,15 +165,19 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 
 ## Not tested yet on the live site
 "Not tested" does not mean broken.
-- [ ] After the deploy: the checks at the end of [the plan](../../.scratch/live-fixes-2/plan.md); try the delete only with a second Telegram account
+- [ ] "Forget it" and "both" offer working buttons (29)
+- [ ] Really deleting an account, only with a second Telegram account (25). The window and Cancel are checked
+- [ ] The small ones: 20, 24, 26, 27, 28
 - [ ] A real phone (narrow layouts were checked only in a 390 px frame)
 - [ ] Sign-in on a phone with mobile data (issue 18): later, the owner's choice (2026-12-29)
-- [ ] Tapping Forget on the live bot (no button came: issue 29)
 
 ## Seen and left as it is
 - The card under an older reply shows the to-do as it is now, not as it was then: after "move it to Saturday", the card under "Monday 4 Jan" says Saturday. That is on purpose, so an old card never shows a wrong date.
 
 ## Checked and fine
+- 2026-12-30, owner's test: after tapping Forget, asking for the fact again: the buddy no longer knows it (21). The Delete account window opens and Cancel leaves everything as it was (25).
+- 2026-12-30, 1:21 pm IST, live bot, quiet hours moved to end at 1:25 pm: "remind me to stretch in 2 minutes" was answered with "it comes today 1:25 pm because of quiet hours", and it came at 1:25 (4, 19). The website's export zip was opened too: complete, no keys or tokens found.
+- 2026-12-30, 12:48 to 1:03 pm IST, owner's test after PR #24, each confirmed in the live logs: export on Telegram and the website; Forget button; `/where` without the declined request; a reminder during a pause gets an honest reply, is held, and comes 42 s after Resume; the 8:30 check-in. One warning since the deploy, `companion.wrong_todo_reply`: the code replaced a wrong reply, as intended.
 - 2026-12-29, 8:19 and 9:15 pm IST, live bot: both reminders came on time. The 7:27 pm one didn't: issue 30.
 - 2026-12-29, 7:15 to 7:40 pm IST, the owner's own test: drag, tick and edit a to-do; light and dark; a very long to-do shows its whole name (on a computer); the bot refuses "reply only with ..."; a photo gets "I can only read text messages for now". No errors in the live logs. Groq `gpt-oss-20b` failed twice (one limit, one 400) and the backup answered both times.
 - 2026-12-29, 3:40 to 4:07 pm IST, third website test (14 tests, 10 passed): all pages open in light and dark and in a 390 px frame; a 2-minute reminder came on time; a nudge held by quiet hours came within about 2 minutes of changing them back. The live logs show no warnings, errors or failed AI calls.

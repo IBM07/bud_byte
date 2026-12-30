@@ -47,3 +47,12 @@ Thumbs.db
 
 # Eval reports
 evals/reports/
+evals/**/*.partial
+
+# My suggestions for features
+.new_feature_IBM_suggestion
+feat_1
+budbyte-export-*.zip
+
+# Owner's private notes and data export: never commit
+new_feature_IBM_suggestion/

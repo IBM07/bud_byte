@@ -48,6 +48,9 @@ export interface MockControls {
     hiddenFromList?: string[];
     /** Replace the seeded memories (API shape). */
     memories?: unknown[];
+    /** Saved or added "somewhere else", such as on Telegram. Unnamed fields get a default. */
+    addMemories?: { id: string; content: string }[];
+    addCommitments?: { id: string; title: string; due_at?: string; due_kind?: string }[];
     /** Every memory and profile change answers 500. */
     failMemoryWrites?: boolean;
     /** GET /memories returns at most this many items per page (with next_cursor), whatever limit asks. */
@@ -98,10 +101,25 @@ export const test = base.extend<{ signedIn: boolean; onboarded: boolean; mock: M
     });
   },
 
-  // Streamed content sits in the page twice for a moment: a hidden copy, until React moves it into
-  // place. A text locator then matches both, so loading a page also waits for the hidden copies to go.
+  // Loading a page also waits until it is ready to be used:
+  // - Streamed content sits in the page twice for a moment: a hidden copy, until React moves it into
+  //   place. A text locator would match both.
+  // - A click or a typed letter before React is attached to an element is lost.
+  // - While the page fades in (a view transition), Chrome gives every press to <html>, whatever the CSS says.
   page: async ({ page }, provide) => {
-    const settled = () => page.waitForFunction(() => !document.querySelector('[hidden][id^="S:"]'));
+    const settled = () =>
+      // Checked once per frame. Not an async function: its promise would count as "yes" at once.
+      page.waitForFunction(() => {
+        const seen = window as { __readyFrames?: number };
+        const controls = document.querySelectorAll("button, a[href], input, textarea, select, [role=tab]");
+        const ready =
+          !(document as { activeViewTransition?: unknown }).activeViewTransition &&
+          !document.querySelector('[hidden][id^="S:"]') &&
+          [...controls].every((el) => Object.keys(el).some((key) => key.startsWith("__reactFiber$")));
+        // Three frames in a row: effects (window listeners, for one) run just after React attached.
+        seen.__readyFrames = ready ? (seen.__readyFrames ?? 0) + 1 : 0;
+        return seen.__readyFrames >= 3;
+      });
     const goto = page.goto.bind(page);
     const reload = page.reload.bind(page);
     page.goto = async (url, options) => {

@@ -34,10 +34,14 @@ _BOLD = re.compile(r"(?<!\w)\*{2,3}|\*{2,3}(?!\w)")
 _WORD = re.compile(r"\S+")
 
 
+def _core(word: str) -> str:
+    return word.lstrip(_EDGE).rstrip(_TAIL)
+
+
 def _is_link(word: str) -> bool:
     if "://" in word or "](" in word:
         return True
-    core = word.lstrip(_EDGE).rstrip(_TAIL)
+    core = _core(word)
     lowered = core.lower()
     if lowered.startswith("www.") or lowered.startswith(_SCHEMES):
         return True
@@ -47,8 +51,9 @@ def _is_link(word: str) -> bool:
 class ReplyGuard:
     """Streaming filter: feed chunks, then flush. Counts what it removed (for logs, no text)."""
 
-    def __init__(self, canary: str | None) -> None:
+    def __init__(self, canary: str | None, allow: frozenset[str] = frozenset()) -> None:
         self._canary = canary.lower() if canary else None
+        self._allow = allow
         self._pending = ""
         self.redacted_links = 0
         self.redacted_canary = 0
@@ -58,7 +63,7 @@ class ReplyGuard:
         if self._canary and self._canary in _ZERO_WIDTH.sub("", word).lower():
             self.redacted_canary += 1
             return ""
-        if _is_link(word):
+        if _is_link(word) and _core(word) not in self._allow:
             self.redacted_links += 1
             return LINK_WORDS
         return _BOLD.sub("", word)
@@ -88,7 +93,12 @@ class ReplyGuard:
         return self.redacted_links + self.redacted_canary
 
 
-def guard_text(text: str, canary: str | None) -> str:
-    """Guard a whole reply at once."""
-    guard = ReplyGuard(canary)
+def link_words(*texts: str) -> frozenset[str]:
+    """The links in text the user wrote or approved, to ``allow`` in a text made from it."""
+    return frozenset(_core(w) for text in texts for w in _WORD.findall(text) if _is_link(w))
+
+
+def guard_text(text: str, canary: str | None, allow: frozenset[str] = frozenset()) -> str:
+    """Guard a whole text at once."""
+    guard = ReplyGuard(canary, allow)
     return guard.feed(text) + guard.flush()

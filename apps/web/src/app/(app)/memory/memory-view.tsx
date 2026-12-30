@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import type { Memory, Profile } from "@/lib/data/types";
 import { spring } from "@/lib/motion";
+import { useFocusRefresh } from "@/lib/use-fresh";
 
 import { MemoryList } from "./memory-list";
 import { ProfilePanel } from "./profile-panel";
@@ -16,6 +17,7 @@ type Tab = "memories" | "profile";
 export function MemoryView({ memories, profile, now }: { memories: Memory[]; profile: Profile; now: number }) {
   const [tab, setTab] = useState<Tab>("memories");
   const [hasProposal, setHasProposal] = useState(profile.proposal !== null);
+  useFocusRefresh();
 
   const tabs: { value: Tab; label: string; badge?: string }[] = [
     { value: "memories", label: "Memories" },

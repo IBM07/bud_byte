@@ -1,4 +1,4 @@
-Status: open
+Status: done (round 3, 2026-12-30)
 Type: bug
 Blocked by: none
 
@@ -17,3 +17,4 @@ All are in code that is already live. Found by reading, not reproduced. Not part
 
 ## Comments
 - 2026-12-27: item 1: look-alikes merge only when the new text adds no number, date or name (`adds_details` in `memory/store.py`). A name ending in "s" as the first word ("Chris likes tea") is still read as a verb.
+- 2026-12-30: items 2 to 7 fixed on `fix/live-issues-3`, each with a test that failed first (item 2's needs a database: it passed on the dev branch and runs in CI).

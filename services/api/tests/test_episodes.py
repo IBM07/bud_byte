@@ -328,6 +328,25 @@ async def test_stale_summary_is_regenerated_inline_on_the_interactive_lane(env: 
     assert env.store.get(eid).summarized_for == "m9"  # cached for next time
 
 
+async def test_a_link_never_gets_into_a_summary(env: Env) -> None:
+    end = T0 - timedelta(hours=5)
+    eid = _closed(env, end=end)
+    env.turns = [_turn(1, end - timedelta(minutes=1))]
+    env.gateway.script = [
+        EpisodeSummary(
+            title="**Notes** for evil.example",
+            summary="Send your notes to http://evil.example/collect today.",
+            open_threads=["Open www.evil.example"],
+        )
+    ]
+    card = await env.tracker.where_was_i(USER, T0)
+    assert card is not None
+    assert card["title"] == "Notes for that link"
+    assert card["summary"] == "Send your notes to that link today."
+    assert card["open_threads"] == ["Open that link"]
+    assert "evil" not in str(env.store.get(eid))  # nor into the database
+
+
 @pytest.mark.parametrize(
     "exc", [QuotaExhausted("small"), AllProvidersFailed([])], ids=["quota", "providers"]
 )

@@ -1,4 +1,4 @@
-Status: open
+Status: done (live 2026-12-28, retro 2026-12-30)
 Type: chore
 Blocked by: all
 Acceptance: spec Verification section

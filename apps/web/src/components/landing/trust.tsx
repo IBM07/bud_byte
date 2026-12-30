@@ -26,19 +26,19 @@ export function Trust() {
           <h2 id="trust-title" className="station-rise text-[clamp(1.375rem,2.8svh+0.5rem,2.25rem)] font-bold leading-[1.05]">
             It asks before it acts.
           </h2>
-          <p className="mt-2 text-[0.875rem] leading-snug text-on-drench-muted sm:hidden">
+          <p className="mt-2 text-[0.875rem] leading-snug text-on-drench-muted sm:hidden side:block">
             Risky actions wait for your OK on your phone, and everything lands in your activity log.
           </p>
-          <p className="mt-2 text-[0.875rem] leading-snug text-on-drench-muted max-sm:hidden md:mt-0 side:mt-2">
+          <p className="mt-2 text-[0.875rem] leading-snug text-on-drench-muted max-sm:hidden md:mt-0 side:hidden">
             BudByte can act on your PC while you&rsquo;re out. Every action has a risk level, the risky ones wait for
             your OK on your phone, and everything lands in your activity log.
           </p>
         </div>
-        <ol className="mt-3 grid grid-cols-2 gap-x-4 lg:grid-cols-4 side:grid-cols-2">
+        <ol className="mt-3 grid grid-cols-2 gap-x-4 lg:grid-cols-4 side:mt-2 side:grid-cols-[4fr_3fr]">
           {tiers.map(({ t, label, meaning }) => (
-            <li key={t} className="flex flex-col border-t border-drench-line py-1.5">
-              <span className="text-[0.8125rem] font-semibold tabular-nums text-on-drench">Tier {t}</span>
-              <span className="font-display text-[1.0625rem] font-bold leading-tight [font-variation-settings:'opsz'_96,'wdth'_85]">
+            <li key={t} className="flex flex-col border-t border-drench-line py-1.5 side:flex-row side:items-baseline side:gap-x-1.5 side:py-1">
+              <span className="whitespace-nowrap text-[0.8125rem] font-semibold tabular-nums text-on-drench side:leading-tight">Tier {t}</span>
+              <span className="font-display text-[1.0625rem] font-bold leading-tight side:text-[0.9375rem] [font-variation-settings:'opsz'_96,'wdth'_85]">
                 {t === STORY_TIER ? (
                   <MarkOnView delay={0.15} className="text-fg [mix-blend-mode:normal]">
                     {label}

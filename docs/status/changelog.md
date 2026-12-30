@@ -2,6 +2,11 @@
 
 Newest first. One entry per increment.
 
+## 2026-12-30
+- **Round 3 built, not deployed** (`fix/live-issues-3`, [plan](../../.scratch/live-fixes-3/plan.md)): code answers export and delete questions; pages take over fresh data; "alright forget this" works; six memory bugs from Phase 3 ticket 13; a Telegram message cut off by a shutdown is recorded once, and one sent during a web reply is tried again; a delete waits out a long reply; turning the check-in off no longer loses reminders that waited for it; the board scrolls while you drag; arrow keys in the theme switch; landing notes stay white in dark mode. No migration, no prompt change, no AI questions for evals.
+- **Phases 3 and 4 closed:** reviews of everything since Phase 3 (security: nothing found), tickets checked, retros [04](../retros/04-phase-3-memory.md) and [05](../retros/05-phase-4-commitments-nudges.md).
+- **Round 2 is live** (PR #24, `2b46ef1`, 2026-12-29, 10:55 pm IST): the 15 fixes, export and account deletion. First live check passed; four new issues, 31 to 34: [../open-work/production-issues.md](../open-work/production-issues.md).
+
 ## 2026-12-29
 - **All 15 open live issues fixed, not deployed** (`fix/live-issues-2`): forgetting really forgets, replies promise only reminders that will come, resuming sends what the pause held back, sign-in works where `t.me` is blocked, and small screen fixes. List: [../open-work/production-issues.md](../open-work/production-issues.md).
 - **Export and account deletion are real, not deployed:** Settings, and `/export` and `/deleteaccount` on Telegram ([ADR 0010](../adr/0010-export-and-account-deletion.md)).

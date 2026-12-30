@@ -19,12 +19,9 @@ test.describe("To-dos board", () => {
   test("keyboard: the Move menu reschedules a to-do", async ({ page }) => {
     await page.goto("/todos");
     const trigger = page.getByRole("button", { name: 'Move "Book passport renewal appointment"' });
-    // Retry: an Enter that lands before hydration has no handler yet.
-    await expect(async () => {
-      await trigger.focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("menuitem", { name: "Today" })).toBeFocused({ timeout: 1000 });
-    }).toPass({ timeout: 10_000 });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menuitem", { name: "Today" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(column(page, "Today").getByText("Book passport renewal appointment")).toBeVisible();
     await expect(column(page, "Upcoming").getByText("Book passport renewal appointment")).toHaveCount(0);
@@ -35,18 +32,39 @@ test.describe("To-dos board", () => {
     const card = column(page, "Upcoming").getByRole("listitem").filter({ hasText: "Book passport renewal appointment" });
     const handle = card.getByTitle("Drag to move");
     const target = column(page, "Today");
-    // Retry the gesture: a press that lands before hydration has no drag handler yet.
-    await expect(async () => {
-      await page.mouse.up();
-      const from = (await handle.boundingBox())!;
-      const to = (await target.boundingBox())!;
-      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(to.x + to.width / 2, to.y + 60, { steps: 12 });
-      await expect(target).toHaveClass(/border-primary/, { timeout: 1000 });
-    }).toPass({ timeout: 10_000 });
+    const from = (await handle.boundingBox())!;
+    const to = (await target.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + 60, { steps: 12 });
+    await expect(target).toHaveClass(/border-primary/);
     await page.mouse.up();
     await expect(target.getByText("Book passport renewal appointment")).toBeVisible();
+  });
+
+  test("on a phone the board scrolls while a card is held near the edge", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/todos");
+    const today = column(page, "Today");
+    const card = column(page, "Upcoming").getByRole("listitem").filter({ hasText: "Book passport renewal appointment" });
+    const handle = card.getByTitle("Drag to move");
+    await column(page, "Upcoming").evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+    const heading = today.getByRole("heading", { name: "Today" });
+    await expect(heading).not.toBeInViewport();
+
+    const from = (await handle.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(200, 40, { steps: 10 }); // then held still
+    await expect(heading).toBeInViewport();
+    expect((await card.boundingBox())!.y).toBeLessThan(80); // still under the finger
+    await page.mouse.move(200, 400, { steps: 5 });
+    await expect(today).toHaveClass(/border-primary/);
+    const y = await page.evaluate(() => window.scrollY);
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect(await page.evaluate(() => window.scrollY)).toBe(y); // away from the edge it stops
+    await page.mouse.up();
+    await expect(today.getByText("Book passport renewal appointment")).toBeVisible();
   });
 
   test("Mark done moves it to Done, and Undo puts it back", async ({ page }) => {
@@ -198,7 +216,7 @@ test.describe("To-dos board", () => {
     await page.getByRole("menuitem", { name: "Edit" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
     await page.getByRole("region", { name: /Notifications/ }).getByRole("button", { name: "Put it back" }).click();
-    await expect(column(page, "Upcoming").getByText(/^Snoozed until/)).toBeVisible();
+    await expect(column(page, "Upcoming").getByText(/^Snoozed until/)).toHaveCount(1); // the removed card has faded out
     await page.reload();
     await expect(column(page, "Upcoming").getByText(/^Snoozed until/)).toBeVisible();
   });

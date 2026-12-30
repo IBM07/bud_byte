@@ -130,6 +130,7 @@ class AgentState(TypedDict, total=False):
     failure: Failure | None
     memory: MemoryContext | None
     todo: TodoContext | None
+    direct: str | None  # the reply to a question about the app itself, written by code
     forgotten_at: str | None  # ISO 8601: no AI reads the messages up to this moment
 
 

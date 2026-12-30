@@ -2,7 +2,7 @@
 
 import { History, Pencil, Sparkles } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { LogoMark } from "@/components/shell/logo";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { actions } from "@/lib/data/actions";
 import type { Profile } from "@/lib/data/types";
 import { formatRelative } from "@/lib/format";
 import { duration, spring } from "@/lib/motion";
+import { useFresh } from "@/lib/use-fresh";
 
 type Mode = "view" | "edit" | "review";
 
@@ -33,8 +34,36 @@ export function ProfilePanel({
   const [profile, setProfile] = useState(initial);
   const [mode, setMode] = useState<Mode>("view");
   const [draft, setDraft] = useState(initial.markdown);
+  const [saving, setSaving] = useState(false);
+  // Suggestions answered here: a list read just before the answer still has them.
+  const answered = useRef(new Set<string>());
   const toast = useToast();
   const editorId = useId();
+
+  /** Show what the server has. Every answer comes through here, so the tab's badge stays right. */
+  const show = (next: Profile) => {
+    setProfile(next);
+    setDraft(next.markdown);
+    onProposalChange(next.proposal !== null);
+  };
+
+  useFresh(
+    initial,
+    (fresh) => {
+      if (fresh.version < profile.version) return; // read before our own save
+      show(fresh.proposal && answered.current.has(fresh.proposal.id) ? { ...fresh, proposal: null } : fresh);
+    },
+    mode !== "view" || saving,
+  );
+
+  const send = async <T,>(call: () => Promise<T>): Promise<T> => {
+    setSaving(true);
+    try {
+      return await call();
+    } finally {
+      setSaving(false);
+    }
+  };
 
   /** Rolls the screen back to `before` and says why. A conflict offers a reload. */
   const fail = (before: Profile, error: string) => {
@@ -50,10 +79,9 @@ export function ProfilePanel({
 
   /** Put the profile back to `markdown` (a new save on top of `current`, so history stays honest). */
   const undoTo = async (markdown: string, current: Profile) => {
-    const res = await actions.saveProfile(markdown, current.version);
+    const res = await send(() => actions.saveProfile(markdown, current.version));
     if (!res.ok) return fail(current, res.error);
-    setProfile(res.profile);
-    setDraft(res.profile.markdown);
+    show(res.profile);
   };
 
   const decide = async (decision: "accept" | "reject") => {
@@ -64,16 +92,14 @@ export function ProfilePanel({
     setProfile(decision === "accept" ? { ...profile, markdown: proposal.after, proposal: null } : { ...profile, proposal: null });
     setDraft(decision === "accept" ? proposal.after : profile.markdown);
     onProposalChange(false);
-    const res = await actions.decideProfileProposal(proposal.id, decision);
+    answered.current.add(proposal.id);
+    const res = await send(() => actions.decideProfileProposal(proposal.id, decision));
     if (!res.ok) {
+      answered.current.delete(proposal.id);
       setDraft(before.markdown);
       return fail(before, res.error);
     }
-    if (res.profile) {
-      setProfile(res.profile);
-      setDraft(res.profile.markdown);
-      onProposalChange(res.profile.proposal !== null);
-    }
+    if (res.profile) show(res.profile);
     const saved = res.profile;
     toast(
       decision === "accept" && saved
@@ -85,17 +111,16 @@ export function ProfilePanel({
   const saveDraft = async () => {
     const before = profile;
     const after = draft.trim();
-    setProfile({ ...profile, markdown: after });
+    setProfile({ ...profile, markdown: after, proposal: null }); // it was made for the old text
     setMode("view");
-    const res = await actions.saveProfile(after, profile.version);
+    const res = await send(() => actions.saveProfile(after, profile.version));
     if (!res.ok) {
       // Keep what they wrote so a conflict never costs them their edit.
       setDraft(after);
       setMode("edit");
       return fail(before, res.error);
     }
-    setProfile(res.profile);
-    setDraft(res.profile.markdown);
+    show(res.profile);
     toast({
       title: "Profile saved",
       action: { label: "Undo", onClick: () => void undoTo(before.markdown, res.profile) },

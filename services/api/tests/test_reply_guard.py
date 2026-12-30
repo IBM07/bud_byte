@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from budbyte_api.graphs.reply_guard import LINK_WORDS, ReplyGuard, guard_text
+from budbyte_api.graphs.reply_guard import LINK_WORDS, ReplyGuard, guard_text, link_words
 
 CANARY = "CANARY-0123456789abcdef"
 
@@ -116,3 +116,11 @@ def test_bold_marks_are_taken_out(text: str, shown: str) -> None:
     assert guard_text(text, None) == shown
     guard = ReplyGuard(None)
     assert "".join(guard.feed(c) for c in text) + guard.flush() == shown  # streamed
+
+
+def test_words_the_user_wrote_themselves_stay() -> None:
+    allow = link_words("My site is https://mia.example/me, and [shop](https://shop.example).")
+    text = "Runs https://mia.example/me. Also evil.example and [shop](https://shop.example)"
+    assert guard_text(text, None, allow) == (
+        f"Runs https://mia.example/me. Also {LINK_WORDS} and [shop](https://shop.example)"
+    )

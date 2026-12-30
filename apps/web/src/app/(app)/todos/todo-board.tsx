@@ -13,6 +13,8 @@ import { Modal } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 import type { Commitment } from "@/lib/data/types";
 import { duration, spring } from "@/lib/motion";
+import { useEdgeScroll } from "@/lib/use-edge-scroll";
+import { useFocusRefresh } from "@/lib/use-fresh";
 import {
   COLUMN_TARGET,
   COLUMNS,
@@ -49,6 +51,7 @@ export function TodoBoard({
   olderDone: boolean;
 }) {
   const { todos, save, toggle, add, remove } = useTodos(initial);
+  useFocusRefresh();
   const [over, setOver] = useState<Column | null>(null);
   const [announcement, setAnnouncement] = useState("");
   // The to-do being edited, or "new". Kept while the dialog closes, so its content doesn't blank out.
@@ -192,8 +195,11 @@ function BoardCard({
 }) {
   const controls = useDragControls();
   const lastOver = useRef<Column | null>(null);
+  // On a phone the columns are below each other, so the target is often off screen.
+  const edge = useEdgeScroll();
 
   const onDrag = (_: unknown, info: PanInfo) => {
+    edge.hold(info.point.y - window.scrollY);
     const c = columnAt(info.point);
     // Only re-render the board when the hovered column actually changes.
     if (c !== lastOver.current) {
@@ -213,6 +219,7 @@ function BoardCard({
       dragMomentum={false}
       onDrag={onDrag}
       onDragEnd={(_, info) => {
+        edge.release();
         lastOver.current = null;
         onDrop(todo, columnAt(info.point));
       }}

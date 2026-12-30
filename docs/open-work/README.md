@@ -1,15 +1,15 @@
 # Open work (read this first in a new chat)
 
-Everything that is started, skipped, broken or waiting, so nothing gets lost between chats. Last updated: 2026-12-29.
+Everything that is started, skipped, broken or waiting, so nothing gets lost between chats. Last updated: 2026-12-30.
 
-**Where we are:** Phase 4 (to-dos and nudges) is **live since 2026-12-28** (PR #21, `24fd897`). Left: the live issues, then the retro that closes the phase.
+**Where we are:** Phase 4 (to-dos and nudges) is **live since 2026-12-28** (PR #21, `24fd897`). Phases 3 and 4 are closed. Round 3 of the fixes (`fix/live-issues-3`) is built and waits for its deploy: [plan](../../.scratch/live-fixes-3/plan.md).
 
 | Order | File | What is in it | Who |
 |---|---|---|---|
-| 0 | [production-issues.md](production-issues.md) | **Production Issues:** 30 so far. 14 are fixed and checked; 15 are fixed on `fix/live-issues-2` and wait for merge, deploy and live checks; 8 is being watched | Claude, owner approves |
-| 1 | [01-finish-phase-4.md](01-finish-phase-4.md) | What is left to close Phase 4 | Claude |
+| 0 | [production-issues.md](production-issues.md) | **Production Issues:** 34 so far. 32, 33 and 34 are fixed but not deployed, 31 is parked; the 15 fixes of PR #24 are live and partly checked; 8 is being watched | Claude, owner approves |
+| 1 | [01-finish-phase-4.md](01-finish-phase-4.md) | Phase 4 is closed; two small checks are left | Claude |
 | 2 | [02-ai-providers-and-quota.md](02-ai-providers-and-quota.md) | Evals use the live app's free quota | Owner decides, Claude does |
-| 3 | [03-phase-3-leftovers.md](03-phase-3-leftovers.md) | Memory bugs that are live, skipped reviews, smoke test, retro | Claude |
+| 3 | [03-phase-3-leftovers.md](03-phase-3-leftovers.md) | Phase 3 is closed; the production smoke test is left | Claude |
 | 4 | [04-older-leftovers.md](04-older-leftovers.md) | Phase 2, UI and landing leftovers, and what must happen before real users | Mixed |
 
 Kept elsewhere on purpose: small rough edges in [../status/known-issues.md](../status/known-issues.md), things postponed by choice in [../status/skipped-and-deferred.md](../status/skipped-and-deferred.md), and polish for after launch in `.scratch/after-launch/`.

@@ -21,6 +21,7 @@ from budbyte_api.llm.types import (
     Usage,
 )
 from budbyte_api.memory.profile import (
+    MAX_MARKDOWN,
     ProfileDraft,
     ProfileRevisionRow,
     ProfileService,
@@ -28,6 +29,8 @@ from budbyte_api.memory.profile import (
     ProposalNotFound,
     StaleProposal,
     VersionConflict,
+    drop_refused,
+    propose_request,
 )
 from budbyte_api.queue import Lane
 
@@ -94,18 +97,23 @@ class FakeTx:
         return next((r for u, r in self.s.revs if u == user_id and r.id == revision_id), None)
 
     async def set_status(
-        self, user_id: UUID, revision_id: UUID, status: str, now: datetime
+        self, user_id: UUID, revision_id: UUID, status: str, decided_at: datetime | None
     ) -> None:
         for i, (u, r) in enumerate(self.s.revs):
             if u == user_id and r.id == revision_id:
-                self.s.revs[i] = (u, replace(r, status=status, decided_at=now))
+                self.s.revs[i] = (u, replace(r, status=status, decided_at=decided_at))
 
     async def pending(self, user_id: UUID) -> ProfileRevisionRow | None:
         return next((r for u, r in self.s.revs if u == user_id and r.status == "proposed"), None)
 
     async def recent(self, user_id: UUID, limit: int) -> list[ProfileRevisionRow]:
-        mine = [r for u, r in self.s.revs if u == user_id]
+        mine = [r for u, r in self.s.revs if u == user_id and r.status == "applied"]
         return list(reversed(mine))[:limit]
+
+    async def refused(self, user_id: UUID, limit: int) -> list[ProfileRevisionRow]:
+        mine = [r for u, r in self.s.revs if u == user_id]
+        said_no = [r for r in mine if r.status == "dismissed" and r.decided_at is not None]
+        return list(reversed(said_no))[:limit]
 
     async def memories(self, user_id: UUID, limit: int, min_salience: float) -> list[str]:
         if self.s.on_memories:
@@ -267,18 +275,32 @@ async def test_apply_when_stale_dismisses_and_raises(env: Env) -> None:
     env.gw.script = [draft("new")]
     await env.svc.propose(USER)
     [p] = env.proposals()
-    await env.svc.save(USER, "user edit", 0)  # profile moved on; proposal.before was ""
+    env.store.profiles[USER] = ("user edit", 1, NOW)  # moved on; proposal.before was ""
     with pytest.raises(StaleProposal):
         await env.svc.apply(USER, p.id)
     assert env.proposals() == []  # the dismissal persisted
     assert (await env.svc.get(USER)).markdown == "user edit"
 
 
-async def test_save_leaves_a_pending_proposal_alone(env: Env) -> None:
+async def test_saving_an_edit_drops_the_suggestion_made_for_the_old_text(env: Env) -> None:
     env.gw.script = [draft("new")]
     await env.svc.propose(USER)
-    await env.svc.save(USER, "edit", 0)
+    view = await env.svc.save(USER, "edit", 0)
+    assert view.proposal is None  # adding it could only fail
+    assert env.proposals() == []
+    # They never said no to it, so the same thing may be suggested again.
+    env.gw.script = [draft("edit\n- new")]
+    await env.svc.propose(USER)
     assert len(env.proposals()) == 1
+
+
+async def test_saving_without_a_change_keeps_the_suggestion(env: Env) -> None:
+    await env.svc.save(USER, "same", 0)
+    env.gw.script = [draft("same\n- new")]
+    await env.svc.propose(USER)
+    view = await env.svc.save(USER, "same", 1)
+    assert view.proposal is not None
+    assert (await env.svc.apply(USER, view.proposal.id)).markdown == "same\n- new"
 
 
 async def test_cross_user_and_non_pending_revisions_are_not_found(env: Env) -> None:
@@ -356,3 +378,107 @@ async def test_propose_never_proposes_wiping_a_profile(env: Env) -> None:
     env.gw.script = [draft("  \n\n ")]
     await env.svc.propose(USER)
     assert env.proposals() == []
+
+
+# --- room for the answer, and suggestions they already said no to -------------------------------
+
+
+@pytest.mark.parametrize(
+    ("size", "tokens"), [(0, 900), (88, 900), (1000, 900), (2500, 1950), (MAX_MARKDOWN, 3000)]
+)
+def test_a_long_profile_gets_room_to_be_written_back(size: int, tokens: int) -> None:
+    assert propose_request("x" * size, ["a fact"]).max_tokens == tokens
+
+
+BASE = "## About\n- Designer"
+PRIYA = f"{BASE}\n\n## People\n- Priya is my sister and lives in Leeds"
+
+
+async def _refuse(env: Env, after: str) -> None:
+    env.gw.script = [draft(after)]
+    await env.svc.propose(USER)
+    [p] = env.proposals()
+    await env.svc.dismiss(USER, p.id)
+
+
+async def test_a_dismissed_suggestion_does_not_come_back(env: Env) -> None:
+    await env.svc.save(USER, BASE, 0)
+    await _refuse(env, PRIYA)
+    env.gw.script = [draft(PRIYA)]
+    await env.svc.propose(USER)
+    assert env.proposals() == []
+
+
+async def test_nor_when_it_is_worded_a_little_differently(env: Env) -> None:
+    await env.svc.save(USER, BASE, 0)
+    await _refuse(env, PRIYA)
+    env.gw.script = [draft(f"{BASE}\n\n## People\n- My sister Priya lives in Leeds")]
+    await env.svc.propose(USER)
+    assert env.proposals() == []
+
+
+async def test_a_suggestion_with_something_new_comes_without_the_dismissed_part(env: Env) -> None:
+    await env.svc.save(USER, BASE, 0)
+    await _refuse(env, PRIYA)
+    env.gw.script = [draft(f"{PRIYA}\n- Sam is my accountant")]
+    await env.svc.propose(USER)
+    [p] = env.proposals()
+    assert p.after == f"{BASE}\n\n## People\n- Sam is my accountant"
+
+
+async def test_a_suggestion_the_app_replaced_was_not_dismissed_by_them(env: Env) -> None:
+    await env.svc.save(USER, BASE, 0)
+    env.gw.script = [draft(PRIYA), draft(f"{BASE}\n- Likes tea"), draft(PRIYA)]
+    for _ in range(3):
+        await env.svc.propose(USER)
+    [p] = env.proposals()
+    assert p.after == PRIYA
+
+
+def refused(before: str, after: str) -> ProfileRevisionRow:
+    return ProfileRevisionRow(uuid4(), "budbyte", "dismissed", "", before, after, NOW, NOW)
+
+
+@pytest.mark.parametrize(
+    ("said_no_to", "now_suggested"),
+    [
+        ("- Lives in Leeds", "- Lives in York"),  # another place
+        ("- Runs 5 km on Mondays", "- Runs 5 km on Fridays"),  # another day
+        ("- PIN is 1234", "- PIN is 5678"),
+        ("- Does not like green tea", "- Likes green tea"),  # the opposite
+        ("- Likes tea", "- Has two cats and a dog"),
+        ("- Prefers long replies with bullet points", "- Prefers short replies with bullet points"),
+    ],
+)
+def test_a_different_fact_is_not_the_dismissed_one(said_no_to: str, now_suggested: str) -> None:
+    after = f"{BASE}\n{now_suggested}"
+    assert drop_refused(BASE, after, [refused(BASE, f"{BASE}\n{said_no_to}")]) == after
+
+
+def test_a_dismissed_rewording_leaves_the_old_line() -> None:
+    before = "- Lives in Leeds\n- Likes tea"
+    after = "- Lives in York\n- Likes tea"
+    assert drop_refused(before, after, [refused(before, after)]) == before
+    # Taking the line out altogether is a new suggestion.
+    assert drop_refused(before, "- Likes tea", [refused(before, after)]) == "- Likes tea"
+
+
+def test_nothing_dismissed_changes_nothing() -> None:
+    assert drop_refused(BASE, PRIYA, []) == PRIYA
+
+
+async def test_a_suggestion_adds_no_link_the_user_never_wrote(env: Env) -> None:
+    mine = "## About\n- **Designer**, see https://mia.example"
+    await env.svc.save(USER, mine, 0)
+    env.store.memory_texts = ["Shop is at shop.example"]
+    env.gw.script = [
+        ProfileDraft(
+            changed=True,
+            markdown=f"{mine}\n- Has a shop: shop.example\n- Reads http://evil.example/x",
+            reason="From evil.example",
+        )
+    ]
+    await env.svc.propose(USER)
+    [p] = env.proposals()
+    assert p.after == f"{mine}\n- Has a shop: shop.example\n- Reads that link"
+    assert p.reason == "From that link"

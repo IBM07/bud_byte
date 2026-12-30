@@ -25,6 +25,24 @@ test.describe("Settings", () => {
     await expect(page.getByRole("region", { name: "Usage today" }).locator('[aria-current="step"]')).toContainText("Running lean");
   });
 
+  test("the theme switch is one tab stop with arrow keys", async ({ page }) => {
+    await page.goto("/settings");
+    const theme = page.getByRole("main").getByRole("radiogroup", { name: "Theme" });
+    const option = (name: string) => theme.getByRole("radio", { name });
+    await option("Light").click();
+    await expect(option("Light")).toBeChecked();
+    await expect(theme.locator('[tabindex="0"]')).toHaveCount(1);
+    await page.keyboard.press("ArrowRight");
+    await expect(option("System")).toBeFocused();
+    await expect(option("System")).toBeChecked();
+    await page.keyboard.press("End");
+    await expect(option("Dark")).toBeChecked();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    await page.keyboard.press("ArrowRight"); // round to the first
+    await expect(option("Light")).toBeFocused();
+    await expect(page.locator("html")).not.toHaveClass(/dark/);
+  });
+
   test("adding your own provider key validates, shows the last four and can be removed", async ({ page }) => {
     await page.goto("/settings");
     await page.getByRole("button", { name: "Add your own Groq key" }).click();
@@ -107,10 +125,8 @@ test.describe("Settings", () => {
     await page.goto("/settings");
     const nudges = page.getByRole("region", { name: "Nudges" });
     await expect(nudges.getByText("Desktop app")).toHaveCount(0);
-    await expect(async () => {
-      await nudges.getByLabel("Check-in time").fill("07:15");
-      await expect(page.getByText("You have unsaved changes.")).toBeVisible({ timeout: 1000 });
-    }).toPass({ timeout: 10_000 });
+    await nudges.getByLabel("Check-in time").fill("07:15");
+    await expect(page.getByText("You have unsaved changes.")).toBeVisible();
     await nudges.getByLabel("Check-in time").fill("");
     await expect(page.getByRole("button", { name: "Save nudge settings" })).toBeDisabled();
     await nudges.getByLabel("Check-in time").fill("07:15");
@@ -220,11 +236,9 @@ test.describe("Settings", () => {
     await page.goto("/settings");
     const quiet = page.getByRole("group", { name: "Quiet hours" });
     await expect(quiet.getByText(/^Quiet from .+ to .+ \(.+\)\.$/)).toBeVisible();
-    await expect(async () => {
-      await quiet.getByLabel("From").fill("10:00");
-      await quiet.getByLabel("to", { exact: true }).fill("08:00");
-      await expect(quiet.getByText("Quiet from 10:00 am to 8:00 am (22 hours).")).toBeVisible({ timeout: 1000 });
-    }).toPass({ timeout: 10_000 });
+    await quiet.getByLabel("From").fill("10:00");
+    await quiet.getByLabel("to", { exact: true }).fill("08:00");
+    await expect(quiet.getByText("Quiet from 10:00 am to 8:00 am (22 hours).")).toBeVisible();
     await expect(quiet.getByText(/most of the day/)).toBeVisible();
     await quiet.getByLabel("From").fill("22:00");
     await expect(quiet.getByText("Quiet from 10:00 pm to 8:00 am (10 hours).")).toBeVisible();

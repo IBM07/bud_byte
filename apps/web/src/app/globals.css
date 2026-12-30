@@ -240,7 +240,16 @@ html.story-fallback #story section > div {
 html.story-fallback [data-track] { position: static !important; height: auto !important; padding-top: 0 !important; }
 html.story-fallback [data-station] { height: auto !important; padding-block: 1rem !important; }
 html.story-fallback [data-dock] { position: static !important; height: auto !important; }
-html.story-fallback [data-chapter-bar] { top: auto !important; bottom: 0.75rem; translate: none !important; }
+html.story-fallback [data-chapter-bar] {
+  top: auto !important;
+  right: 0;
+  bottom: 0;
+  left: 0 !important;
+  justify-content: center;
+  border-radius: 0;
+  background: var(--paper);
+  translate: none !important;
+}
 html.story-fallback [data-pending] .highlight-animate { animation-play-state: running; }
 /* Not yet in view (landing MarkOnView): mark is drawn at zero width, ready to swipe. */
 .highlight-off { background-size: 0% 86%; }

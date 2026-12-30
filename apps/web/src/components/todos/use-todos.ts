@@ -5,6 +5,8 @@ import { useRef, useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import { actions, type SavedTodo } from "@/lib/data/actions";
 import type { Commitment } from "@/lib/data/types";
+import { mergeFresh, trackSaves } from "@/lib/fresh-list";
+import { useFresh } from "@/lib/use-fresh";
 
 import type { TodoEdit } from "./todo-form";
 
@@ -20,10 +22,22 @@ export function useTodos(initial: Commitment[]) {
   const following = useRef(new Map<string, string>());
   // Removed here: a late answer to an earlier change must not bring one back.
   const removed = useRef(new Set<string>());
+  const saves = useRef(trackSaves());
   const toast = useToast();
+
+  useFresh(initial, (fresh) =>
+    setTodos((shown) =>
+      mergeFresh(fresh, shown, (id) => saves.current.has(id)).filter((t) => !removed.current.has(t.id)),
+    ),
+  );
 
   const put = (todo: Commitment) =>
     setTodos((list) => (list.some((t) => t.id === todo.id) ? list.map((t) => (t.id === todo.id ? todo : t)) : [...list, todo]));
+  /** One the server just made: a list read a moment ago doesn't have it yet. */
+  const putNew = (todo: Commitment) => {
+    saves.current.end(todo.id);
+    put(todo);
+  };
   const drop = (id: string) => setTodos((list) => list.filter((t) => t.id !== id));
 
   /** Show `to` now and save it. `done` describes it, with an Undo back to `from`. */
@@ -32,7 +46,9 @@ export function useTodos(initial: Commitment[]) {
     const before = queue.current.get(to.id) ?? Promise.resolve();
     const mine = before.then(() => actions.saveCommitment(to.id, from, to));
     queue.current.set(to.id, mine);
+    saves.current.start(to.id);
     const res = await mine;
+    saves.current.end(to.id);
     const latest = queue.current.get(to.id) === mine && !removed.current.has(to.id);
     if (!res.ok) {
       if (res.gone) drop(to.id);
@@ -43,12 +59,15 @@ export function useTodos(initial: Commitment[]) {
     }
     if (from.status === "done" && to.status !== "done") {
       const next = following.current.get(to.id);
-      if (next) drop(next);
+      if (next) {
+        drop(next);
+        removed.current.add(next); // a list read before this may still have it
+      }
       following.current.delete(to.id);
     }
     if (res.following) {
       following.current.set(to.id, res.following.id);
-      put(res.following);
+      putNew(res.following);
     }
     if (latest && res.todo) put(res.todo);
     if (done && !removed.current.has(to.id)) {
@@ -72,14 +91,14 @@ export function useTodos(initial: Commitment[]) {
       toast({ title: "Couldn't put that back", description: res.error, tone: "danger" });
       return;
     }
-    put(res.todo);
+    putNew(res.todo);
     if (todo.status === "snoozed") await save(res.todo, { ...res.todo, status: "snoozed", snoozedUntil: todo.snoozedUntil });
   };
 
   const add = async (edit: TodoEdit) => {
     const res = await actions.addCommitment(edit);
     if (res.ok) {
-      put(res.todo);
+      putNew(res.todo);
       toast({ title: "Added to your to-dos", description: res.todo.title });
     } else toast({ title: "Couldn't add that to-do", description: res.error, tone: "danger" });
     return res.ok;

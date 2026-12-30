@@ -29,8 +29,15 @@ forget delete remove erase drop clear stop remembering remember don't dont do no
 it its it's that this these those them they both all everything every one ones two of
 the last thing things memory memories fact facts saved from your about wrong
 too also again for me give show button buttons
+alright allright right hey hi cool well hmm hm um uh oh ah actually great nice good thanks thank
+buddy sure fine maybe wait pls plz kindly anyway btw really yep yeah yup nah nope
 """
 _POINTING = frozenset(_POINTING_WORDS.split())
+# What a message can end in when it is about what was just said.
+_THIS = frozenset(["this", "that", "it", "them", "those", "these", "both"])
+_AFTER_WORDS = "please pls plz now ok okay thanks thank you buddy again too"
+_AFTER_THIS = frozenset(_AFTER_WORDS.split())
+POINTING_WORDS = 6
 ANSWER_WORDS = 8
 _DECLINES = frozenset({"no", "nothing", "never", "nevermind", "none", "skip", "cancel", "stop"})
 _WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
@@ -56,6 +63,17 @@ def points_back(text: str) -> bool:
     """ "forget it", "both": the words themselves don't say what to forget."""
     words = _WORD.findall(text.replace("\u2019", "'").lower())
     return bool(words) and all(w in _POINTING for w in words)
+
+
+def ends_pointing(text: str) -> bool:
+    """ "righty scrap that": short and it ends in "that", so it can be about what was just said.
+    Its other words may still name something: search for those first."""
+    words = _WORD.findall(text.replace("\u2019", "'").lower())
+    if len(words) > POINTING_WORDS:
+        return False
+    while words and words[-1] in _AFTER_THIS:
+        words.pop()
+    return bool(words) and words[-1] in _THIS
 
 
 def answers_ask(text: str) -> bool:

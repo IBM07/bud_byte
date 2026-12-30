@@ -1,4 +1,4 @@
-Status: open
+Status: done (live 2026-12-16; checked against the code 2026-12-30)
 Type: feature
 Blocked by: 05, 06, 07
 Acceptance: Route + Telegram tests pass; just gen clean; just check green
