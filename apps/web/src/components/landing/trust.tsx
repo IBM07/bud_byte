@@ -34,11 +34,11 @@ export function Trust() {
             your OK on your phone, and everything lands in your activity log.
           </p>
         </div>
-        <ol className="mt-3 grid grid-cols-2 gap-x-4 lg:grid-cols-4 side:grid-cols-[4fr_3fr]">
+        <ol className="mt-3 grid grid-cols-2 gap-x-4 lg:grid-cols-4 side:mt-2 side:grid-cols-[4fr_3fr]">
           {tiers.map(({ t, label, meaning }) => (
-            <li key={t} className="flex flex-col border-t border-drench-line py-1.5 side:flex-row side:items-baseline side:gap-x-2">
-              <span className="whitespace-nowrap text-[0.8125rem] font-semibold tabular-nums text-on-drench">Tier {t}</span>
-              <span className="font-display text-[1.0625rem] font-bold leading-tight [font-variation-settings:'opsz'_96,'wdth'_85]">
+            <li key={t} className="flex flex-col border-t border-drench-line py-1.5 side:flex-row side:items-baseline side:gap-x-1.5 side:py-1">
+              <span className="whitespace-nowrap text-[0.8125rem] font-semibold tabular-nums text-on-drench side:leading-tight">Tier {t}</span>
+              <span className="font-display text-[1.0625rem] font-bold leading-tight side:text-[0.9375rem] [font-variation-settings:'opsz'_96,'wdth'_85]">
                 {t === STORY_TIER ? (
                   <MarkOnView delay={0.15} className="text-fg [mix-blend-mode:normal]">
                     {label}

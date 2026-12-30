@@ -105,6 +105,7 @@ export const test = base.extend<{ signedIn: boolean; onboarded: boolean; mock: M
   // - Streamed content sits in the page twice for a moment: a hidden copy, until React moves it into
   //   place. A text locator would match both.
   // - A click or a typed letter before React is attached to an element is lost.
+  // - While the page fades in (a view transition), Chrome gives every press to <html>, whatever the CSS says.
   page: async ({ page }, provide) => {
     const settled = () =>
       // Checked once per frame. Not an async function: its promise would count as "yes" at once.
@@ -112,6 +113,7 @@ export const test = base.extend<{ signedIn: boolean; onboarded: boolean; mock: M
         const seen = window as { __readyFrames?: number };
         const controls = document.querySelectorAll("button, a[href], input, textarea, select, [role=tab]");
         const ready =
+          !(document as { activeViewTransition?: unknown }).activeViewTransition &&
           !document.querySelector('[hidden][id^="S:"]') &&
           [...controls].every((el) => Object.keys(el).some((key) => key.startsWith("__reactFiber$")));
         // Three frames in a row: effects (window listeners, for one) run just after React attached.

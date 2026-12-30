@@ -216,7 +216,7 @@ test.describe("To-dos board", () => {
     await page.getByRole("menuitem", { name: "Edit" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
     await page.getByRole("region", { name: /Notifications/ }).getByRole("button", { name: "Put it back" }).click();
-    await expect(column(page, "Upcoming").getByText(/^Snoozed until/)).toBeVisible();
+    await expect(column(page, "Upcoming").getByText(/^Snoozed until/)).toHaveCount(1); // the removed card has faded out
     await page.reload();
     await expect(column(page, "Upcoming").getByText(/^Snoozed until/)).toBeVisible();
   });

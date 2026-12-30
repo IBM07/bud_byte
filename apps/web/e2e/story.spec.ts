@@ -238,7 +238,7 @@ for (const [width, height] of [[390, 844], [844, 390]]) {
   });
 }
 
-for (const [width, height] of [[844, 390], [780, 360]]) {
+for (const [width, height] of [[844, 390], [780, 360], [740, 360], [667, 375]]) {
   test(`the trust card fits without scrolling at ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/");
