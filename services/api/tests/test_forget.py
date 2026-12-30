@@ -17,7 +17,13 @@ from langgraph.checkpoint.memory import InMemorySaver
 from budbyte_api.chat.forget import forget_memories
 from budbyte_api.chat.service import ChatService, TurnBusy
 from budbyte_api.graphs import Graph, Route, TurnDelta, TurnDone, build_graph
-from budbyte_api.graphs.forget_reply import ASK, claims_forgotten, forget_reply, points_back
+from budbyte_api.graphs.forget_reply import (
+    ASK,
+    claims_forgotten,
+    ends_pointing,
+    forget_reply,
+    points_back,
+)
 from budbyte_api.graphs.state import readable
 from budbyte_api.memory.service import MemoryService
 from budbyte_api.memory.types import MemoryView, Recalled
@@ -234,6 +240,39 @@ async def test_forget_it_means_what_was_just_talked_about(make: Callable[..., Bu
     assert _ids(done) == {str(tea.id)}
 
 
+@pytest.mark.parametrize(
+    "text",
+    ["alright forget this", "hey, cool, forget that!", "righty scrap that", "hmm bin it please"],
+)
+async def test_other_ways_to_say_forget_this(make: Callable[..., Buddy], text: str) -> None:
+    # Live issue 34: "ok forget this" worked, "alright forget this" did not.
+    b = make("Locker number is 42", "Favourite tea is jasmine")
+    await b.say("what is my locker no", "memory_recall", "Your locker number is 42.")
+    done, _ = await b.say(text, "memory_forget")
+    locker = next(v for v in b.memory.rows.values() if "42" in v.content)
+    assert _ids(done) == {str(locker.id)}
+
+
+async def test_unknown_words_before_that_offer_the_open_buttons_again(
+    make: Callable[..., Buddy],
+) -> None:
+    b = make("Locker number is 42", "Locker colour is red")
+    first, _ = await b.say("forget the locker thing", "memory_forget")
+    again, _ = await b.say("righty scrap those", "memory_forget")
+    assert len(_ids(first)) == 2
+    assert _ids(again) == _ids(first)
+
+
+async def test_what_the_words_name_wins_over_what_was_just_said(
+    make: Callable[..., Buddy],
+) -> None:
+    b = make("Locker number is 42", "Favourite tea is jasmine")
+    await b.say("what is my locker no", "memory_recall", "Your locker number is 42.")
+    done, _ = await b.say("the jasmine thing, scrap that", "memory_forget")
+    tea = next(v for v in b.memory.rows.values() if "jasmine" in v.content)
+    assert _ids(done) == {str(tea.id)}
+
+
 async def test_both_offers_the_same_buttons_again(make: Callable[..., Buddy]) -> None:
     b = make("Locker number is 42", "Locker colour is red")
     first, _ = await b.say("forget the locker thing", "memory_forget")
@@ -246,6 +285,9 @@ async def test_an_unknown_thing_is_not_guessed_from_the_last_messages(
     make: Callable[..., Buddy],
 ) -> None:
     b = make("Favourite tea is jasmine")
+    await b.say("what's my favourite tea?", "memory_recall", "Your favourite tea is jasmine.")
+    gone, _ = await b.say("forget my gym code", "memory_forget")
+    assert gone.text == ASK
     await b.say("what's my favourite tea?", "memory_recall", "Your favourite tea is jasmine.")
     done, _ = await b.say("forget what I said about Paris", "memory_forget")
     assert done.text == ASK
@@ -342,6 +384,24 @@ def test_points_back(text: str) -> None:
 @pytest.mark.parametrize("text", ["forget Paris", "forget my tea", "forget that Sam moved"])
 def test_names_something(text: str) -> None:
     assert not points_back(text)
+
+
+@pytest.mark.parametrize("text", ["righty scrap that", "nah bin it, thanks", "drop both of those"])
+def test_ends_pointing(text: str) -> None:
+    assert ends_pointing(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "forget my gym code",
+        "forget that Sam moved",
+        "that",  # no request in it: `points_back` decides
+        "forget the long story about my aunt and all that",
+    ],
+)
+def test_does_not_end_pointing(text: str) -> None:
+    assert not ends_pointing(text) or points_back(text)
 
 
 def test_offer_wording() -> None:

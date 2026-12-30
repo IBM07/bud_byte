@@ -12,6 +12,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from budbyte_api.graphs.app_reply import app_reply
 from budbyte_api.graphs.commitments import make_commitments_node, wants_commitments
 from budbyte_api.graphs.companion import make_companion_node
 from budbyte_api.graphs.memory import make_memory_node
@@ -103,12 +104,20 @@ def make_supervisor_node(gateway: LLMGateway, *, clock: Callable[[], datetime]) 
             "channel": incoming["channel"],
         }
         history = readable(state.get("messages", []), state.get("forgotten_at"))
-        user_id = (config.get("configurable") or {}).get("user_id")
+        configurable = config.get("configurable") or {}
+        user_id = configurable.get("user_id")
+        # Only what the user wrote: a forwarded message asks us nothing about the app.
+        direct = (
+            app_reply(incoming["text"], incoming["channel"])
+            if configurable.get("trust") == "trusted"
+            else None
+        )
         route: Route | None = None
         failure: Failure | None = None
         tier: Tier = "full"
         try:
-            route = await classify(gateway, incoming["text"], history, user_id=user_id)
+            if direct is None:
+                route = await classify(gateway, incoming["text"], history, user_id=user_id)
         except QuotaExhausted as exc:
             tier = cast(Tier, exc.tier)
             failure = {
@@ -128,12 +137,15 @@ def make_supervisor_node(gateway: LLMGateway, *, clock: Callable[[], datetime]) 
             # Refilled by their nodes; never carry last turn's over.
             "memory": None,
             "todo": None,
+            "direct": direct,
         }
 
     return supervisor
 
 
 def _after_supervisor(state: AgentState) -> str:
+    if state.get("direct") is not None:
+        return "companion"
     return "commitments" if wants_commitments(state) else "memory"
 
 
@@ -175,7 +187,7 @@ def build_graph(
     builder.add_conditional_edges(
         "supervisor",
         _after_supervisor,
-        ["commitments", "memory"],
+        ["commitments", "memory", "companion"],
     )
     # Nothing to do with the list after all: an ordinary turn.
     builder.add_conditional_edges(
@@ -234,6 +246,7 @@ async def run_turn(
     )
     mem: MemoryContext | None = final.get("memory")
     todo: TodoContext | None = final.get("todo")
+    direct = final.get("direct") is not None  # nothing in it to remember or to add
     yield TurnDone(
         message_id=buddy["id"],
         tier=tier,
@@ -244,7 +257,8 @@ async def run_turn(
         user_at=sent["at"] if sent else "",
         memory_mode=mem.get("mode") if mem is not None else None,
         # "unavailable" counts too: the reply said nothing was added, so ingest must not add it.
-        todos_handled=todo is not None and todo["mode"] in ("changed", "list", "unavailable"),
+        todos_handled=direct
+        or (todo is not None and todo["mode"] in ("changed", "list", "unavailable")),
         other_facts=todo is not None
         and (todo["mode"] == "unavailable" or todo.get("other_facts", False)),
     )

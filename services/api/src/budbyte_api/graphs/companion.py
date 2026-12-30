@@ -375,6 +375,9 @@ def make_companion_node(
             tier = failure["tier"]
             write({"delta": text})
             parts.append(text)
+        elif (direct := state.get("direct")) is not None:
+            by_code(direct)
+            write({"delta": "".join(parts)})
         elif memory is not None and memory.get("mode") == "forget":
             # No model: it promised buttons that weren't there and deletions that never happened.
             labels = [a["label"] for a in actions]

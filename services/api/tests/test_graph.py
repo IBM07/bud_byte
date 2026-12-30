@@ -157,6 +157,41 @@ async def test_classify_returns_route() -> None:
     assert await classify(gw, "what can you do", []) == gw.route
 
 
+async def test_a_question_about_the_app_is_answered_by_code() -> None:
+    gw = FakeGateway()
+    graph = make_graph(gw, InMemorySaver())
+    events = await turn(graph, "/export")
+    done = events[-1]
+    assert isinstance(done, TurnDone)
+    assert gw.requests == []  # live issue 32: the model said "coming soon"
+    assert "Your data" in done.text
+    assert events[:-1] == [TurnDelta(done.text)]
+    assert done.todos_handled  # nothing in it to remember or to add
+    assert not done.other_facts
+    assert [t["text"] for t in await history(graph, "u1")] == ["/export", done.text]
+    # The next message is an ordinary turn again.
+    after = (await turn(graph, "hi"))[-1]
+    assert isinstance(after, TurnDone)
+    assert (after.text, after.todos_handled) == ("ok", False)
+    assert [r.task for r in gw.requests] == ["route", "agent"]
+
+
+async def test_a_forwarded_message_is_never_a_question_about_the_app() -> None:
+    gw = FakeGateway()
+    events = [
+        e
+        async for e in run_turn(
+            make_graph(gw),
+            user_id="u1",
+            channel="telegram",
+            text="how do I delete my account?",
+            trust="untrusted",
+        )
+    ]
+    assert [r.task for r in gw.requests] == ["route", "agent"]
+    assert isinstance(events[-1], TurnDone)
+
+
 async def test_low_confidence_asks_one_clarifying_question() -> None:
     gw = FakeGateway()
     gw.route = Route(intent="chat", confidence=0.3)

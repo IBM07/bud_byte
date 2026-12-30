@@ -18,7 +18,13 @@ from langchain_core.runnables import RunnableConfig
 
 from budbyte_api.commitments.capture import FoundTodo, capture
 from budbyte_api.graphs.commitments import added_context, load_prefs
-from budbyte_api.graphs.forget_reply import ASK, answers_ask, in_profile, points_back
+from budbyte_api.graphs.forget_reply import (
+    ASK,
+    answers_ask,
+    ends_pointing,
+    in_profile,
+    points_back,
+)
 from budbyte_api.graphs.state import (
     AgentState,
     ForgetAction,
@@ -177,7 +183,9 @@ async def _build(
         ctx["recalled"] = [_item(h, zone) for h in hits]
     elif intent == "memory_forget":
         if not points_back(text):
-            return _forget(ctx, await _forgettable(memory, user_id, text))
+            hits = await _forgettable(memory, user_id, text)
+            if hits or not ends_pointing(text):
+                return _forget(ctx, hits)
         if offer:  # "both", "give me the buttons": the same ones again
             ctx["mode"], ctx["actions"] = "forget", offer
             return ctx
