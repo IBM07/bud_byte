@@ -290,16 +290,6 @@ test.describe("Chat", () => {
 /** What the user does when they come back from Telegram: the window gets focus again. */
 const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
-/**
- * Come back until `check` passes. The server-rendered text is visible before the page's code is
- * running, so a single focus event right after load can land before anyone listens for it.
- */
-const comeBackUntil = (page: Page, check: () => Promise<void>) =>
-  expect(async () => {
-    await comeBack(page);
-    await check();
-  }).toPass({ intervals: [250, 500, 1_000] });
-
 const telegramTurns = (at: number) => [
   { id: "t1", role: "user" as const, text: "buy stamps on the way home", at: new Date(at).toISOString(), channel: "telegram" },
   { id: "t2", role: "buddy" as const, text: "Noted: stamps on the way home.", at: new Date(at + 2_000).toISOString(), channel: "telegram" },
@@ -317,7 +307,8 @@ test.describe("Chat stays in sync with Telegram", () => {
 
     const now = Date.now();
     await mock.set({ messages: [...seed(now), ...telegramTurns(now)] });
-    await comeBackUntil(page, () => expect(log.getByText("buy stamps on the way home")).toBeVisible({ timeout: 1_000 }));
+    await comeBack(page);
+    await expect(log.getByText("buy stamps on the way home")).toBeVisible();
     await expect(log.getByText("Noted: stamps on the way home.")).toBeVisible();
   });
 
@@ -371,7 +362,8 @@ test.describe("Chat stays in sync with Telegram", () => {
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
     await mock.set({ append: telegramTurns(now) });
-    await comeBackUntil(page, () => expect(log.getByText("Noted: stamps on the way home.")).toBeAttached({ timeout: 1_000 }));
+    await comeBack(page);
+    await expect(log.getByText("Noted: stamps on the way home.")).toBeAttached();
     // Let React run the scroll effect for that render (two frames), then check nothing moved.
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
@@ -393,7 +385,8 @@ test.describe("Chat stays in sync with Telegram", () => {
 
     // The server only sends the newest 50, so message 0 falls out of its window.
     await mock.set({ append: telegramTurns(now) });
-    await comeBackUntil(page, () => expect(log.getByText("Noted: stamps on the way home.")).toBeAttached({ timeout: 1_000 }));
+    await comeBack(page);
+    await expect(log.getByText("Noted: stamps on the way home.")).toBeAttached();
     await expect(log.getByText("older message number 0", { exact: true })).toBeAttached();
   });
 
@@ -437,7 +430,8 @@ test.describe("Chat stays in sync with Telegram", () => {
     await expect(input).toBeEnabled();
 
     await mock.set({ append: telegramTurns(Date.now()) });
-    await comeBackUntil(page, () => expect(log.getByText("Noted: stamps on the way home.")).toBeVisible({ timeout: 1_000 }));
+    await comeBack(page);
+    await expect(log.getByText("Noted: stamps on the way home.")).toBeVisible();
     await expect(log.getByText("remind me to water the plants")).toHaveCount(1);
     await expect(log.getByText("Got it. I'll keep that in mind.")).toHaveCount(1);
     await expect(chip).toBeVisible();

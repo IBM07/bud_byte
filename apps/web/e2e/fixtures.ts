@@ -101,10 +101,20 @@ export const test = base.extend<{ signedIn: boolean; onboarded: boolean; mock: M
     });
   },
 
-  // Streamed content sits in the page twice for a moment: a hidden copy, until React moves it into
-  // place. A text locator then matches both, so loading a page also waits for the hidden copies to go.
+  // Loading a page also waits until it is ready to be used:
+  // - Streamed content sits in the page twice for a moment: a hidden copy, until React moves it into
+  //   place. A text locator would match both.
+  // - A click or a typed letter before React is attached to an element is lost.
   page: async ({ page }, provide) => {
-    const settled = () => page.waitForFunction(() => !document.querySelector('[hidden][id^="S:"]'));
+    const settled = () =>
+      page.waitForFunction(async () => {
+        if (document.querySelector('[hidden][id^="S:"]')) return false;
+        const controls = document.querySelectorAll("button, a[href], input, textarea, select, [role=tab]");
+        if (![...controls].every((el) => Object.keys(el).some((key) => key.startsWith("__reactFiber$")))) return false;
+        // Effects (window listeners, for one) run just after React attached.
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return true;
+      });
     const goto = page.goto.bind(page);
     const reload = page.reload.bind(page);
     page.goto = async (url, options) => {

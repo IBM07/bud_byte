@@ -32,7 +32,8 @@ import crypto from "node:crypto";
 import http from "node:http";
 
 const port = Number(process.env.MOCK_API_PORT ?? 8765);
-const WEB_ORIGIN = process.env.MOCK_WEB_ORIGIN ?? `http://localhost:${process.env.WEB_PORT ?? 3100}`;
+// Comma separated when several copies of the web app share this mock.
+const WEB_ORIGINS = (process.env.MOCK_WEB_ORIGIN ?? `http://localhost:${process.env.WEB_PORT ?? 3100}`).split(",");
 const TOKEN_DELAY_MS = Number(process.env.MOCK_TOKEN_DELAY_MS ?? 80);
 
 /** @type {Map<string, ReturnType<typeof newState>>} */
@@ -410,7 +411,7 @@ const server = http.createServer(async (req, res) => {
 
   // Origin check, like the real API: state-changing requests with a session cookie must come from the web origin.
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && !path.startsWith("/__mock") && cookies(req).bb_session) {
-    if (req.headers.origin !== WEB_ORIGIN) return send(res, 403, { error: "origin" });
+    if (!WEB_ORIGINS.includes(req.headers.origin)) return send(res, 403, { error: "origin" });
   }
 
   if (path === "/__mock/state" && method === "POST") {
