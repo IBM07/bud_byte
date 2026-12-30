@@ -15,6 +15,7 @@ import type { NudgePrefs } from "@/lib/data/types";
 import { formatDay, formatTime } from "@/lib/format";
 import { CHANNELS, radioCard, TONES } from "@/lib/nudge-options";
 import { spring } from "@/lib/motion";
+import { useFresh } from "@/lib/use-fresh";
 import { addDays, dayOf, momentOf } from "@/lib/zoned";
 
 import { SettingsSection } from "./section";
@@ -26,6 +27,16 @@ export function NudgesSection({ initial, timeZone, now }: { initial: NudgePrefs;
   const toast = useToast();
   const id = useId();
   const dirty = JSON.stringify(prefs) !== JSON.stringify(saved);
+
+  // Changed elsewhere, such as a pause on Telegram. Unsaved edits wait their turn.
+  useFresh(
+    initial,
+    (fresh) => {
+      setSaved(fresh);
+      setPrefs(fresh);
+    },
+    dirty || saving,
+  );
 
   const set = <K extends keyof NudgePrefs>(key: K, value: NudgePrefs[K]) => setPrefs((p) => ({ ...p, [key]: value }));
 

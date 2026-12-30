@@ -416,7 +416,7 @@ const server = http.createServer(async (req, res) => {
   if (path === "/__mock/state" && method === "POST") {
     const state = sessionFor(req);
     if (!state) return send(res, 401, { detail: "no session" });
-    const { append, proposal, bumpProfileVersion, ...patch } = await readJson(req);
+    const { append, addMemories, addCommitments, proposal, bumpProfileVersion, ...patch } = await readJson(req);
     Object.assign(state, patch);
     if (proposal !== undefined) {
       state.profile.proposal = proposal
@@ -428,6 +428,9 @@ const server = http.createServer(async (req, res) => {
       state.profile.markdown += "\n- Changed somewhere else.";
     }
     if (Array.isArray(append)) state.messages.push(...append);
+    const base = { source: "telegram", trust: "trusted", strength: 0.7, pinned: false, created_at: new Date().toISOString(), last_recalled_at: null };
+    for (const m of addMemories ?? []) state.memories.push({ ...base, kind: "fact", ...m });
+    for (const c of addCommitments ?? []) state.commitments.push(commitment(c.id, c.title, c));
     return send(res, 204);
   }
 

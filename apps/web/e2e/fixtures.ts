@@ -48,6 +48,9 @@ export interface MockControls {
     hiddenFromList?: string[];
     /** Replace the seeded memories (API shape). */
     memories?: unknown[];
+    /** Saved or added "somewhere else", such as on Telegram. Unnamed fields get a default. */
+    addMemories?: { id: string; content: string }[];
+    addCommitments?: { id: string; title: string; due_at?: string; due_kind?: string }[];
     /** Every memory and profile change answers 500. */
     failMemoryWrites?: boolean;
     /** GET /memories returns at most this many items per page (with next_cursor), whatever limit asks. */

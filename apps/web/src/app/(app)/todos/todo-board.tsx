@@ -13,6 +13,7 @@ import { Modal } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 import type { Commitment } from "@/lib/data/types";
 import { duration, spring } from "@/lib/motion";
+import { useFocusRefresh } from "@/lib/use-fresh";
 import {
   COLUMN_TARGET,
   COLUMNS,
@@ -49,6 +50,7 @@ export function TodoBoard({
   olderDone: boolean;
 }) {
   const { todos, save, toggle, add, remove } = useTodos(initial);
+  useFocusRefresh();
   const [over, setOver] = useState<Column | null>(null);
   const [announcement, setAnnouncement] = useState("");
   // The to-do being edited, or "new". Kept while the dialog closes, so its content doesn't blank out.
