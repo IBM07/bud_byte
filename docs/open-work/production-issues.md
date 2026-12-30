@@ -2,7 +2,7 @@
 
 Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budbyte.vercel.app`, @prod_budbyte_bot). Most important first. Last updated: 2026-12-30.
 
-**Open: 31 and 32.** 8 has a live fix that still needs watching. The 15 fixes from PR #24 (`2b46ef1`) are live since 2026-12-29, 10:55 pm IST; the table says which ones were checked live.
+**Open: 31 to 34.** 8 has a live fix that still needs watching. The 15 fixes from PR #24 (`2b46ef1`) are live since 2026-12-29, 10:55 pm IST; the table says which ones were checked live.
 
 **Plan of round 2:** [.scratch/live-fixes-2/plan.md](../../.scratch/live-fixes-2/plan.md).
 
@@ -12,6 +12,8 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 |---|---|---|---|
 | 31 | "Remember my X" can answer "I haven't saved anything yet", and a "yes" after that saves nothing | High: remembering is what BudByte is for | Open, cause likely |
 | 32 | Typing `/export` in the web chat gets "Exporting is coming soon" | Medium: it exists, so the answer is false | Open, cause found |
+| 33 | The Memory page doesn't show a new memory until you reload | Medium: it looks as if nothing was saved | Open, cause proven |
+| 34 | "Alright forget this" isn't understood, "ok forget this" is | Medium: the buddy seems to lose the thread | Open, cause proven |
 | 18 | Sign-in can't open Telegram where the network blocks `t.me` | High: these people can't sign in at all | Live, not checked yet |
 | 21 | The buddy still knows a fact after you forget it | High: it breaks a promise about people's data | Live. The button works; asking for the fact afterwards not tried yet |
 | 29 | The buddy says it deleted memories, but they are still there | High: a false claim about people's data | Live. "forget my X" checked 2026-12-30; "forget it" and "both" not tried yet |
@@ -42,6 +44,17 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 - **Seen:** 2026-12-30, 12:50 pm IST, live website. `/export` in the chat got "Exporting is coming soon". The same command on Telegram sent the zip in the same minute, and the button in Settings works.
 - **Cause:** slash commands exist only on Telegram; on the web the text goes to the AI, whose prompt doesn't know that export and account deletion exist. Asking in plain words probably fails the same way, on both.
 - **Next step:** for commands typed on the web, and for "export my data" or "delete my account" in words, let code answer where to do it.
+
+## 33. The Memory page doesn't show a new memory until you reload
+- **Seen:** 2026-12-30, about 1:07 pm IST, live website, by the owner.
+- **Cause, reproduced in a browser test on fake data:** Next keeps recently visited pages alive in the background. Coming back to Memory fetches the new list, but `memory-list.tsx` copies the list only once (`useState(initial)`) and ignores the fresh one. First visit: 10 cards. Visited before, then a memory saved in chat: still 9, although the response held the new one. After a reload: 10.
+- **Also:** a Memory page that stays open has no refresh of its own, so a memory saved on Telegram doesn't appear.
+- **Next step:** take over the fresh list without losing a search, an edit or a forget that waits for Undo; refresh when the window gets focus. Not checked yet: whether `profile-panel.tsx` and `use-todos.ts` have the same fault.
+
+## 34. "Alright forget this" isn't understood
+- **Seen:** 2026-12-30, 1:08 pm IST, live bot. "What is my locker no" was answered; "alright forget this" right after it got "I couldn't find which saved memory you mean".
+- **Cause, checked by running the code:** `points_back` (`graphs/forget_reply.py`) accepts only words from a fixed list. "ok" and "okay" are in it; "alright", "hey" and "cool" are not. So the code searched for a memory about the words "alright forget this" and never looked at the last reply. The chat itself was not lost.
+- **Next step:** when the search by the message's own words finds nothing, look at what was just said. Add the missing filler words too.
 
 ## 18. Sign-in can't open Telegram where the network blocks `t.me`
 - **Seen:** 2026-12-29, 12:05 am IST, live website on an Android phone. "Open Telegram" opened a browser page instead of the app: "This site can't provide a secure connection. t.me sent an invalid response. ERR_SSL_PROTOCOL_ERROR".
@@ -148,7 +161,7 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 
 ## Not tested yet on the live site
 "Not tested" does not mean broken.
-- [ ] After forgetting a fact, ask for it: the buddy must not know it (21)
+- [ ] After forgetting a fact, ask for it: the buddy must not know it (21). On 2026-12-30 the owner asked before forgetting, not after
 - [ ] "Forget it" and "both" offer working buttons (29)
 - [ ] A 2-minute reminder during quiet hours names only the time quiet hours end (4, 19)
 - [ ] Delete account, only with a second Telegram account (25)
