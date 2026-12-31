@@ -25,7 +25,6 @@ from budbyte_api.models import Device, User
 from budbyte_protocol.signing import public_key_from_text, public_key_to_text
 
 START_LIMIT = 10  # per IP
-CLAIM_LIMIT = 10  # per user: codes can't be guessed
 LINE_LIMIT = 60  # connections per IP; a PC that can't connect tries about once a minute
 STATUS_LIMIT = 500  # the PC asks every 2 s for up to 10 minutes
 
@@ -196,7 +195,7 @@ async def pair_status(request: Request, body: PairStatusIn) -> PairStatusOut:
 @router.post("/devices/pair", response_model=PairClaimed)
 async def pair_claim(request: Request, user: DesktopUser, body: PairIn) -> PairClaimed:
     state = request.app.state
-    await check_rate(request, "pair_claim", str(user.id), CLAIM_LIMIT)
+    await check_rate(request, "pair_claim", str(user.id), pairing.CLAIM_LIMIT)
     claim = await pairing.claim(state.redis, state.keys, body.code, user.id)
     if claim is None:
         raise HTTPException(status_code=404, detail="unknown or expired code")
@@ -207,12 +206,9 @@ async def pair_claim(request: Request, user: DesktopUser, body: PairIn) -> PairC
 async def pair_confirm(
     request: Request, user: DesktopUser, service: Service, body: PairConfirmIn
 ) -> DeviceOut:
-    state = request.app.state
-    ok = await pairing.confirm(state.redis, state.keys, body.code, user.id, body.number)
-    if ok is None:
+    row = await service.pair(user, body.code, body.number)
+    if row is None:
         raise HTTPException(status_code=409, detail="wrong number or expired code")
-    row = await service.add_device(user.id, name=ok.name, public_key=ok.public_key)
-    await pairing.finish(state.redis, state.keys, body.code, row.id, owner=user.display_name)
     return (await _shown(request, [row]))[0]
 
 

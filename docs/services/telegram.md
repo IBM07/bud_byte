@@ -25,9 +25,13 @@ Telegram is a first-class client: chat, nudges, approvals and remote desktop con
 | `/timezone <city>` | Sets your time zone from a city, country or zone name. Without a city it shows the current one |
 | `/export` | Sends a zip with everything BudByte keeps about you (5 an hour, shared with the website) |
 | `/deleteaccount` | Explains what a delete does. Typing "delete my account" within 5 minutes then erases everything ([ADR 0010](../adr/0010-export-and-account-deletion.md)) |
+| `/pair <code>` | Connects the PC that shows this code, after you tap the number it shows. Without a code it explains how. Codes in forwarded messages are refused |
+| `/pc` | Each PC (on, offline or paused) with Pause or Resume, and what is always allowed with "Ask every time" |
 | `/forget` | Explains how to forget something. The real flow: say "forget my old address"; BudByte shows up to 3 matches as buttons and deletes only what you press |
 
 To-do buttons: under a reply that added a to-do, Undo, +1h, Tonight, Tomorrow morning and No time; under a nudge, Done, Snooze 1h and Tomorrow; under the check-in, Done for each to-do, plus Keep and Drop for a quiet one. A press only ever touches the presser's own to-dos.
+
+PC buttons: under a question about the PC, Approve, Deny and, for low-risk things, "Always allow this". A second press does nothing, and typing "yes" doesn't count. The message is replaced by what happened.
 
 Forget buttons: after a press the reply text stays, a status line is added and only the pressed button is removed. "Keep everything" removes all buttons. Forwarded messages are saved as untrusted memories.
 
@@ -39,6 +43,8 @@ nudges - Reminder settings, pause and tone
 timezone - Set my time zone, like: /timezone London
 where - Where was I? Recap of my last conversation
 profile - Show my profile and proposed changes
+pc - My PCs: pause, resume
+pair - Connect a PC, like: /pair ABCD-EFGH
 forget - Make BudByte forget something
 export - Download everything BudByte keeps about me
 deleteaccount - Delete my account and all my data

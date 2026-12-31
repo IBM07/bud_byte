@@ -11,7 +11,8 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from budbyte_api.desktop import policy, presence, replies, store, tell
+from budbyte_api import repo
+from budbyte_api.desktop import pairing, policy, presence, replies, store, tell
 from budbyte_api.models import DesktopAction, Device, User
 from budbyte_api.nudges import activity, index
 from budbyte_api.redis_keys import RedisKeys
@@ -50,12 +51,30 @@ class Decision:
 
 
 @dataclass(frozen=True, slots=True)
+class Owner:
+    user: User
+    devices: Sequence[Device]
+    chat_id: int | None  # their chat with the bot
+
+
+@dataclass(frozen=True, slots=True)
 class DesktopService:
     scope: SessionScope  # opens a session and commits on success
     redis: Any
     keys: RedisKeys
     access: policy.Access
     now: Callable[[], datetime]
+
+    def may_use(self, user: User) -> bool:
+        return policy.may_use(self.access, user)
+
+    async def owner(self, user_id: UUID) -> Owner | None:
+        async with self.scope() as db:
+            user = await repo.get_user(db, user_id)
+            if user is None:
+                return None
+            devices = await store.devices(db, user_id)
+            return Owner(user, devices, await repo.telegram_chat_id(db, user_id))
 
     async def request(
         self,
@@ -66,8 +85,16 @@ class DesktopService:
         channel: Channel,
         reason: str,
         chat_id: int | None,
+        action_id: UUID | None = None,
     ) -> Asked | Started | Refused:
-        if not policy.may_use(self.access, user):
+        """``action_id``: the same one for every try of a request that may arrive twice."""
+        if action_id is not None:
+            async with self.scope() as db:
+                known = await store.get(db, user.id, action_id)
+            if known is not None:
+                asked = known.status == "pending"
+                return Asked(known, replies.ask(known)) if asked else Started(known)
+        if not self.may_use(user):
             return Refused("not_available", replies.not_available())
         async with self.scope() as db:
             current = await store.active_device(db, device.id)
@@ -89,6 +116,7 @@ class DesktopService:
                 channel=channel,
                 now=now,
                 chat_id=chat_id,
+                action_id=action_id,
             )
             tier = tier_of(action)
             free = tier == 0 or (tier == 1 and await store.granted(db, user.id, device.id, action))
@@ -181,11 +209,22 @@ class DesktopService:
             await index.desktop_deadline(self.redis, self.keys, user_id, following)
         return closed
 
-    async def add_device(self, user_id: UUID, *, name: str, public_key: str) -> Device:
+    async def pair(self, user: User, code: str, number: str) -> Device | None:
+        """The user picked a number. None: the wrong one, or the code is over."""
+        ok = await pairing.confirm(self.redis, self.keys, code, user.id, number)
+        if ok is None:
+            return None
         async with self.scope() as db:
-            return await store.add_device(
-                db, user_id, name=name, public_key=public_key, now=self.now()
+            row = await store.add_device(
+                db, user.id, name=ok.name, public_key=ok.public_key, now=self.now()
             )
+        await pairing.finish(self.redis, self.keys, code, row.id, owner=user.display_name)
+        return row
+
+    async def ask_again(self, user_id: UUID, device_id: UUID) -> None:
+        """Take back every "Always allow" on this PC."""
+        async with self.scope() as db:
+            await store.ungrant(db, user_id, device_id)
 
     async def set_paused(self, user_id: UUID, device_id: UUID, paused: bool) -> Device | None:
         async with self.scope() as db:

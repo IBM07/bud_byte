@@ -20,6 +20,7 @@ from budbyte_api.redis_keys import RedisKeys
 from budbyte_protocol.signing import pair_text, plain_code, proves, public_key_from_text
 
 TTL_SECONDS = 600
+CLAIM_LIMIT = 10  # per user: codes can't be guessed
 _ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # nothing that looks like something else
 _HALF = 4
 _CHOICES = 3

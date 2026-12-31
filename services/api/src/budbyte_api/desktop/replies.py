@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from typing import assert_never
 
 from pydantic import ValidationError
 
-from budbyte_api.models import DesktopAction
+from budbyte_api.models import DesktopAction, DesktopGrant, Device
 from budbyte_protocol.actions import (
     Action,
     FindFile,
@@ -160,3 +161,162 @@ def overdue(action: DesktopAction) -> str:
     if action.decided_at is not None:
         return f"{action.summary}: it didn't run, your PC didn't pick it up in time."
     return f"{action.summary}: it didn't run, the question expired."
+
+
+# --- instead of asking ---
+
+_CAN = (
+    "I can lock it, change the volume, control the music, find a file by its name, "
+    "tell you if it's on, and open what you put on its lists."
+)
+
+
+def no_pc(channel: str) -> str:
+    where = "send me /pair and that code" if channel == "telegram" else "type it under Devices"
+    return (
+        "No PC is connected yet, so nothing ran. "
+        f"Start BudByte on your Windows PC, get a code there, then {where}."
+    )
+
+
+def which_pc(names: Sequence[str]) -> str:
+    return f"Which PC? You have {_and(names)}."
+
+
+def unknown_pc(said: str, names: Sequence[str]) -> str:
+    return f'I don\'t know a PC called "{_quote(said)}". You have {_and(names)}. Nothing ran.'
+
+
+def not_on_the_list(said: str, pc: str, lists: Mapping[str, Sequence[str]]) -> str:
+    first = f"\"{_quote(said)}\" isn't on {pc}'s lists." if said else "Open what?"
+    shown = [
+        f"{title}: {', '.join(lists[what])}"
+        for what, title in (("apps", "Apps"), ("folders", "Folders"), ("sites", "Sites"))
+        if lists.get(what)
+    ]
+    if not shown:
+        return (
+            f"{first} They are empty. Add apps, folders and sites in the BudByte window on the PC."
+        )
+    return "\n".join([first, *shown, "You can add more in the BudByte window on the PC."])
+
+
+def which_level() -> str:
+    return "How loud? Give me a number from 0 to 100, or say mute or unmute."
+
+
+def which_file() -> str:
+    return "Which file? Give me a word from its name."
+
+
+def unsupported() -> str:
+    return f"I can't do that on your PC yet, so nothing ran. {_CAN}"
+
+
+def blocked() -> str:
+    return (
+        "I don't do that from here: no deleting or changing files, shutting down, paying, "
+        "installing, running commands or sending things to other people. Nothing ran."
+    )
+
+
+def forwarded() -> str:
+    return (
+        "Somebody else wrote that, so I won't do it on your PC. "
+        "If you want it, ask me in your own words."
+    )
+
+
+def not_understood() -> str:
+    return "I couldn't work that out just now, so nothing ran on your PC. Try again in a minute."
+
+
+def one_at_a_time() -> str:
+    return "One thing at a time: ask me for the rest after this."
+
+
+def where_to_answer() -> str:
+    return "Approve or deny it on the Approvals page."
+
+
+def use_the_buttons(channel: str) -> str:
+    where = "under my question" if channel == "telegram" else "on the Approvals page"
+    return (
+        f"Please use Approve or Deny {where}. A typed answer doesn't count, to keep your PC safe."
+    )
+
+
+def _quote(said: str) -> str:
+    return " ".join(said.split())[:60]
+
+
+def _and(names: Sequence[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+# --- pairing and /pc ---
+
+
+def switched_off() -> str:
+    return "Controlling a PC isn't switched on here yet."
+
+
+def how_to_pair() -> str:
+    return (
+        "To connect a PC, start BudByte on it and tap Get a code. "
+        "Then send me /pair and the code, like: /pair ABCD-EFGH"
+    )
+
+
+def pair_forwarded() -> str:
+    return "I don't take codes from forwarded messages. Type the code you see on your own PC."
+
+
+def too_many_codes() -> str:
+    return "Too many codes. Wait 10 minutes and try again."
+
+
+def bad_code() -> str:
+    return "That code is wrong or has expired. Get a new one in the BudByte window on your PC."
+
+
+def confirm_pair(name: str) -> str:
+    return (
+        f'Connect the PC "{_quote(name)}"? Tap the number it shows.\n\n'
+        "Only do this with your own PC in front of you. If somebody sent you the code, tap Cancel."
+    )
+
+
+def paired(name: str) -> str:
+    return (
+        f"{name} is connected ✅\n"
+        "In the BudByte window on the PC, choose the folders, apps and sites I may use. "
+        'Then just ask, like "lock my pc". /pc pauses it.'
+    )
+
+
+def wrong_number() -> str:
+    return "Not connected: that wasn't the number, or the code ran out. Get a new code on the PC."
+
+
+def pair_cancelled() -> str:
+    return "Cancelled. No PC was connected."
+
+
+def pc_line(pc: Device, *, online: bool) -> str:
+    return f"{pc.name}: {'paused' if pc.paused else 'on' if online else 'offline'}"
+
+
+_GRANTS = {"lock": "lock", "volume": "volume", "media": "music keys"}
+
+
+def always_allowed(grants: Sequence[DesktopGrant]) -> str:
+    return "Always allowed: " + ", ".join(_GRANTS.get(g.kind) or f"open {g.target}" for g in grants)
+
+
+def pc_help() -> str:
+    return f"{_CAN} Pausing stops everything until you resume."
+
+
+def always() -> str:
+    return "I won't ask about this one again. /pc shows what is always allowed."

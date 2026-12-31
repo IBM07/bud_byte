@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import ColumnElement, and_, case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -133,8 +133,10 @@ async def create(
     channel: str,
     now: datetime,
     chat_id: int | None = None,
+    action_id: UUID | None = None,
 ) -> DesktopAction:
     row = DesktopAction(
+        id=action_id or uuid4(),
         user_id=user_id,
         device_id=device_id,
         kind=action.kind,
@@ -301,3 +303,16 @@ async def grant(db: AsyncSession, user_id: UUID, device_id: UUID, action: Action
 async def granted(db: AsyncSession, user_id: UUID, device_id: UUID, action: Action) -> bool:
     found = await db.get(DesktopGrant, (user_id, device_id, action.kind, target_of(action)))
     return found is not None
+
+
+async def always_allowed(db: AsyncSession, user_id: UUID) -> list[DesktopGrant]:
+    stmt = select(DesktopGrant).where(DesktopGrant.user_id == user_id)
+    return list(await db.scalars(stmt.order_by(DesktopGrant.created_at, DesktopGrant.kind)))
+
+
+async def ungrant(db: AsyncSession, user_id: UUID, device_id: UUID) -> None:
+    await db.execute(
+        delete(DesktopGrant).where(
+            DesktopGrant.user_id == user_id, DesktopGrant.device_id == device_id
+        )
+    )

@@ -48,7 +48,7 @@ HISTORY_TURNS = 20
 CLARIFY_BELOW = 0.6
 COMPANION_TEMPERATURE = 0.6
 COMPANION_MAX_TOKENS = 1200  # includes hidden reasoning tokens on gpt-oss
-NOT_YET_BUILT = frozenset({"desktop_action"})
+NOT_YET_BUILT = frozenset({"desktop_action"})  # until a PC can be used here: `PC_NOTE`
 # Memory-backed intents. When the memory node did not run for them (no database, or it
 # failed) the buddy must not pretend, so they fall back to "coming_soon".
 MEMORY_INTENTS = frozenset({"memory_save", "memory_recall", "memory_forget", "context_restore"})
@@ -186,6 +186,21 @@ ZONE_NOTE = (
 )
 
 
+# Once the conversation holds something about the user's PC. The prompt itself still says that
+# PC control is coming, which is true for everybody who can't use it yet.
+PC_NOTE = (
+    "This user's PC is connected to BudByte, so ignore the line that says you can't touch their "
+    "computer yet. Another part of the app acts on the PC when they ask for one thing in plain "
+    "words, and it writes those messages itself. You can't do it in this reply: never say that "
+    "you did, are doing or will do something on the PC. Whether something worked is only known "
+    "from the messages above that say so."
+)
+
+
+def _about_pc(turn: Turn) -> bool:
+    return "pc" in turn or turn["id"].startswith("desktop-")
+
+
 THIS_TURN = "What happened on this turn. It is true, so base your reply on it:"
 
 
@@ -285,6 +300,8 @@ def build_messages(
     system = system_prompt(route, canary, memory, todo)
     if recent:
         system = f"{system}\n\n{_today_note(recent, zone)}"
+    if any(_about_pc(t) for t in recent):
+        system = f"{system}\n\n{PC_NOTE}"
     messages: list[ChatMessage] = [{"role": "system", "content": system}]
     for i, t in enumerate(recent):
         if t["role"] == "user":
@@ -362,6 +379,7 @@ def make_companion_node(
         tier: Tier = state.get("tier", "full")
         parts: list[str] = []
         memory, todo = state.get("memory"), state.get("todo")
+        desktop = state.get("desktop")
         actions: list[TurnAction] = []
         situation = _situation(state.get("route"), memory, todo)
         declined = failure is None and situation == "coming_soon"
@@ -386,6 +404,10 @@ def make_companion_node(
         elif (direct := state.get("direct")) is not None:
             by_code(direct)
             write({"delta": "".join(parts)})
+        elif desktop is not None:
+            # Past the reply guard: it would hide the names of the sites the user listed.
+            parts.append(desktop["text"])
+            write({"delta": desktop["text"]})
         elif memory is not None and memory.get("mode") == "forget":
             # No model: it promised buttons that weren't there and deletions that never happened.
             labels = [a["label"] for a in actions]
@@ -476,6 +498,8 @@ def make_companion_node(
             buddy["actions"] = actions
         if declined:
             buddy["declined"] = True
+        if desktop is not None:
+            buddy["pc"] = "asked" if desktop["mode"] == "asked" else "told"
         if todo is not None and (titles := todo.get("titles")):
             buddy["todos"] = titles
         return {"messages": [buddy], "tier": tier}

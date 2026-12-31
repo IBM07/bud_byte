@@ -42,7 +42,17 @@ class TodoAction(TypedDict):
     due_kind: str
 
 
-TurnAction = ForgetAction | TodoAction
+class DesktopAction(TypedDict):
+    """Something asked of a PC. ``always``: None once it runs, else whether "Always allow" may
+    be offered beside Approve and Deny. Telegram only; the web has its Approvals page."""
+
+    type: Literal["desktop"]
+    action_id: str
+    label: str
+    always: bool | None
+
+
+TurnAction = ForgetAction | TodoAction | DesktopAction
 
 
 class Turn(TypedDict):
@@ -58,6 +68,8 @@ class Turn(TypedDict):
     # yet, and the to-dos this reply was about.
     declined: NotRequired[bool]
     todos: NotRequired[list[str]]
+    # This reply is about the user's PC: a question that only a button answers, or anything else.
+    pc: NotRequired[Literal["asked", "told"]]
 
 
 class EpisodeCard(TypedDict):
@@ -110,6 +122,14 @@ class TodoContext(TypedDict, total=False):
     held: bool  # a reminder will not come at the time asked: code writes the reply
 
 
+class DesktopContext(TypedDict, total=False):
+    """What the desktop node did this turn, with the whole reply."""
+
+    mode: Required[Literal["asked", "started", "told"]]
+    text: Required[str]
+    actions: list[DesktopAction]
+
+
 class Route(BaseModel):
     intent: Intent
     confidence: float = Field(ge=0.0, le=1.0)
@@ -135,6 +155,7 @@ class AgentState(TypedDict, total=False):
     failure: Failure | None
     memory: MemoryContext | None
     todo: TodoContext | None
+    desktop: DesktopContext | None
     save_from: Turn | None  # "yes, save it": the earlier message this one is about
     direct: str | None  # the reply to a question about the app itself, written by code
     forgotten_at: str | None  # ISO 8601: no AI reads the messages up to this moment

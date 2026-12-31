@@ -16,6 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from budbyte_api.chat.service import ChatService
 from budbyte_api.commitments.service import CommitmentService
 from budbyte_api.db import session_factory, session_scope
+from budbyte_api.desktop.policy import signing_key
+from budbyte_api.desktop.service import DesktopService
 from budbyte_api.graphs import build_graph
 from budbyte_api.graphs.checkpointer import open_checkpointer
 from budbyte_api.graphs.state import Turn
@@ -77,8 +79,12 @@ async def build_chat_service(
 
     todos = None
     memory = None
+    desktop = None
     if engine is not None and db_url:
         todos = CommitmentService(session_scope(engine), redis, keys, _now)
+        if signing_key(settings) is not None:
+            access = settings.desktop_access
+            desktop = DesktopService(session_scope(engine), redis, keys, access, _now)
         memory = MemoryService(
             session_factory(engine),
             gw,
@@ -96,6 +102,7 @@ async def build_chat_service(
         clock=_now,
         memory=memory,
         todos=todos,
+        desktop=desktop,
     )
     chat = ChatService(graph, redis, keys, memory=memory)
     return chat, close

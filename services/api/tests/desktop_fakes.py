@@ -9,7 +9,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from budbyte_api.desktop import store as real
-from budbyte_api.models import DesktopAction, Device
+from budbyte_api.models import DesktopAction, DesktopGrant, Device
 from budbyte_protocol.actions import Action, tier_of
 
 NOW = datetime(2026, 12, 31, 9, 0, tzinfo=UTC)
@@ -105,10 +105,11 @@ class FakeStore:
         action: Action,
         now: datetime,
         chat_id: int | None = None,
+        action_id: UUID | None = None,
         **kw: Any,
     ) -> DesktopAction:
         row = DesktopAction(
-            id=uuid4(),
+            id=action_id or uuid4(),
             user_id=user_id,
             device_id=device_id,
             kind=action.kind,
@@ -212,3 +213,10 @@ class FakeStore:
 
     async def granted(self, _db: Any, user_id: UUID, device_id: UUID, action: Action) -> bool:
         return (user_id, device_id, action.kind, real.target_of(action)) in self.grants
+
+    async def always_allowed(self, _db: Any, user_id: UUID) -> list[DesktopGrant]:
+        mine = [g for g in sorted(self.grants, key=str) if g[0] == user_id]
+        return [DesktopGrant(user_id=u, device_id=d, kind=k, target=t) for u, d, k, t in mine]
+
+    async def ungrant(self, _db: Any, user_id: UUID, device_id: UUID) -> None:
+        self.grants = {g for g in self.grants if g[:2] != (user_id, device_id)}

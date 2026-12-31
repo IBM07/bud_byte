@@ -20,7 +20,13 @@ from budbyte_api.commitments.service import CommitmentService
 from budbyte_api.queue import Job
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.settings import Settings
-from budbyte_api.telegram import account_commands, memory_buttons, todo_buttons, todo_commands
+from budbyte_api.telegram import (
+    account_commands,
+    desktop_buttons,
+    memory_buttons,
+    todo_buttons,
+    todo_commands,
+)
 from budbyte_api.telegram.client import TelegramClient, TelegramError
 from budbyte_api.telegram.text import split_message
 
@@ -112,6 +118,10 @@ async def handle_command(ctx: CommandContext, job: Job) -> bool:
         return True
     if command in ("/todos", "/nudges", "/timezone"):
         await _todo_command(ctx, command, " ".join(rest.split()), job, chat_id)
+        return True
+    if command in ("/pair", "/pc"):
+        answer, buttons = await desktop_buttons.command(ctx, job, command, rest.strip())
+        await ctx.tg.send_message(chat_id, answer, buttons=buttons)
         return True
     return False
 
@@ -251,6 +261,9 @@ async def handle_callback(ctx: CommandContext, job: Job) -> None:
     data = str(job.get("data") or "")
     if data.startswith((memory_buttons.MEMORY_PREFIX, memory_buttons.PROFILE_PREFIX)):
         await _memory_press(ctx, job, chat_id)
+        return
+    if data.startswith(desktop_buttons.PREFIX):
+        await desktop_buttons.press(ctx, job, chat_id)
         return
     if data.startswith(todo_buttons.TODO_PREFIX):
         await _todo_press(ctx, job, chat_id)
