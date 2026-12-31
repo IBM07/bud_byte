@@ -46,7 +46,7 @@ Set them in the Render dashboard: IBM_Space > budbyte-api > **Environment** > ed
 |---|---|---|---|
 | `BUDBYTE_WEB_ORIGIN` | **`https://budbyte.vercel.app`** (set by the owner 2026-11-29; redeploy `dep-dc5mj0mi0phs73eao8ug` live) | done | Read by the sign-in Origin check since Phase 2 (no CORS middleware: browser calls go through Vercel's `/api/*` rewrite, so they are same-origin). Phase 2 uses it for sign-in links/redirects; add CORS only if a browser ever calls the api directly. |
 | `BUDBYTE_SESSION_SECRET`, `BUDBYTE_ENCRYPTION_KEY`, `BUDBYTE_TELEGRAM_BOT_USERNAME` | set by the owner 2026-12-11 (values in `.env.prod`) | done | Production does not start without them |
-| `BUDBYTE_DEVICE_SIGNING_KEY` | not set (PC routes answer 503) | A new key from the command below, also in `.env.prod`. Not the one in `.env` | Before Phase 6 PR A is merged. Changing it later means pairing every PC again |
+| `BUDBYTE_DEVICE_SIGNING_KEY` | not set (PC routes answer 503) | The one in `.env.prod` (made 2026-12-31). Not the one in `.env`, which is for dev. The Render CLI can't set variables, so paste it in the dashboard; "Save only" is enough, the next deploy picks it up | Before Phase 6 PR A is merged. Changing it later means pairing every PC again |
 | `BUDBYTE_SENTRY_DSN` | not set (Sentry off; the api treats blank as off) | The DSN of a Sentry **Python** project (free Developer plan) | When Sentry is set up (`docs/services/observability.md`). Then trigger a test error and check it arrives with no secrets. |
 
 Make a signing key in your own terminal (it prints the key, so don't paste it in a chat):

@@ -4,8 +4,7 @@ How it works: [../desktop/README.md](../desktop/README.md). Plan: [PR A](../../.
 
 ## Before PR A is merged
 - [ ] **Owner:** hand test on the dev bot and the real PC: pair, each action, deny, let one expire, always allow lock, pause from the phone, unplug the network in the middle, sleep and wake, remove the PC. Never tried for real yet: lock, media keys, opening apps, folders and sites, pairing from Telegram.
-- [ ] **Owner:** `BUDBYTE_DEVICE_SIGNING_KEY` on Render ([how](../services/render.md)).
-- [ ] **Owner:** GitGuardian incident 45409665 is a false alarm (folder names in `policy.py`): mark it in their dashboard.
+- [ ] **Owner:** paste `BUDBYTE_DEVICE_SIGNING_KEY` from `.env.prod` into Render with "Save only" ([how](../services/render.md)).
 - [ ] **Owner:** BotFather `/setcommands`: add `pc` and `pair` ([list](../services/telegram.md)).
 
 ## Before `BUDBYTE_DESKTOP_ACCESS=all`
