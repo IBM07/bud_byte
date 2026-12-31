@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 
 from budbyte_protocol.actions import Action
 
@@ -37,7 +37,17 @@ class WrongDeviceError(OrderError):
 
 
 class ExpiredError(OrderError):
-    pass
+    def __init__(self, order_id: UUID) -> None:
+        super().__init__("expired")
+        self.order_id = order_id
+
+
+class UnsupportedError(OrderError):
+    """Ours, but it asks for something this version doesn't know."""
+
+    def __init__(self, order_id: UUID) -> None:
+        super().__init__("unsupported")
+        self.order_id = order_id
 
 
 class Order(BaseModel):
@@ -48,6 +58,15 @@ class Order(BaseModel):
     action: Action
     issued_at: AwareDatetime
     expires_at: AwareDatetime
+
+
+class _Head(BaseModel):
+    """What every order has, whatever it asks for."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    id: UUID
+    device_id: UUID
 
 
 class SignedOrder(BaseModel):
@@ -93,11 +112,15 @@ def open_order(
     """The order, once it is proven to be ours, for this PC and still fresh."""
     if not proves(key, _ORDER + signed.payload, signed.signature):
         raise BadSignatureError
-    order = Order.model_validate_json(signed.payload)
-    if order.device_id != device_id:
+    head = _Head.model_validate_json(signed.payload)
+    if head.device_id != device_id:
         raise WrongDeviceError
+    try:
+        order = Order.model_validate_json(signed.payload)
+    except ValidationError:
+        raise UnsupportedError(head.id) from None
     if now >= order.expires_at:
-        raise ExpiredError
+        raise ExpiredError(order.id)
     return order
 
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter
 
 from budbyte_protocol.actions import Name
 from budbyte_protocol.signing import SignedOrder
@@ -80,6 +80,7 @@ class FoundFiles(_Message):
 class Challenge(_Message):
     type: Literal["challenge"] = "challenge"
     nonce: str = Field(max_length=100)
+    at: AwareDatetime  # the server's time, so the PC can tell when its own clock is wrong
 
 
 class OrderMessage(_Message):

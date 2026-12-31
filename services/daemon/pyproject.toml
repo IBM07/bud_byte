@@ -1,0 +1,22 @@
+[project]
+name = "budbyte-daemon"
+version = "0.1.0"
+description = "BudByte for Windows: does what its owner approved, and nothing else"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "budbyte-protocol",
+    "httpx>=0.28",
+    "pydantic>=2.9",
+    "websockets>=17",
+]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/budbyte_daemon"]
+
+[tool.uv.sources]
+budbyte-protocol = { workspace = true }

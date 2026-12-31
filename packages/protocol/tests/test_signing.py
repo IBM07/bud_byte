@@ -14,6 +14,7 @@ from budbyte_protocol.signing import (
     ExpiredError,
     Order,
     SignedOrder,
+    UnsupportedError,
     WrongDeviceError,
     challenge_text,
     open_order,
@@ -108,3 +109,20 @@ def test_a_proof_can_never_pass_as_an_order() -> None:
 def test_a_pairing_proof_is_only_that() -> None:
     assert pair_text("ABCD-EFGH") == "budbyte-pair-v1:ABCDEFGH"
     assert pair_text(" abcd efgh ") == pair_text("ABCD-EFGH")  # typed or shown, the same code
+
+
+def test_a_refused_order_says_which_one_it_was() -> None:
+    order = an_order()
+    signed = sign_order(KEY, order)
+    with pytest.raises(ExpiredError) as late:
+        open_order(KEY.public_key(), signed, device_id=PC, now=order.expires_at)
+    assert late.value.order_id == order.id
+
+
+def test_an_action_this_version_does_not_know() -> None:
+    order = an_order()
+    payload = order.model_dump_json().replace('"find_file"', '"fly"')
+    signed = SignedOrder(payload=payload, signature=sign_text(KEY, "budbyte-order-v1:" + payload))
+    with pytest.raises(UnsupportedError) as unknown:
+        open_order(KEY.public_key(), signed, device_id=PC, now=NOW)
+    assert unknown.value.order_id == order.id

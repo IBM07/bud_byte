@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -17,7 +18,7 @@ from budbyte_protocol.messages import (
 
 def test_each_side_reads_only_what_the_other_may_send() -> None:
     hello = Hello(protocol=PROTOCOL_VERSION, app_version="0.1.0", device_id=uuid4())
-    challenge = Challenge(nonce="abc")
+    challenge = Challenge(nonce="abc", at=datetime(2026, 12, 31, tzinfo=UTC))
     assert parse_from_device(hello.model_dump_json()) == hello
     assert parse_from_server(challenge.model_dump_json()) == challenge
     with pytest.raises(ValidationError):

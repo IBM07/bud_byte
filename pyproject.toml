@@ -8,7 +8,7 @@ requires-python = ">=3.12"
 package = false
 
 [tool.uv.workspace]
-members = ["services/api", "packages/protocol"]
+members = ["services/api", "services/daemon", "packages/protocol"]
 
 [dependency-groups]
 dev = [
@@ -33,14 +33,14 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "SIM", "PT", "N"]
 ignore = ["S101"]  # assert is fine in tests
 
 [tool.ruff.lint.isort]
-known-first-party = ["budbyte_api", "budbyte_protocol"]
+known-first-party = ["budbyte_api", "budbyte_daemon", "budbyte_protocol"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S105", "S106"]
 "**/alembic/**" = ["N999"]
 
 [tool.pyright]
-include = ["services/api/src", "services/api/tests", "packages/protocol/src", "packages/protocol/tests", "tools", "evals"]
+include = ["services/api/src", "services/api/tests", "services/daemon/src", "services/daemon/tests", "packages/protocol/src", "packages/protocol/tests", "tools", "evals"]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
 reportMissingTypeStubs = false
@@ -51,5 +51,5 @@ venv = ".venv"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 pythonpath = ["."]  # `evals` is a top-level package the services tests import
-testpaths = ["services/api/tests", "packages/protocol/tests", "tools/tests", "evals/tests"]
+testpaths = ["services/api/tests", "services/daemon/tests", "packages/protocol/tests", "tools/tests", "evals/tests"]
 markers = ["integration: needs real Postgres + Redis (DATABASE_URL / REDIS_URL)"]

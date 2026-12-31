@@ -201,7 +201,7 @@ class Hub:
         if hello.protocol != PROTOCOL_VERSION:
             raise _CloseLine(OLD_VERSION)
         nonce = secrets.token_urlsafe(32)
-        await ws.send_text(Challenge(nonce=nonce).model_dump_json())
+        await ws.send_text(Challenge(nonce=nonce, at=self._now()).model_dump_json())
         proof = await _receive(ws)
         if not isinstance(proof, Proof):
             raise _CloseLine(BAD_MESSAGE)

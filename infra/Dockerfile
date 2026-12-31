@@ -14,6 +14,8 @@ WORKDIR /app
 # Dependencies first (cached layer), then the project itself.
 COPY pyproject.toml uv.lock ./
 COPY services/api/pyproject.toml services/api/pyproject.toml
+# Not installed here, but uv wants to see every workspace member.
+COPY services/daemon/pyproject.toml services/daemon/pyproject.toml
 COPY packages/protocol/pyproject.toml packages/protocol/pyproject.toml
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-install-workspace --package budbyte-api

@@ -5,6 +5,7 @@ requires-python = ">=3.12"
 [manifest]
 members = [
     "budbyte-api",
+    "budbyte-daemon",
     "budbyte-protocol",
     "budbyte-workspace",
 ]
@@ -184,6 +185,25 @@ requires-dist = [
     { name = "structlog", specifier = ">=24.4" },
     { name = "tzdata", specifier = ">=2026.6" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
+]
+
+[[package]]
+name = "budbyte-daemon"
+version = "0.1.0"
+source = { editable = "services/daemon" }
+dependencies = [
+    { name = "budbyte-protocol" },
+    { name = "httpx" },
+    { name = "pydantic" },
+    { name = "websockets" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "budbyte-protocol", editable = "packages/protocol" },
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "pydantic", specifier = ">=2.9" },
+    { name = "websockets", specifier = ">=17" },
 ]
 
 [[package]]

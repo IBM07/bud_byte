@@ -3,6 +3,7 @@
 !uv.lock
 !services/api/**
 !packages/protocol/**
+!services/daemon/pyproject.toml
 **/__pycache__
 **/.pytest_cache
 **/tests/**
