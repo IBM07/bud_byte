@@ -18,7 +18,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from budbyte_api.chat.service import ChatService
-from budbyte_api.models import Commitment, Identity, MagicLink, User
+from budbyte_api.desktop import presence
+from budbyte_api.models import Commitment, Device, Identity, MagicLink, User
 from budbyte_api.redis_keys import RedisKeys
 
 log = structlog.get_logger()
@@ -31,9 +32,9 @@ def is_phrase(text: str) -> bool:
     return " ".join(text.split()).strip(" .!\"'").lower() == PHRASE
 
 
-async def _delete_rows(db: AsyncSession, user_id: UUID) -> set[str]:
+async def _delete_rows(db: AsyncSession, user_id: UUID) -> tuple[set[str], list[UUID]]:
     """Delete the user and everything that belongs to them. Returns the ids Redis keys may
-    still carry."""
+    still carry, and the PCs to disconnect."""
     ids = {str(user_id)}
     ids |= {
         str(i) for i in await db.scalars(select(Commitment.id).where(Commitment.user_id == user_id))
@@ -42,8 +43,10 @@ async def _delete_rows(db: AsyncSession, user_id: UUID) -> set[str]:
         ids.add(identity.subject)
         if identity.kind == "email":  # the one table that knows people only by address
             await db.execute(delete(MagicLink).where(MagicLink.email == identity.subject))
+    pcs = list(await db.scalars(select(Device.id).where(Device.user_id == user_id)))
+    ids |= {str(pc) for pc in pcs}
     await db.execute(delete(User).where(User.id == user_id))
-    return ids
+    return ids, pcs
 
 
 async def _clear_redis(redis: Redis, keys: RedisKeys, user_id: UUID, ids: set[str]) -> None:
@@ -67,6 +70,16 @@ async def _clear_redis(redis: Redis, keys: RedisKeys, user_id: UUID, ids: set[st
         log.warning("account.redis_cleanup_failed", error=type(exc).__name__)
 
 
+async def _disconnect(redis: Redis, keys: RedisKeys, pcs: list[UUID]) -> None:
+    """Their rows are gone, so whoever holds their line closes it. If this fails a PC stays
+    connected for a while, but nothing can be asked of it any more."""
+    try:
+        for pc in pcs:
+            await presence.wake(redis, keys, pc)
+    except (RedisError, OSError) as exc:
+        log.warning("account.disconnect_failed", error=type(exc).__name__)
+
+
 async def delete_account(
     chat: ChatService,
     scope: Callable[[], AbstractAsyncContextManager[AsyncSession]],
@@ -76,11 +89,15 @@ async def delete_account(
 ) -> None:
     """Raises ``TurnBusy``, with nothing deleted, while a reply is being written."""
     ids: set[str] = set()
+    pcs: list[UUID] = []
 
     async def rows() -> None:
         async with scope() as db:
-            ids.update(await _delete_rows(db, user_id))
+            found, computers = await _delete_rows(db, user_id)
+        ids.update(found)
+        pcs.extend(computers)
 
     ids.update(await chat.erase(str(user_id), rows))
+    await _disconnect(redis, keys, pcs)
     await _clear_redis(redis, keys, user_id, ids)
     log.info("account.deleted")

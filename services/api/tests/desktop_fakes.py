@@ -19,6 +19,7 @@ class FakeStore:
     """Commits are visible: ``committed`` is False while a transaction is open."""
 
     ALLOWED = real.ALLOWED
+    SEND_WITHIN = real.SEND_WITHIN
 
     def __init__(self) -> None:
         self.rows: dict[UUID, DesktopAction] = {}
@@ -192,6 +193,19 @@ class FakeStore:
                 r.finished_at = now
                 closed.append(r)
         return closed
+
+    async def deadlines(self, _db: Any, user_id: UUID | None = None) -> dict[UUID, datetime]:
+        ends: dict[UUID, datetime] = {}
+        for r in self.rows.values():
+            if user_id not in (None, r.user_id) or r.status in real.FINAL:
+                continue
+            at = r.expires_at
+            if r.status == "approved" and r.decided_at:
+                at = r.decided_at + real.SEND_WITHIN
+            elif r.sent_at:
+                at = r.sent_at + real.ANSWER_WITHIN
+            ends[r.user_id] = min(at, ends.get(r.user_id, at))
+        return ends
 
     async def grant(self, _db: Any, user_id: UUID, device_id: UUID, action: Action) -> None:
         self.grants.add((user_id, device_id, action.kind, real.target_of(action)))

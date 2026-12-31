@@ -1,6 +1,6 @@
 """What travels over the connection, one JSON message at a time.
 
-connect:  PC Hello -> server Challenge -> PC Proof -> PC Catalog, then any late Results
+connect:  PC Hello -> server Challenge -> PC Proof -> any late Results -> PC Catalog (ready)
 running:  server OrderMessage -> PC Progress -> PC Result"""
 
 from __future__ import annotations
@@ -57,6 +57,24 @@ class Result(_Message):
     ok: bool
     code: str = Field(pattern=r"^[a-z_]{1,40}$")  # safe to log; details go in ``data``
     data: dict[str, Any] = {}
+
+
+class PcStatus(_Message):
+    """``Result.data`` of a status action."""
+
+    locked: bool
+
+
+class FoundFile(_Message):
+    name: str = Field(max_length=300)
+    folder: Name  # an allowed folder's name, never a path
+
+
+class FoundFiles(_Message):
+    """``Result.data`` of a find_file action."""
+
+    files: list[FoundFile] = Field(default=[], max_length=5)
+    more: bool = False
 
 
 class Challenge(_Message):

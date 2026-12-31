@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import assert_never
 
+from pydantic import ValidationError
+
 from budbyte_api.models import DesktopAction
 from budbyte_protocol.actions import (
     Action,
@@ -16,6 +18,7 @@ from budbyte_protocol.actions import (
     Status,
     Volume,
 )
+from budbyte_protocol.messages import FoundFiles, PcStatus, Result
 
 _TRACK = {
     "play_pause": "Play or pause the music on {pc}",
@@ -110,6 +113,44 @@ def already() -> str:
 
 def gone() -> str:
     return "I can't find that request any more."
+
+
+_FAILURES = {
+    "expired": "It didn't run: the order reached your PC too late.",
+    "clock_off": "It didn't run: the clock on your PC is wrong. Set it to automatic and try again.",
+    "paused": "It didn't run: BudByte is paused on that PC.",
+    "not_allowed": "It didn't run: that isn't on the list you allowed on the PC.",
+    "not_found": "It didn't run: your PC couldn't find it.",
+    "unsupported": "It didn't run: BudByte on that PC is too old for this. Update it.",
+    "unknown": "I don't know if it finished: BudByte on the PC stopped in the middle.",
+}
+
+
+def failure(code: str) -> str:
+    return _FAILURES.get(code, "It didn't work: your PC reported an error.")
+
+
+def result(action: DesktopAction, pc: str, got: Result) -> str:
+    """What the PC reported. Its details are read strictly: anything odd is left out."""
+    if not got.ok:
+        return f"{action.summary}\n{failure(got.code)}"
+    try:
+        if action.kind == "status":
+            locked = PcStatus.model_validate(got.data).locked
+            return f"{pc} is on and {'locked' if locked else 'unlocked'}."
+        if action.kind == "find_file":
+            return _found(pc, FoundFiles.model_validate(got.data))
+    except ValidationError:
+        return f"{action.summary}: done, but I couldn't read the answer."
+    return f"Done ✅ {action.summary}"
+
+
+def _found(pc: str, found: FoundFiles) -> str:
+    if not found.files:
+        return f"I found no such file in the folders you allowed on {pc}."
+    lines = [f"• {f.name} ({f.folder})" for f in found.files]
+    more = ["There may be more. A longer name narrows it down."] if found.more else []
+    return "\n".join([f"On {pc}:", *lines, *more])
 
 
 def overdue(action: DesktopAction) -> str:

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import Request
+from starlette.requests import HTTPConnection
 
 from budbyte_api.settings import Settings
 
 
-def client_ip(request: Request, settings: Settings) -> str:
+def client_ip(request: HTTPConnection, settings: Settings) -> str:
     """``request.client.host``, or the first ``X-Forwarded-For`` hop when prod-like.
 
     On Render the proxy sets X-Forwarded-For and ``client.host`` is the proxy. The first hop is

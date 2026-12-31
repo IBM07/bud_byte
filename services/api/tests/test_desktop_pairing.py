@@ -21,8 +21,8 @@ async def _start(redis: fakeredis.FakeAsyncRedis, keys: RedisKeys) -> tuple[str,
     return await pairing.start(redis, keys, name="Desk PC", public_key=KEY)
 
 
-def _proof(code: str, key: Ed25519PrivateKey = PC) -> str:
-    return sign_text(key, pair_text(code))
+def _proof(code: str, signer: Ed25519PrivateKey = PC) -> str:
+    return sign_text(signer, pair_text(code))
 
 
 async def test_the_raw_code_is_never_stored(

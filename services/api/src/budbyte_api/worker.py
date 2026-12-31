@@ -22,6 +22,8 @@ from budbyte_api.chat.telegram_reply import reply_to_message
 from budbyte_api.commitments.capture import FoundTodo, capture
 from budbyte_api.db import db_now as engine_now
 from budbyte_api.db import make_engine, session_scope
+from budbyte_api.desktop.service import DesktopService
+from budbyte_api.desktop.tell import TellContext, tell
 from budbyte_api.logging import configure_logging
 from budbyte_api.memory.jobs import handle_ingest
 from budbyte_api.memory.types import OnTodos
@@ -67,6 +69,8 @@ NEEDS: dict[str, tuple[str, ...]] = {
     "memory.forget": ("user_id", "id"),
     "episode.summarize": ("user_id", "episode_id"),
     "profile.propose": ("user_id",),
+    "desktop.tell": ("user_id", "action_id"),
+    "desktop.overdue": ("user_id",),
 }
 
 
@@ -98,6 +102,8 @@ async def handle_job(job: Job, *, ctx: CommandContext, chat: ChatService | None 
         await handle_callback(ctx, job)
     elif kind in ("nudge.fire", "checkin.fire"):
         await _fire(ctx, chat, job)
+    elif kind in ("desktop.tell", "desktop.overdue"):
+        await _desktop(ctx, chat, job)
     elif kind == "memory.ingest":
         await _ingest(ctx, chat, job)
     elif kind == "memory.forget":
@@ -123,6 +129,22 @@ async def _fire(ctx: CommandContext, chat: ChatService | None, job: Job) -> None
         if int(job.get("_attempts", 0)) + 1 >= MAX_ATTEMPTS:  # about to be dropped
             await index.retry_later(ctx.redis, ctx.keys, job, now=fire.now().timestamp())
         raise
+
+
+async def _desktop(ctx: CommandContext, chat: ChatService | None, job: Job) -> None:
+    if ctx.session_scope is None:
+        log.warning("worker.database_unavailable", type=job.get("type"))
+        return
+
+    def now() -> datetime:
+        return datetime.now(UTC)
+
+    if job.get("type") == "desktop.tell":
+        await tell(TellContext(ctx.session_scope, ctx.redis, ctx.keys, ctx.tg, chat, now), job)
+        return
+    access = ctx.settings.desktop_access
+    desk = DesktopService(ctx.session_scope, ctx.redis, ctx.keys, access, now)
+    await desk.overdue(uuid.UUID(str(job["user_id"])))
 
 
 async def _ingest(ctx: CommandContext, chat: ChatService | None, job: Job) -> None:

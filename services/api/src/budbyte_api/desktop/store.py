@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, delete, or_, select, update
+from sqlalchemy import ColumnElement, and_, case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -262,6 +262,27 @@ async def expire_old(db: AsyncSession, user_id: UUID, now: datetime) -> Sequence
         )
         closed.extend(await db.scalars(stmt))
     return closed
+
+
+def _deadline() -> ColumnElement[datetime]:
+    """When time decides an open action; ``expire_old`` closes it from then on."""
+    return case(
+        (DesktopAction.status == "pending", DesktopAction.expires_at),
+        (DesktopAction.status == "approved", DesktopAction.decided_at + SEND_WITHIN),
+        else_=DesktopAction.sent_at + ANSWER_WITHIN,
+    )
+
+
+async def deadlines(db: AsyncSession, user_id: UUID | None = None) -> dict[UUID, datetime]:
+    """Each user's next deadline, for one user or for all."""
+    stmt = (
+        select(DesktopAction.user_id, func.min(_deadline()))
+        .where(DesktopAction.status.in_(("pending", "approved", "sent", "running")))
+        .group_by(DesktopAction.user_id)
+    )
+    if user_id is not None:
+        stmt = stmt.where(DesktopAction.user_id == user_id)
+    return {owner: at for owner, at in (await db.execute(stmt)).all()}
 
 
 def target_of(action: Action) -> str:

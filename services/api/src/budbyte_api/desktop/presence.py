@@ -12,12 +12,18 @@ REFRESH_SECONDS = 300
 EXPIRE_SECONDS = 660  # survives one missed refresh
 
 
-async def set_online(redis: Any, keys: RedisKeys, device_id: UUID) -> None:
-    await redis.set(keys.device_online(str(device_id)), 1, ex=EXPIRE_SECONDS)
+async def set_online(redis: Any, keys: RedisKeys, device_id: UUID, *, line: str = "1") -> None:
+    """``line``: which connection says so."""
+    await redis.set(keys.device_online(str(device_id)), line, ex=EXPIRE_SECONDS)
 
 
-async def set_offline(redis: Any, keys: RedisKeys, device_id: UUID) -> None:
-    await redis.delete(keys.device_online(str(device_id)))
+async def set_offline(
+    redis: Any, keys: RedisKeys, device_id: UUID, *, line: str | None = None
+) -> None:
+    """With ``line``, only if the PC has not connected again since, perhaps to another server."""
+    key = keys.device_online(str(device_id))
+    if line is None or await redis.get(key) == line:
+        await redis.delete(key)
 
 
 async def online(redis: Any, keys: RedisKeys, device_ids: Sequence[UUID]) -> set[UUID]:

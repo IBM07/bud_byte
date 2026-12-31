@@ -100,10 +100,10 @@
 - Consumes: `sendable`, `move`, `sign_order`
 - Produces: `Hub.start()`, `Hub.stop()`, `Hub.serve(ws: WebSocket) -> None`; `wake(redis, keys, device_id: UUID) -> None`, callable from the worker; `on_result(action: DesktopAction) -> None`, which edits the Telegram message or adds a chat turn, and writes Activity
 
-- [ ] **Step 1: Failing tests:** a wrong proof closes with 4401; a revoked PC closes with 4403; an old protocol version closes with 4426; a wake sends exactly one signed order; an order is marked `sent` before it leaves, so a crash can't send it twice; a second connection from the same PC replaces the first; a `Result` for another PC's order is ignored; the same `Result` twice gives one message; removing a PC or deleting the account closes its connection; a message over 64 KB closes the connection.
-- [ ] **Step 2:** Implement. On connect the PC first reports its journal, then `sendable` orders go out. One Redis subscription per process.
-- [ ] **Step 3:** The tests pass, and the existing `test_inprocess_worker.py` still passes.
-- [ ] **Step 4:** Commit `feat(desktop): device connection`.
+- [x] **Step 1: Failing tests:** a wrong proof closes with 4401; a revoked PC closes with 4403; an old protocol version closes with 4426; a wake sends exactly one signed order; an order is marked `sent` before it leaves, so a crash can't send it twice; a second connection from the same PC replaces the first; a `Result` for another PC's order is ignored; the same `Result` twice gives one message; removing a PC or deleting the account closes its connection; a message over 64 KB closes the connection.
+- [x] **Step 2:** Implement. On connect the PC first reports its journal, then `sendable` orders go out. One Redis subscription per process.
+- [x] **Step 3:** The tests pass, and the existing `test_inprocess_worker.py` still passes.
+- [x] **Step 4:** Commit `feat(desktop): device connection`.
 
 ### Task 5: The PC program
 

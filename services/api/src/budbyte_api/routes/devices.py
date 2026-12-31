@@ -11,12 +11,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from budbyte_api.auth.deps import current_user
 from budbyte_api.auth.net import client_ip
-from budbyte_api.auth.rate import check_rate
+from budbyte_api.auth.rate import allowed, check_rate
 from budbyte_api.db import session_scope
 from budbyte_api.deps import Db
 from budbyte_api.desktop import pairing, policy, presence, store
@@ -26,6 +26,7 @@ from budbyte_protocol.signing import public_key_from_text, public_key_to_text
 
 START_LIMIT = 10  # per IP
 CLAIM_LIMIT = 10  # per user: codes can't be guessed
+LINE_LIMIT = 60  # connections per IP; a PC that can't connect tries about once a minute
 STATUS_LIMIT = 500  # the PC asks every 2 s for up to 10 minutes
 
 
@@ -268,4 +269,26 @@ async def answer_approval(
     return ApprovalResult(status=got.status, message=got.text)
 
 
-__all__ = ["router"]
+# Apart from ``router``: its checks need an ordinary request.
+line_router = APIRouter(tags=["devices"])
+
+
+@line_router.websocket("/device/ws")
+async def device_line(ws: WebSocket) -> None:
+    """The PC program's connection. It proves itself with its key (``desktop.hub``)."""
+    state = ws.app.state
+    ip = client_ip(ws, state.settings)
+    if state.hub is None:
+        await _refuse(ws, 1013)
+    elif not await allowed(state.redis, state.keys, "device_ws", ip, LINE_LIMIT, window=600):
+        await _refuse(ws, 4429)
+    else:
+        await state.hub.serve(ws)
+
+
+async def _refuse(ws: WebSocket, code: int) -> None:
+    await ws.accept()  # without this the PC would only see a failed connection, not why
+    await ws.close(code)
+
+
+__all__ = ["line_router", "router"]

@@ -22,6 +22,7 @@ from budbyte_api.desktop import presence, store
 from budbyte_api.desktop.service import Asked, Started
 from budbyte_api.migrate import run_migrations
 from budbyte_api.models import DesktopAction, Device, User
+from budbyte_api.nudges import index
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.routes.devices import desktop_service
 from budbyte_protocol.actions import FindFile, Lock, OpenSite, Volume
@@ -153,6 +154,34 @@ async def test_a_grant_is_for_one_thing_on_one_pc(env: Env) -> None:
         assert not await store.granted(db, env.other, env.device, OpenSite(name="budbyte"))
         await store.revoke(db, env.user, env.device, SOON)
         assert not await store.granted(db, env.user, env.device, OpenSite(name="budbyte"))
+
+
+async def test_the_next_deadline_follows_the_state(env: Env) -> None:
+    async def next_one() -> datetime | None:
+        async with env.sessions() as db:
+            found = await store.deadlines(db, env.user)
+            assert found.get(env.user) == (await store.deadlines(db)).get(env.user)
+            assert await store.deadlines(db, env.other) == {}
+        return found.get(env.user)
+
+    assert await next_one() is None
+    row = await env.ask()
+    assert await next_one() == NOW + store.ASK_FOR
+    await env.move(row.id, "approved")
+    assert await next_one() == SOON + store.SEND_WITHIN
+    await env.move(row.id, "sent")
+    assert await next_one() == SOON + store.ANSWER_WITHIN
+    await env.move(row.id, "done")
+    assert await next_one() is None
+
+
+async def test_a_rebuilt_index_keeps_the_deadlines(env: Env) -> None:
+    redis, keys = fakeredis.FakeAsyncRedis(decode_responses=True), RedisKeys("t:")
+    await env.ask()
+    async with env.sessions() as db:
+        await index.reconcile(db, redis, keys)
+    due = await redis.zscore(keys.nudge_due(), f"d:{env.user}")
+    assert due == (NOW + store.ASK_FOR).timestamp()
 
 
 async def test_the_service_as_the_routes_build_it(env: Env) -> None:

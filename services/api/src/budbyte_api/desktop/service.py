@@ -11,9 +11,9 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from budbyte_api.desktop import policy, presence, replies, store
+from budbyte_api.desktop import policy, presence, replies, store, tell
 from budbyte_api.models import DesktopAction, Device, User
-from budbyte_api.nudges import activity
+from budbyte_api.nudges import activity, index
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_protocol.actions import Action, parse_action, tier_of
 
@@ -97,6 +97,8 @@ class DesktopService:
                 if free
                 else None
             )
+        deadline = row.expires_at if started is None else now + store.SEND_WITHIN
+        await index.desktop_deadline(self.redis, self.keys, user.id, deadline)
         if started is None:
             return Asked(row, replies.ask(row))
         await presence.wake(self.redis, self.keys, device.id)
@@ -143,6 +145,7 @@ class DesktopService:
             if always and row.tier == 1:
                 action = parse_action({**row.args, "kind": row.kind})
                 await store.grant(db, user_id, row.device_id, action)
+        await index.desktop_deadline(self.redis, self.keys, user_id, now + store.SEND_WITHIN)
         await presence.wake(self.redis, self.keys, row.device_id)
         return Decision("approved", replies.approved(row), row)
 
@@ -162,12 +165,20 @@ class DesktopService:
         )
 
     async def overdue(self, user_id: UUID) -> Sequence[DesktopAction]:
-        """Close what nobody answered or picked up in time. Tell the user about each."""
+        """Close what nobody answered or picked up in time, and tell the user about each."""
         async with self.scope() as db:
             closed = await store.expire_old(db, user_id, self.now())
             for row in closed:
                 outcome = "expired" if row.status == "expired" else None
                 await self._log(db, row, outcome=outcome, channel=row.channel)
+            following = (await store.deadlines(db, user_id)).get(user_id)
+        for row in closed:
+            # A question that ran out is only crossed out. What was approved and did not
+            # happen is news.
+            fresh = row.decided_at is not None
+            await tell.later(self.redis, self.keys, row, replies.overdue(row), fresh=fresh)
+        if following is not None:
+            await index.desktop_deadline(self.redis, self.keys, user_id, following)
         return closed
 
     async def add_device(self, user_id: UUID, *, name: str, public_key: str) -> Device:

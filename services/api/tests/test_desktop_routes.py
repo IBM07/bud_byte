@@ -13,7 +13,8 @@ import httpx
 import pytest
 from asgi_lifespan import LifespanManager
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from budbyte_api.auth.deps import current_user
@@ -85,8 +86,8 @@ async def web(
         yield c
 
 
-def _status(code: str, key: Ed25519PrivateKey = PC) -> dict[str, str]:
-    return {"code": code, "signature": sign_text(key, pair_text(code))}
+def _status(code: str, signer: Ed25519PrivateKey = PC) -> dict[str, str]:
+    return {"code": code, "signature": sign_text(signer, pair_text(code))}
 
 
 async def test_pairing_from_start_to_finish(web: httpx.AsyncClient, fake: FakeStore) -> None:
@@ -186,6 +187,37 @@ async def test_a_broken_signing_key_stops_the_start_without_showing_it(
         async with LifespanManager(create_app(bad, redis=fake_redis)):
             pass
     assert "not-a-key" not in str(error.value)
+
+
+def test_the_line_says_why_it_is_closed(on: Settings) -> None:
+    """No database here, so no hub: the PC is told to try again later."""
+    redis = fakeredis.FakeAsyncRedis(decode_responses=True)
+    with (
+        TestClient(create_app(on, redis=redis)) as c,
+        c.websocket_connect("/device/ws") as ws,
+        pytest.raises(WebSocketDisconnect) as end,
+    ):
+        ws.receive_text()
+    assert end.value.code == 1013
+
+
+def test_too_many_connections_from_one_place(on: Settings) -> None:
+    redis = fakeredis.FakeAsyncRedis(decode_responses=True)
+    app = create_app(on, redis=redis)
+    codes: list[int] = []
+
+    class Closing:
+        async def serve(self, ws: WebSocket) -> None:
+            await ws.accept()
+            await ws.close(4401)
+
+    with TestClient(app) as c:
+        app.state.hub = Closing()
+        for _ in range(61):
+            with c.websocket_connect("/device/ws") as ws, pytest.raises(WebSocketDisconnect) as end:
+                ws.receive_text()
+            codes.append(end.value.code)
+    assert codes == [4401] * 60 + [4429]
 
 
 async def test_devices_show_whether_they_are_reachable(

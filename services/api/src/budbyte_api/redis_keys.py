@@ -83,6 +83,10 @@ class RedisKeys:
         """CHANNEL of device ids with something new in Postgres, for whoever holds their line."""
         return self._k("desktop", "wake")
 
+    def desktop_told(self, action_id: str, status: str) -> str:
+        """The user was messaged about this outcome, so a retried job never repeats it."""
+        return self._k("desktop", "told", action_id, status)
+
     # --- llm gateway / quota ---
     def cooldown(self, provider: str, model: str) -> str:
         return self._k("llm", "cooldown", provider, model)
