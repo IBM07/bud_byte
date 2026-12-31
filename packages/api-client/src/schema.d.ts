@@ -269,6 +269,26 @@ export interface paths {
         patch: operations["change_device_devices__device_id__patch"];
         trace?: never;
     };
+    "/devices/{device_id}/always": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Ask Every Time
+         * @description Take back every "Always allow" on this PC.
+         */
+        delete: operations["ask_every_time_devices__device_id__always_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/episodes/latest": {
         parameters: {
             query?: never;
@@ -785,6 +805,8 @@ export interface components {
         };
         /** DeviceOut */
         DeviceOut: {
+            /** Always */
+            always: string[];
             /**
              * Id
              * Format: uuid
@@ -1906,6 +1928,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DeviceOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_every_time_devices__device_id__always_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

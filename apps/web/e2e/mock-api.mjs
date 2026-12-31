@@ -26,6 +26,12 @@
 //   state memories / profile: replace the seeded ones (snake_case, as the API returns them)
 //   state commitments / activity: replace the seeded ones (snake_case, as the API returns them)
 //   state failTodoWrites: true  every to-do and nudge settings change answers 500
+//   state devices / approvals: replace the seeded PCs and requests (snake_case, as the API returns them)
+//   state addApprovals: requests asked for "somewhere else", such as on Telegram
+//   state answered: request ids answered elsewhere (they leave the list; answering one says "already")
+//   state pcControl: false  the account may not control a PC: every PC route answers 403
+//   state failPcWrites: true  every change to a PC or a request answers 500
+//   pairing: the code ABCD-EFGH belongs to "Studio PC" and its number is 47
 //   chat text "remind me to <x>" adds a to-do under the reply; "I'll <x>" adds one shortly after the reply
 //   chat text "export my data" answers with an "open" action to Settings, Your data
 //   chat text "remember <x>" saves a memory and answers with a "forget" action under the reply
@@ -220,6 +226,28 @@ function searchMemories(list, q, k) {
     .map(({ m, score }) => ({ ...m, score: Math.min(1, score / 3) }));
 }
 
+function seedDevices(now) {
+  const at = (offset) => new Date(now + offset).toISOString();
+  return [
+    { id: "d1", name: "Desk PC", status: "online", last_seen_at: at(-MIN), paired_at: at(-14 * DAY), always: ["lock", "open Spotify"] },
+    { id: "d2", name: "Laptop", status: "offline", last_seen_at: at(-2 * DAY), paired_at: at(-40 * DAY), always: [] },
+  ];
+}
+
+function approval(a) {
+  const now = Date.now();
+  return {
+    summary: "Lock Desk PC",
+    detail: "Windows lock screen",
+    tier: 1,
+    device: "Desk PC",
+    reason: "You asked on Telegram",
+    requested_at: new Date(now).toISOString(),
+    expires_at: new Date(now + 10 * MIN).toISOString(),
+    ...a,
+  };
+}
+
 function newState() {
   const now = Date.now();
   return {
@@ -229,6 +257,12 @@ function newState() {
     commitments: seedCommitments(now),
     activity: seedActivity(now),
     nudges: { ...NUDGES },
+    devices: seedDevices(now),
+    approvals: [],
+    answered: [],
+    pcControl: true,
+    failPcWrites: false,
+    pairing: null, // the claimed code
     failTodoWrites: false,
     nextId: 100,
     failMemoryWrites: false,
@@ -419,8 +453,10 @@ const server = http.createServer(async (req, res) => {
   if (path === "/__mock/state" && method === "POST") {
     const state = sessionFor(req);
     if (!state) return send(res, 401, { detail: "no session" });
-    const { append, addMemories, addCommitments, proposal, bumpProfileVersion, ...patch } = await readJson(req);
+    const { append, addMemories, addCommitments, addApprovals, proposal, bumpProfileVersion, ...patch } = await readJson(req);
+    if (patch.approvals) patch.approvals = patch.approvals.map(approval);
     Object.assign(state, patch);
+    state.approvals.push(...(addApprovals ?? []).map(approval));
     if (proposal !== undefined) {
       state.profile.proposal = proposal
         ? { id: proposal.id ?? "pp9", reason: proposal.reason, before: state.profile.markdown, after: proposal.after, created_at: new Date().toISOString() }
@@ -594,6 +630,59 @@ const server = http.createServer(async (req, res) => {
     }
     if (method === "DELETE") {
       state.memories = state.memories.filter((m) => m.id !== memory.id);
+      return send(res, 204);
+    }
+  }
+
+  // PCs and approvals (Phase 6).
+  if (/^\/(devices|approvals)(\/|$)/.test(path)) {
+    if (!state.pcControl) return send(res, 403, { detail: "PC control is not open for this account" });
+    if (isWrite && state.failPcWrites) return send(res, 500, { detail: "mock failure" });
+    const live = () => state.approvals.filter((a) => !state.answered.includes(a.id) && Date.parse(a.expires_at) > Date.now());
+    if (path === "/approvals" && method === "GET") return send(res, 200, live());
+    if (path === "/devices" && method === "GET") return send(res, 200, state.devices);
+    if (path === "/devices/pair" && method === "POST") {
+      const { code } = await readJson(req);
+      if (code !== "ABCD-EFGH") return send(res, 404, { detail: "unknown or expired code" });
+      state.pairing = code;
+      return send(res, 200, { name: "Studio PC", options: ["12", "47", "83"] });
+    }
+    if (path === "/devices/pair/confirm" && method === "POST") {
+      const { code, number } = await readJson(req);
+      const right = state.pairing === code && number === "47";
+      state.pairing = null; // one try, like the real one
+      if (!right) return send(res, 409, { detail: "wrong number or expired code" });
+      const at = new Date().toISOString();
+      const row = { id: `d${state.nextId++}`, name: "Studio PC", status: "offline", last_seen_at: null, paired_at: at, always: [] };
+      state.devices.push(row);
+      return send(res, 200, row);
+    }
+    const [, kind, id, rest] = path.split("/");
+    if (kind === "approvals" && method === "POST") {
+      const asked = state.approvals.find((a) => a.id === id);
+      if (!asked) return send(res, 404, { detail: "no such request" });
+      const { approve } = await readJson(req);
+      if (state.answered.includes(id)) return send(res, 200, { status: "already", message: "That was already answered." });
+      if (Date.parse(asked.expires_at) <= Date.now()) return send(res, 200, { status: "expired", message: "That question has expired, so it didn't run." });
+      const pc = state.devices.find((d) => d.name === asked.device);
+      if (approve && pc?.status === "offline") {
+        return send(res, 200, { status: "offline", message: `${pc.name} is offline, so I can't do that now. Nothing ran.` });
+      }
+      state.answered.push(id);
+      return send(res, 200, approve ? { status: "approved", message: `OK: ${asked.summary}…` } : { status: "denied", message: "OK, I won't." });
+    }
+    const pc = state.devices.find((d) => d.id === id);
+    if (!pc) return send(res, 404, { detail: "no such PC" });
+    if (rest === "always" && method === "DELETE") {
+      pc.always = [];
+      return send(res, 204);
+    }
+    if (method === "PATCH") {
+      pc.status = (await readJson(req)).paused ? "paused" : "online";
+      return send(res, 200, pc);
+    }
+    if (method === "DELETE") {
+      state.devices = state.devices.filter((d) => d !== pc);
       return send(res, 204);
     }
   }

@@ -13,13 +13,14 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from budbyte_api.auth.deps import current_user
 from budbyte_api.auth.net import client_ip
 from budbyte_api.auth.rate import allowed, check_rate
 from budbyte_api.db import session_scope
 from budbyte_api.deps import Db
-from budbyte_api.desktop import pairing, policy, presence, store
+from budbyte_api.desktop import pairing, policy, presence, replies, store
 from budbyte_api.desktop.service import DecisionStatus, DesktopService
 from budbyte_api.models import Device, User
 from budbyte_protocol.signing import public_key_from_text, public_key_to_text
@@ -122,6 +123,7 @@ class DeviceOut(BaseModel):
     status: Literal["online", "offline", "paused"]
     last_seen_at: datetime | None
     paired_at: datetime
+    always: list[str]  # what runs on it without asking
 
 
 class DevicePatch(BaseModel):
@@ -153,9 +155,12 @@ class ApprovalResult(BaseModel):
     message: str
 
 
-async def _shown(request: Request, rows: Sequence[Device]) -> list[DeviceOut]:
+async def _shown(
+    request: Request, db: AsyncSession, user: User, rows: Sequence[Device]
+) -> list[DeviceOut]:
     state = request.app.state
     reachable = await presence.online(state.redis, state.keys, [r.id for r in rows])
+    grants = await store.always_allowed(db, user.id) if rows else []
     return [
         DeviceOut(
             id=r.id,
@@ -163,6 +168,7 @@ async def _shown(request: Request, rows: Sequence[Device]) -> list[DeviceOut]:
             status="paused" if r.paused else "online" if r.id in reachable else "offline",
             last_seen_at=r.last_seen_at,
             paired_at=r.paired_at,
+            always=[replies.grant_name(g) for g in grants if g.device_id == r.id],
         )
         for r in rows
     ]
@@ -204,33 +210,44 @@ async def pair_claim(request: Request, user: DesktopUser, body: PairIn) -> PairC
 
 @router.post("/devices/pair/confirm", response_model=DeviceOut)
 async def pair_confirm(
-    request: Request, user: DesktopUser, service: Service, body: PairConfirmIn
+    request: Request, user: DesktopUser, service: Service, db: Db, body: PairConfirmIn
 ) -> DeviceOut:
     row = await service.pair(user, body.code, body.number)
     if row is None:
         raise HTTPException(status_code=409, detail="wrong number or expired code")
-    return (await _shown(request, [row]))[0]
+    return (await _shown(request, db, user, [row]))[0]
 
 
 @router.get("/devices", response_model=list[DeviceOut])
 async def list_devices(request: Request, user: DesktopUser, db: Db) -> list[DeviceOut]:
-    return await _shown(request, await store.devices(db, user.id))
+    return await _shown(request, db, user, await store.devices(db, user.id))
 
 
 @router.patch("/devices/{device_id}", response_model=DeviceOut)
 async def change_device(
-    request: Request, user: DesktopUser, service: Service, device_id: UUID, body: DevicePatch
+    request: Request,
+    user: DesktopUser,
+    service: Service,
+    db: Db,
+    device_id: UUID,
+    body: DevicePatch,
 ) -> DeviceOut:
     row = await service.set_paused(user.id, device_id, body.paused)
     if row is None:
         raise HTTPException(status_code=404, detail="no such PC")
-    return (await _shown(request, [row]))[0]
+    return (await _shown(request, db, user, [row]))[0]
 
 
 @router.delete("/devices/{device_id}", status_code=204)
 async def remove_device(user: DesktopUser, service: Service, device_id: UUID) -> None:
     if not await service.remove(user.id, device_id):
         raise HTTPException(status_code=404, detail="no such PC")
+
+
+@router.delete("/devices/{device_id}/always", status_code=204)
+async def ask_every_time(user: DesktopUser, service: Service, device_id: UUID) -> None:
+    """Take back every "Always allow" on this PC."""
+    await service.ask_again(user.id, device_id)
 
 
 @router.get("/approvals", response_model=list[ApprovalOut])

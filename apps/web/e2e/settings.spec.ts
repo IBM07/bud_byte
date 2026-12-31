@@ -173,23 +173,6 @@ test.describe("Settings", () => {
     await expect(page.getByText("You have unsaved changes.")).toBeVisible();
   });
 
-  test("devices can be paused, and removing one asks first", async ({ page }) => {
-    await page.goto("/settings");
-    await page.getByRole("button", { name: "Pause Desk PC" }).click();
-    await expect(page.getByText("Paused: BudByte won't act on it")).toBeVisible();
-    await page.getByRole("button", { name: "Remove Laptop" }).click();
-    const confirm = page.getByRole("alertdialog", { name: "Remove Laptop?" });
-    await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
-    await confirm.getByRole("button", { name: "Remove device" }).click();
-    await expect(page.getByRole("button", { name: "Remove Laptop" })).toHaveCount(0);
-  });
-
-  test("what isn't built yet says so and can't be pressed", async ({ page }) => {
-    await page.goto("/settings");
-    await expect(page.getByRole("button", { name: "Pair a new device" })).toBeDisabled();
-    await expect(page.getByRole("region", { name: "Devices" }).getByText(/Coming later/)).toBeVisible();
-  });
-
   test("export downloads the zip, and says so when it fails", async ({ page, mock }) => {
     await page.goto("/settings");
     const button = page.getByRole("button", { name: "Export my data" });

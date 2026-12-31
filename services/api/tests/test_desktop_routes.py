@@ -25,7 +25,7 @@ from budbyte_api.main import create_app
 from budbyte_api.redis_keys import RedisKeys
 from budbyte_api.routes import devices
 from budbyte_api.settings import Settings
-from budbyte_protocol.actions import Lock
+from budbyte_protocol.actions import Lock, OpenApp
 from budbyte_protocol.signing import (
     pair_text,
     private_key_to_text,
@@ -143,6 +143,7 @@ USER_ROUTES = [
     ("GET", "/devices", None),
     ("PATCH", f"/devices/{uuid4()}", {"paused": True}),
     ("DELETE", f"/devices/{uuid4()}", None),
+    ("DELETE", f"/devices/{uuid4()}/always", None),
     ("GET", "/approvals", None),
     ("POST", f"/approvals/{uuid4()}", {"approve": True}),
 ]
@@ -251,3 +252,17 @@ async def test_answering_on_the_web(
     assert (await web.post(path, json={"approve": True})).json()["status"] == "already"
     assert (await web.get("/approvals")).json() == []
     assert (await web.post(f"/approvals/{uuid4()}", json={"approve": True})).status_code == 404
+
+
+async def test_what_is_always_allowed_is_listed_and_can_be_taken_back(
+    on: Settings, fake_redis: fakeredis.FakeAsyncRedis, fake: FakeStore
+) -> None:
+    pc, other = fake.pc(USER.id), fake.pc(USER.id, "Laptop")
+    await fake.grant(None, USER.id, pc.id, Lock())
+    await fake.grant(None, USER.id, other.id, OpenApp(name="Spotify"))
+    async with _client(on, fake_redis, fake) as web:
+        listed = {d["name"]: d["always"] for d in (await web.get("/devices")).json()}
+        assert listed == {"Desk PC": ["lock"], "Laptop": ["open Spotify"]}
+        assert (await web.delete(f"/devices/{pc.id}/always")).status_code == 204
+        listed = {d["name"]: d["always"] for d in (await web.get("/devices")).json()}
+        assert listed == {"Desk PC": [], "Laptop": ["open Spotify"]}

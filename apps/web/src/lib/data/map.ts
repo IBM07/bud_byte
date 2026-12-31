@@ -6,12 +6,14 @@ import type { components } from "@budbyte/api-client";
 
 import type {
   ActivityEntry,
+  Approval,
   Channel,
   ChatAction,
   ChatChip,
   ChatLink,
   ChatMessage,
   Commitment,
+  Device,
   Episode,
   Me,
   Memory,
@@ -27,6 +29,8 @@ export type ApiEpisode = Schemas["EpisodeOut"];
 export type ApiAction = Schemas["ForgetActionOut"] | Schemas["TodoActionOut"] | Schemas["OpenActionOut"];
 export type ApiCommitment = Schemas["CommitmentOut"];
 export type ApiActivity = Schemas["ActivityOut"];
+export type ApiApproval = Schemas["ApprovalOut"];
+export type ApiDevice = Schemas["DeviceOut"];
 export type ApiNudgePrefs = Required<Schemas["NudgePrefs"]>;
 /** A chat history item. `actions` is optional so older servers still map. */
 export interface ApiChatMessage {
@@ -147,6 +151,23 @@ export function mapActivity(a: ApiActivity): ActivityEntry {
 export function applyEdits<T extends object>(from: T, to: T, current: T): T {
   const changed = (Object.keys(to) as (keyof T)[]).filter((k) => JSON.stringify(from[k]) !== JSON.stringify(to[k]));
   return { ...current, ...Object.fromEntries(changed.map((k) => [k, to[k]])) };
+}
+
+export function mapApproval(a: ApiApproval): Approval {
+  return {
+    id: a.id,
+    summary: a.summary,
+    detail: a.detail,
+    tier: a.tier as Approval["tier"],
+    device: a.device,
+    reason: a.reason,
+    requestedAt: a.requested_at,
+    expiresAt: a.expires_at,
+  };
+}
+
+export function mapDevice(d: ApiDevice): Device {
+  return { id: d.id, name: d.name, status: d.status, lastSeenAt: d.last_seen_at, pairedAt: d.paired_at, always: d.always };
 }
 
 export function mapNudgePrefs(p: ApiNudgePrefs): NudgePrefs {

@@ -1,77 +1,126 @@
 "use client";
 
-import { Check, Monitor, ShieldCheck, TimerOff, X } from "lucide-react";
+import { Check, CheckCheck, Monitor, ShieldCheck, TimerOff, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/primitives";
 import { EmptyState } from "@/components/ui/states";
 import { TierBadge } from "@/components/ui/tier-badge";
 import { useToast } from "@/components/ui/toast";
+import { mergeApprovals } from "@/lib/approvals";
 import { cn } from "@/lib/cn";
 import { actions } from "@/lib/data/actions";
 import type { Approval } from "@/lib/data/types";
 import { duration, spring } from "@/lib/motion";
 import { TIERS } from "@/lib/tiers";
+import { useFresh } from "@/lib/use-fresh";
 
-type Outcome = "approved" | "denied" | "expired";
+type Outcome = "approved" | "denied" | "expired" | "already";
 type Decided = Approval & { outcome: Outcome; alwaysAllow: boolean };
+type Lists = { pending: Approval[]; decided: Decided[] };
 
-/** Ticks once a second, starting from the server's clock so the first render matches. */
-function useNow(initial: number) {
+/** How often the page asks for new requests while someone looks at it. */
+const CHECK_EVERY_MS = 5_000;
+
+/** The server's clock, ticking once a second. The browser's own may be wrong. */
+function useServerNow(initial: number) {
   const [now, setNow] = useState(initial);
+  const offset = useRef({ of: 0, ms: 0 });
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
+    // Runs again when a kept page comes back, still with the old time: keep the offset then.
+    if (offset.current.of !== initial) offset.current = { of: initial, ms: initial - Date.now() };
+    const id = setInterval(() => setNow(Date.now() + offset.current.ms), 1000);
     return () => clearInterval(id);
-  }, []);
-  return now;
+  }, [initial]);
+  return { now, read: () => Date.now() + offset.current.ms };
 }
 
 const remainingMs = (a: Approval, now: number) => new Date(a.expiresAt).getTime() - now;
+const as = (a: Approval, outcome: Outcome, alwaysAllow = false): Decided => ({ ...a, outcome, alwaysAllow });
 
 export function ApprovalList({ initial, now: serverNow }: { initial: Approval[]; now: number }) {
-  const [pending, setPending] = useState(initial);
-  const [decided, setDecided] = useState<Decided[]>([]);
-  const now = useNow(serverNow);
+  const [{ pending, decided }, setLists] = useState<Lists>({ pending: initial, decided: [] });
+  const { now, read } = useServerNow(serverNow);
+  const checked = useRef(serverNow);
+  // Ids this page is answering or has answered: a list asked for before that must not bring them back.
+  const mine = useRef(new Set<string>());
   const toast = useToast();
 
-  const resolve = async (a: Approval, outcome: Exclude<Outcome, "expired">, alwaysAllow = false) => {
-    const before = { pending, decided };
-    setPending((list) => list.filter((x) => x.id !== a.id));
-    setDecided((list) => [{ ...a, outcome, alwaysAllow }, ...list]);
-    const res = await actions.decideApproval(a.id, outcome === "approved" ? "approve" : "deny", alwaysAllow);
-    if (!res.ok) {
-      setPending(before.pending);
-      setDecided(before.decided);
-      toast({ title: "Couldn't send your answer", description: "Check your connection and try again.", tone: "danger" });
-      return;
-    }
-    if (outcome === "approved") {
-      // No Undo: the action may already be running on the device.
-      toast({
-        title: "Approved",
-        description: `${a.summary} on ${a.device}.${alwaysAllow ? " BudByte won't ask again for this." : ""}`,
-      });
-    } else {
-      toast({
-        title: "Denied. BudByte won't do it.",
-        description: a.summary,
-        action: {
-          label: "Undo",
-          onClick: () => {
-            setDecided((list) => list.filter((x) => x.id !== a.id));
-            setPending((list) => (list.some((x) => x.id === a.id) ? list : [a, ...list]));
-          },
-        },
-      });
-    }
+  const take = (fresh: Approval[], at: number) => {
+    const last = checked.current;
+    checked.current = at;
+    setLists((lists) => {
+      const settled = new Set([...mine.current, ...lists.decided.map((d) => d.id)]);
+      const answering = lists.pending.filter((a) => settled.has(a.id));
+      const { waiting, answered } = mergeApprovals(
+        lists.pending.filter((a) => !settled.has(a.id)),
+        fresh.filter((a) => !settled.has(a.id)),
+        { now: at, checked: last },
+      );
+      return { pending: [...answering, ...waiting], decided: [...answered.map((a) => as(a, "already")), ...lists.decided] };
+    });
   };
+  useFresh(initial, (fresh) => take(fresh, serverNow));
 
-  const dismissExpired = (a: Approval) => {
-    setPending((list) => list.filter((x) => x.id !== a.id));
-    setDecided((list) => [{ ...a, outcome: "expired", alwaysAllow: false }, ...list]);
+  const check = useEffectEvent(async () => {
+    if (document.visibilityState !== "visible") return;
+    const res = await actions.waitingApprovals();
+    if (res.ok) take(res.approvals, read()); // a failed check just waits for the next one
+  });
+  useEffect(() => {
+    const now = () => void check();
+    const id = setInterval(now, CHECK_EVERY_MS);
+    window.addEventListener("focus", now);
+    document.addEventListener("visibilitychange", now);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("focus", now);
+      document.removeEventListener("visibilitychange", now);
+    };
+  }, []);
+
+  const drop = (a: Approval, row?: Decided) =>
+    setLists((lists) => ({
+      pending: lists.pending.filter((x) => x.id !== a.id),
+      decided: row ? [row, ...lists.decided.filter((x) => x.id !== a.id)] : lists.decided,
+    }));
+
+  /** Sends the answer. Returns what to say on the card when the question stays open. */
+  const answer = async (a: Approval, approve: boolean, always: boolean): Promise<string | null> => {
+    mine.current.add(a.id);
+    const res = await actions.decideApproval(a.id, approve, always);
+    if (!res.ok) {
+      if (res.gone) {
+        drop(a);
+        toast({ title: a.summary, description: res.error, tone: "danger" });
+        return null;
+      }
+      mine.current.delete(a.id);
+      return res.error;
+    }
+    switch (res.status) {
+      case "approved":
+        drop(a, as(a, "approved", always));
+        toast({
+          title: "Approved",
+          description: `${a.summary}.${always ? " BudByte won't ask again for this." : ""}`,
+        });
+        return null;
+      case "denied":
+        drop(a, as(a, "denied"));
+        toast({ title: "Denied. BudByte won't do it.", description: a.summary });
+        return null;
+      case "already":
+      case "expired":
+        drop(a, as(a, res.status));
+        return null;
+      default: // the PC is offline, paused or removed
+        mine.current.delete(a.id);
+        return res.message;
+    }
   };
 
   const waiting = pending.filter((a) => remainingMs(a, now) > 0).length;
@@ -90,7 +139,7 @@ export function ApprovalList({ initial, now: serverNow }: { initial: Approval[];
 
         {pending.length === 0 ? (
           <EmptyState icon={ShieldCheck} title="Nothing waiting for you">
-            BudByte can&apos;t act on your computer yet. When it can, every request shows up here and on Telegram first.
+            Ask BudByte to do something on your PC, in Chat or on Telegram. The request shows up in both places.
           </EmptyState>
         ) : (
           <ul className="flex flex-col gap-4">
@@ -104,7 +153,7 @@ export function ApprovalList({ initial, now: serverNow }: { initial: Approval[];
                   exit={{ opacity: 0, scale: 0.96, transition: { duration: duration.base } }}
                   transition={spring.gentle}
                 >
-                  <ApprovalCard approval={a} now={now} onResolve={resolve} onDismiss={dismissExpired} />
+                  <ApprovalCard approval={a} now={now} onAnswer={answer} onDismiss={drop} />
                 </motion.li>
               ))}
             </AnimatePresence>
@@ -171,6 +220,13 @@ function OutcomeChip({ outcome }: { outcome: Outcome }) {
         Denied
       </Chip>
     );
+  if (outcome === "already")
+    return (
+      <Chip>
+        <CheckCheck aria-hidden="true" />
+        Already answered
+      </Chip>
+    );
   return (
     <Chip>
       <TimerOff aria-hidden="true" />
@@ -187,15 +243,17 @@ function formatClock(ms: number) {
 function ApprovalCard({
   approval: a,
   now,
-  onResolve,
+  onAnswer,
   onDismiss,
 }: {
   approval: Approval;
   now: number;
-  onResolve: (a: Approval, outcome: "approved" | "denied", alwaysAllow?: boolean) => void;
+  onAnswer: (a: Approval, approve: boolean, always: boolean) => Promise<string | null>;
   onDismiss: (a: Approval) => void;
 }) {
   const [alwaysAllow, setAlwaysAllow] = useState(false);
+  const [sending, setSending] = useState<"approve" | "deny" | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const checkboxId = useId();
   const titleId = useId();
   const left = remainingMs(a, now);
@@ -203,6 +261,13 @@ function ApprovalCard({
   const expired = left <= 0;
   const urgent = !expired && left < 2 * 60_000;
   const minutes = Math.max(1, Math.ceil(left / 60_000));
+
+  const send = async (approve: boolean) => {
+    setSending(approve ? "approve" : "deny");
+    setProblem(null);
+    setProblem(await onAnswer(a, approve, approve && alwaysAllow));
+    setSending(null);
+  };
 
   return (
     <article
@@ -267,6 +332,12 @@ function ApprovalCard({
         <dd>{a.reason}</dd>
       </dl>
 
+      {problem && !expired && (
+        <p role="alert" className="mt-4 text-[0.9375rem] text-danger">
+          {problem}
+        </p>
+      )}
+
       {expired ? (
         <div className="mt-5 flex flex-wrap items-center gap-2">
           <p className="mr-auto text-fg-muted">This request timed out, so BudByte didn&apos;t do it.</p>
@@ -279,13 +350,13 @@ function ApprovalCard({
         </div>
       ) : (
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <Button onClick={() => onResolve(a, "approved", alwaysAllow)}>
+          <Button onClick={() => void send(true)} disabled={sending !== null}>
             <Check aria-hidden="true" />
-            Approve
+            {sending === "approve" ? "Approving…" : "Approve"}
           </Button>
-          <Button variant="secondary" onClick={() => onResolve(a, "denied")}>
+          <Button variant="secondary" onClick={() => void send(false)} disabled={sending !== null}>
             <X aria-hidden="true" />
-            Deny
+            {sending === "deny" ? "Denying…" : "Deny"}
           </Button>
           {a.tier === 1 && (
             <label htmlFor={checkboxId} className="flex min-h-11 cursor-pointer items-center gap-2 text-[0.9375rem]">

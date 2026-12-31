@@ -310,8 +310,12 @@ def pc_line(pc: Device, *, online: bool) -> str:
 _GRANTS = {"lock": "lock", "volume": "volume", "media": "music keys"}
 
 
+def grant_name(grant: DesktopGrant) -> str:
+    return _GRANTS.get(grant.kind) or f"open {grant.target}"
+
+
 def always_allowed(grants: Sequence[DesktopGrant]) -> str:
-    return "Always allowed: " + ", ".join(_GRANTS.get(g.kind) or f"open {g.target}" for g in grants)
+    return "Always allowed: " + ", ".join(grant_name(g) for g in grants)
 
 
 def pc_help() -> str:

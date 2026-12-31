@@ -704,6 +704,13 @@
       },
       "DeviceOut": {
         "properties": {
+          "always": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Always",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -745,7 +752,8 @@
           "name",
           "status",
           "last_seen_at",
-          "paired_at"
+          "paired_at",
+          "always"
         ],
         "title": "DeviceOut",
         "type": "object"
@@ -2907,6 +2915,43 @@
           }
         },
         "summary": "Change Device",
+        "tags": [
+          "devices"
+        ]
+      }
+    },
+    "/devices/{device_id}/always": {
+      "delete": {
+        "description": "Take back every \"Always allow\" on this PC.",
+        "operationId": "ask_every_time_devices__device_id__always_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask Every Time",
         "tags": [
           "devices"
         ]

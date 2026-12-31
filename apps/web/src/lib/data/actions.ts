@@ -1,8 +1,8 @@
 /**
  * Mutations, called from client components after an optimistic update.
  * Everything goes to the API through the same-origin /api/* rewrite (chat: lib/chat-stream.ts, sign-in:
- * lib/telegram-login.ts), except approvals, devices and email sign-in: those are
- * preview, resolve after a short delay and change nothing on a server.
+ * lib/telegram-login.ts), except email sign-in: that is a preview, resolves after a short delay and
+ * changes nothing on a server.
  * Every function returns { ok } so callers can roll back on failure.
  */
 import type { components } from "@budbyte/api-client";
@@ -10,22 +10,27 @@ import type { components } from "@budbyte/api-client";
 import { changesBetween, type Editable } from "../todos";
 import { memoryError, type Subject } from "./errors";
 import {
+  type ApiApproval,
   type ApiCommitment,
+  type ApiDevice,
   type ApiMemory,
   type ApiNudgePrefs,
   type ApiProfile,
   applyEdits,
+  mapApproval,
   mapCommitment,
+  mapDevice,
   mapMemory,
   mapNudgePrefs,
   mapProfile,
   toApiNudgePrefs,
 } from "./map";
-import type { Commitment, Memory, MemoryKind, NudgePrefs, Profile } from "./types";
+import type { Approval, Commitment, Device, Memory, MemoryKind, NudgePrefs, Profile } from "./types";
 
 export type Result = { ok: true } | { ok: false; error: string };
 type Fail = { ok: false; error: string; gone?: boolean };
 type ApiPatched = components["schemas"]["CommitmentPatched"];
+type ApprovalResult = components["schemas"]["ApprovalResult"];
 /**
  * `todo` is null when nothing needed saving. `following` is a repeating to-do's next one. A failure
  * after an earlier step went through carries that step's `todo`: that is what the server has now.
@@ -141,7 +146,16 @@ export const actions = {
     const r = await request("POST", `${base}/apply`, "proposal");
     return r.ok ? { ok: true, profile: mapProfile((await r.res.json()) as ApiProfile) } : r;
   },
-  decideApproval: (_id: string, _decision: "approve" | "deny", _alwaysAllow = false) => delay(500),
+  /** The requests waiting right now. */
+  async waitingApprovals(): Promise<{ ok: true; approvals: Approval[] } | Fail> {
+    const r = await request("GET", "/approvals", "approval");
+    return r.ok ? { ok: true, approvals: ((await r.res.json()) as ApiApproval[]).map(mapApproval) } : r;
+  },
+  /** `status` says what became of it: someone may have answered on Telegram first, or the PC went offline. */
+  async decideApproval(id: string, approve: boolean, always: boolean): Promise<({ ok: true } & ApprovalResult) | Fail> {
+    const r = await request("POST", `/approvals/${encodeURIComponent(id)}`, "approval", { approve, always });
+    return r.ok ? { ok: true, ...((await r.res.json()) as ApprovalResult) } : r;
+  },
   /**
    * Save what changed between `from` and `to` on top of the settings as they are now: a pause or tone
    * set on Telegram meanwhile must survive. Returns what was saved.
@@ -219,8 +233,30 @@ export const actions = {
       return { ok: false, error: NO_NETWORK, unsure: true };
     }
   },
-  setDevicePaused: (_deviceId: string, _paused: boolean) => delay(),
-  removeDevice: (_deviceId: string) => delay(),
+  async setDevicePaused(id: string, paused: boolean): Promise<{ ok: true; device: Device } | Fail> {
+    const r = await request("PATCH", `/devices/${encodeURIComponent(id)}`, "device", { paused });
+    return r.ok ? { ok: true, device: mapDevice((await r.res.json()) as ApiDevice) } : r;
+  },
+  /** Already gone counts as done. */
+  async removeDevice(id: string): Promise<Result> {
+    const r = await request("DELETE", `/devices/${encodeURIComponent(id)}`, "device");
+    return r.ok || r.gone ? { ok: true } : r;
+  },
+  /** Take back every "Always allow" on this PC. */
+  async askEveryTime(id: string): Promise<Result> {
+    const r = await request("DELETE", `/devices/${encodeURIComponent(id)}/always`, "device");
+    return r.ok ? { ok: true } : r;
+  },
+  /** First half of pairing: the code names a PC, which shows one of `options`. */
+  async claimPairing(code: string): Promise<{ ok: true; name: string; options: string[] } | Fail> {
+    const r = await request("POST", "/devices/pair", "pairing", { code });
+    return r.ok ? { ok: true, ...((await r.res.json()) as components["schemas"]["PairClaimed"]) } : r;
+  },
+  /** Second half. There is one try: a wrong number uses up the code. */
+  async confirmPairing(code: string, number: string): Promise<{ ok: true; device: Device } | Fail> {
+    const r = await request("POST", "/devices/pair/confirm", "pairing", { code, number });
+    return r.ok ? { ok: true, device: mapDevice((await r.res.json()) as ApiDevice) } : r;
+  },
   /** Email magic link (feature-flagged off: NEXT_PUBLIC_EMAIL_LOGIN). Still preview-only. */
   requestSignInLink: (_email: string) => delay(900),
 };

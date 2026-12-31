@@ -138,8 +138,11 @@ export interface Device {
   id: string;
   name: string;
   status: "online" | "offline" | "paused";
-  lastSeenAt: ISODate;
+  /** null until it connects for the first time. */
+  lastSeenAt: ISODate | null;
   pairedAt: ISODate;
+  /** What runs on it without asking ("Always allow"). */
+  always: string[];
 }
 
 // TODO(gen): the Phase 2 types below mirror the spec (Auth API, Quota and BYOK, Chat API).
@@ -219,7 +222,8 @@ export interface SettingsData {
   providers: Provider[];
   usage: Usage;
   nudges: NudgePrefs;
-  devices: Device[];
+  /** null when this account can't control a PC. */
+  devices: Device[] | null;
 }
 
 /**
@@ -264,7 +268,8 @@ export interface ActivityData {
 
 export interface ApprovalsData {
   now: number;
-  approvals: Approval[];
+  /** null when this account can't control a PC. */
+  approvals: Approval[] | null;
 }
 
 export interface TodosData {

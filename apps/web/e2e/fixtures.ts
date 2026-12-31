@@ -23,6 +23,16 @@ export interface MockEpisode {
   channels: string[];
 }
 
+export interface MockApproval {
+  id: string;
+  summary?: string;
+  detail?: string;
+  tier?: number;
+  device?: string;
+  reason?: string;
+  expires_at?: string;
+}
+
 export interface MockControls {
   /** Session token of this test; the mock API keeps its state (keys, usage, chat) per token. */
   token: string;
@@ -63,6 +73,18 @@ export interface MockControls {
     activity?: unknown[];
     /** Every to-do and nudge settings change answers 500. */
     failTodoWrites?: boolean;
+    /** The PCs, in the API's shape. */
+    devices?: unknown[];
+    /** Requests waiting for an answer. Unnamed fields get a default. */
+    approvals?: MockApproval[];
+    /** Asked for "somewhere else", such as on Telegram. */
+    addApprovals?: MockApproval[];
+    /** Request ids answered elsewhere. */
+    answered?: string[];
+    /** false: the account may not control a PC. */
+    pcControl?: boolean;
+    /** Every change to a PC or a request answers 500. */
+    failPcWrites?: boolean;
     failExport?: boolean;
     busyDelete?: boolean;
     /** The nudge settings, in the API's shape. */
