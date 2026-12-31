@@ -19,6 +19,7 @@ from budbyte_api.auth.origin import OriginCheckMiddleware
 from budbyte_api.chat.factory import build_chat_service
 from budbyte_api.chat.service import ChatService
 from budbyte_api.db import make_engine
+from budbyte_api.desktop.policy import signing_key
 from budbyte_api.llm.factory import build_gateway
 from budbyte_api.llm.gateway import Gateway
 from budbyte_api.logging import configure_logging
@@ -31,6 +32,7 @@ from budbyte_api.routes import activity as activity_routes
 from budbyte_api.routes import auth, health, telegram
 from budbyte_api.routes import chat as chat_routes
 from budbyte_api.routes import commitments as commitment_routes
+from budbyte_api.routes import devices as device_routes
 from budbyte_api.routes import episodes as episode_routes
 from budbyte_api.routes import internal as internal_routes
 from budbyte_api.routes import memory as memory_routes
@@ -72,6 +74,7 @@ def create_app(
         configure_logging(settings.log_level, json=settings.environment != "development")
         init_sentry(settings)
 
+        app.state.desktop_key = signing_key(settings)
         keys = RedisKeys(settings.redis_key_prefix)
         own_redis = redis is None
         r = redis or redis_from_url(secret(settings.redis_url) or "")
@@ -160,6 +163,7 @@ def create_app(
     app.include_router(episode_routes.router)
     app.include_router(commitment_routes.router)
     app.include_router(activity_routes.router)
+    app.include_router(device_routes.router)
     app.include_router(auth.router)
     app.include_router(account_routes.router)
     app.include_router(chat_routes.router)

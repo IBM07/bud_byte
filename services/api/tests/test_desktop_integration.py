@@ -8,18 +8,23 @@ import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
+import fakeredis
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from budbyte_api.db import make_engine, session_factory
-from budbyte_api.desktop import store
+from budbyte_api.desktop import presence, store
+from budbyte_api.desktop.service import Asked, Started
 from budbyte_api.migrate import run_migrations
-from budbyte_api.models import DesktopAction, Device
-from budbyte_protocol.actions import FindFile, Lock, OpenSite
+from budbyte_api.models import DesktopAction, Device, User
+from budbyte_api.redis_keys import RedisKeys
+from budbyte_api.routes.devices import desktop_service
+from budbyte_protocol.actions import FindFile, Lock, OpenSite, Volume
 
 DB_URL = os.environ.get("BUDBYTE_TEST_DATABASE_URL")
 pytestmark = [
@@ -148,6 +153,30 @@ async def test_a_grant_is_for_one_thing_on_one_pc(env: Env) -> None:
         assert not await store.granted(db, env.other, env.device, OpenSite(name="budbyte"))
         await store.revoke(db, env.user, env.device, SOON)
         assert not await store.granted(db, env.user, env.device, OpenSite(name="budbyte"))
+
+
+async def test_the_service_as_the_routes_build_it(env: Env) -> None:
+    redis, keys = fakeredis.FakeAsyncRedis(decode_responses=True), RedisKeys("t:")
+    settings = SimpleNamespace(desktop_access="all")
+    state = SimpleNamespace(engine=env.engine, redis=redis, keys=keys, settings=settings)
+    request: Any = SimpleNamespace(app=SimpleNamespace(state=state))
+    desk = desktop_service(request)
+    async with env.sessions() as db:
+        user, pc = await db.get(User, env.user), await db.get(Device, env.device)
+    assert user is not None
+    assert pc is not None
+    await presence.set_online(redis, keys, pc.id)
+    how: dict[str, Any] = {"channel": "web", "reason": "mute it", "chat_id": None}
+    asked = await desk.request(user, pc, Volume(op="mute"), **how)
+    assert isinstance(asked, Asked)
+    first = await desk.decide(env.user, asked.action.id, approve=True, always=True, via="web")
+    again = await desk.decide(env.user, asked.action.id, approve=True, always=True, via="web")
+    assert (first.status, again.status) == ("approved", "already")
+    assert isinstance(await desk.request(user, pc, Volume(op="mute"), **how), Started)
+    no = await desk.request(user, pc, Lock(), **how)
+    assert isinstance(no, Asked)
+    denied = await desk.decide(env.user, no.action.id, approve=False, always=False, via="web")
+    assert denied.status == "denied"
 
 
 async def test_deleting_the_user_takes_it_all(env: Env) -> None:

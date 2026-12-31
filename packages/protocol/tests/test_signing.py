@@ -17,6 +17,7 @@ from budbyte_protocol.signing import (
     WrongDeviceError,
     challenge_text,
     open_order,
+    pair_text,
     private_key_from_text,
     private_key_to_text,
     proves,
@@ -102,3 +103,8 @@ def test_a_proof_can_never_pass_as_an_order() -> None:
             device_id=PC,
             now=NOW,
         )
+
+
+def test_a_pairing_proof_is_only_that() -> None:
+    assert pair_text("ABCD-EFGH") == "budbyte-pair-v1:ABCDEFGH"
+    assert pair_text(" abcd efgh ") == pair_text("ABCD-EFGH")  # typed or shown, the same code

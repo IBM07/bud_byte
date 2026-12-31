@@ -21,6 +21,7 @@ from budbyte_protocol.actions import Action
 
 _ORDER = "budbyte-order-v1:"
 _CHALLENGE = "budbyte-connect-v1:"
+_PAIR = "budbyte-pair-v1:"
 
 
 class OrderError(Exception):
@@ -70,6 +71,15 @@ def proves(key: Ed25519PublicKey, text: str, signature: str) -> bool:
 
 def challenge_text(device_id: UUID, nonce: str) -> str:
     return f"{_CHALLENGE}{device_id}:{nonce}"
+
+
+def plain_code(code: str) -> str:
+    """A pairing code as compared: however it was typed, with or without the dash."""
+    return "".join(c for c in code.upper() if c.isalnum())
+
+
+def pair_text(code: str) -> str:
+    return _PAIR + plain_code(code)
 
 
 def sign_order(key: Ed25519PrivateKey, order: Order) -> SignedOrder:

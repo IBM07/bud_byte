@@ -84,11 +84,11 @@
   - `replies.py`: one function per outcome, each returning plain text
   - Routes: `POST /device/pair/start`, `POST /device/pair/status`, `POST /devices/pair` (code), `POST /devices/pair/confirm` (code, number), `GET /devices`, `PATCH /devices/{id}` (paused), `DELETE /devices/{id}`, `GET /approvals`, `POST /approvals/{id}` (approve, always)
 
-- [ ] **Step 1: Failing pairing tests:** the raw code is never in Redis; the wrong number ends the request; a code works once and expires after 600 s; only the PC that started it, proven by its key, can collect the result; more than 10 starts per IP in 10 minutes gives 429; a non-admin gets 403 while access is `admin`.
-- [ ] **Step 2: Failing service tests:** T0 starts at once; T1 asks, and starts at once with a grant; `always` is ignored above T1; an offline or paused PC is refused before asking; the 61st action in an hour is refused; an approved order not picked up in 60 s becomes `expired` and the reply says it didn't run.
-- [ ] **Step 3:** Implement, following `auth/codes.py` for single use. Without `device_signing_key` every desktop route answers 503 and the rest of the app works.
-- [ ] **Step 4:** `uv run pytest services/api/tests -q -k desktop` passes, then `just gen`.
-- [ ] **Step 5:** Commit `feat(desktop): pairing, approvals and policy`.
+- [x] **Step 1: Failing pairing tests:** the raw code is never in Redis; the wrong number ends the request; a code works once and expires after 600 s; only the PC that started it, proven by its key, can collect the result; more than 10 starts per IP in 10 minutes gives 429; a non-admin gets 403 while access is `admin`.
+- [x] **Step 2: Failing service tests:** T0 starts at once; T1 asks, and starts at once with a grant; `always` is ignored above T1; an offline or paused PC is refused before asking; the 61st action in an hour is refused; an approved order not picked up in 60 s becomes `expired` and the reply says it didn't run.
+- [x] **Step 3:** Implement, following `auth/codes.py` for single use. Without `device_signing_key` every desktop route answers 503 and the rest of the app works.
+- [x] **Step 4:** `uv run pytest services/api/tests -q -k desktop` passes, then `just gen`.
+- [x] **Step 5:** Commit `feat(desktop): pairing, approvals and policy`.
 
 ### Task 4: The connection (server)
 
