@@ -80,7 +80,7 @@ pc-build:
 
 # Offline evals from recorded cassettes (no keys, no network)
 eval:
-    uv run python -m evals.harness --mode replay --tasks route,injection,companion,extract_memory,extract_commitment,parse_commitment,where_was_i,profile_propose
+    uv run python -m evals.harness --mode replay --tasks route,injection,companion,extract_memory,extract_commitment,parse_commitment,where_was_i,profile_propose,desktop
 
 # Re-embed the recall bank and queries with the REAL Cloudflare model (uses quota; run on purpose)
 eval-embed:
@@ -92,5 +92,5 @@ eval-rerank:
 
 # Re-record cassettes with LIVE provider calls (manual; needs provider keys)
 eval-record:
-    uv run python -m evals.harness --mode record --tasks route,injection,companion,extract_memory,extract_commitment,parse_commitment,where_was_i,profile_propose
-    uv run python -m evals.harness --mode replay --tasks route,injection,companion,extract_memory,extract_commitment,parse_commitment,where_was_i,profile_propose --prune
+    uv run python -m evals.harness --mode record --tasks route,injection,companion,extract_memory,extract_commitment,parse_commitment,where_was_i,profile_propose,desktop
+    uv run python -m evals.harness --mode replay --tasks route,injection,companion,extract_memory,extract_commitment,parse_commitment,where_was_i,profile_propose,desktop --prune

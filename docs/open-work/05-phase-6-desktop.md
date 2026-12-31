@@ -3,7 +3,6 @@
 How it works: [../desktop/README.md](../desktop/README.md). Plan: [PR A](../../.scratch/phase-6-desktop/plan-pr-a.md).
 
 ## Before PR A is merged
-- [ ] **Owner:** record the `desktop` eval set again, about 40 AI calls (the first 50 are used up). The first recording scored 37 of 40; the prompt was fixed after that and 8 of 8 probes were right. Then add `desktop` back to the three lists in the `justfile` and commit the answers. Until then it is not checked in CI.
 - [ ] **Owner:** hand test on the dev bot and the real PC: pair, each action, deny, let one expire, always allow lock, pause from the phone, unplug the network in the middle, sleep and wake, remove the PC. Never tried for real yet: lock, media keys, opening apps, folders and sites, pairing from Telegram.
 - [ ] **Owner:** `BUDBYTE_DEVICE_SIGNING_KEY` on Render ([how](../services/render.md)).
 - [ ] **Owner:** GitGuardian incident 45409665 is a false alarm (folder names in `policy.py`): mark it in their dashboard.

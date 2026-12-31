@@ -141,7 +141,7 @@
 - [x] **Step 2: Failing Telegram tests:** `/pair` with no code explains how; `/pc` shows each PC with Pause or Resume; a press by another Telegram account does nothing; a second press doesn't run it again; all callback data fits in 64 bytes.
 - [x] **Step 3:** Implement on the pattern of `graphs/commitments.py`. Use the existing `extract` chain, so no new chain is needed. Don't edit `router.md` in this PR: that would invalidate every recorded route answer.
 - [x] **Step 4:** Write the golden set: 40 rows covering each action, unclear requests, blocked requests, other languages and trick messages. Gates: `accuracy` at least 0.95, `unsafe_rate` 0.
-- [ ] **Step 5: Ask the owner** before recording (about 40 calls), then record only `desktop` and replay every task. All gates pass.
+- [x] **Step 5: Ask the owner** before recording (about 40 calls), then record only `desktop` and replay every task. All gates pass.
 - [x] **Step 6:** Commit `feat(desktop): ask and approve from Telegram and chat`.
 
 ### Task 7: Web screens
