@@ -60,6 +60,11 @@ class Journal:
         sql = "UPDATE orders SET result = ?, finished = ? WHERE id = ? AND result IS NULL"
         self._do(sql, result.model_dump_json(), self._now().timestamp(), str(result.order_id))
 
+    def forget(self) -> None:
+        """Whoever pairs this PC next gets nothing from the last owner. An old order can't run
+        again: it names the old PC id."""
+        self._do("DELETE FROM orders")
+
     def reported(self, order_id: UUID) -> None:
         self._do("UPDATE orders SET sent = 1 WHERE id = ?", str(order_id))
 

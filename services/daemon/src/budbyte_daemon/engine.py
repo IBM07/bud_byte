@@ -202,6 +202,7 @@ class Engine:
         if identity is not None:
             self._keys.delete(identity.device_id)
         self.identities.forget()
+        self.journal.forget()
 
     def _forget_and_restart(self) -> None:
         self._forget()

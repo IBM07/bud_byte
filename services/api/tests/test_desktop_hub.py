@@ -189,6 +189,21 @@ async def test_a_silent_stranger_is_dropped(w: World, monkeypatch: pytest.Monkey
     assert await w.dial().code() == 4408
 
 
+async def test_our_own_slow_database_is_not_held_against_the_pc(
+    w: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(hub, "HANDSHAKE_SECONDS", 0.2)
+    active = w.store.active_device
+
+    async def asleep(*args: Any) -> Any:  # Neon wakes up
+        await asyncio.sleep(0.4)
+        return await active(*args)
+
+    monkeypatch.setattr(w.store, "active_device", asleep)
+    await w.connect()
+    await until(lambda: w.pc.last_seen_at == NOW)
+
+
 async def test_a_message_too_large_closes_the_line(w: World) -> None:
     socket = await w.connect()
     socket.say("x" * (MAX_MESSAGE_BYTES + 1))

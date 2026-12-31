@@ -19,6 +19,7 @@ from budbyte_daemon.engine import Engine, Status
 from budbyte_daemon.keys import MemoryKeys
 from budbyte_daemon.pairing import Identity, PairingError
 from budbyte_protocol.actions import action_kinds
+from budbyte_protocol.messages import Result
 from budbyte_protocol.signing import public_key_to_text
 
 WAIT = 5.0
@@ -169,9 +170,15 @@ async def test_unpairing_here_ends_the_line_and_forgets(w: World) -> None:
     identity = w.paired()
     async with Running(w.engine):
         await until(lambda: w.engine.status.state == "online")
+        order_id = uuid4()
+        w.engine.journal.begin(order_id, "find_file")
+        w.engine.journal.finish(Result(order_id=order_id, ok=True, code="ok"))
         w.engine.unpair()
         await until(lambda: w.engine.status.state == "unpaired")
         assert w.keys.load(identity.device_id) is None
+        # Whoever pairs this PC next must not get what it found for the last one.
+        assert w.engine.journal.to_report() == []
+        assert w.engine.journal.recent() == []
 
 
 async def test_a_lost_key_means_pairing_again(w: World) -> None:

@@ -112,6 +112,15 @@ async def _receive(ws: WebSocket) -> FromDevice:
         raise _CloseLine(BAD_MESSAGE) from None  # the error would quote what was said
 
 
+async def _receive_soon(ws: WebSocket) -> FromDevice:
+    """While connecting. Only the PC is timed, not our database: that may have to wake up first."""
+    try:
+        async with asyncio.timeout(HANDSHAKE_SECONDS):
+            return await _receive(ws)
+    except TimeoutError:
+        raise _CloseLine(TOO_SLOW) from None
+
+
 class Hub:
     def __init__(
         self,
@@ -180,11 +189,7 @@ class Hub:
     async def serve(self, ws: WebSocket) -> None:
         await ws.accept()
         try:
-            try:
-                async with asyncio.timeout(HANDSHAKE_SECONDS):
-                    line = await self._greet(ws)
-            except TimeoutError:
-                raise _CloseLine(TOO_SLOW) from None
+            line = await self._greet(ws)
             code = await self._keep(line)
         except _CloseLine as way_out:
             code = way_out.code
@@ -195,14 +200,14 @@ class Hub:
             await ws.close(code)
 
     async def _greet(self, ws: WebSocket) -> _Line:
-        hello = await _receive(ws)
+        hello = await _receive_soon(ws)
         if not isinstance(hello, Hello):
             raise _CloseLine(BAD_MESSAGE)
         if hello.protocol != PROTOCOL_VERSION:
             raise _CloseLine(OLD_VERSION)
         nonce = secrets.token_urlsafe(32)
         await ws.send_text(Challenge(nonce=nonce, at=self._now()).model_dump_json())
-        proof = await _receive(ws)
+        proof = await _receive_soon(ws)
         if not isinstance(proof, Proof):
             raise _CloseLine(BAD_MESSAGE)
         async with self._scope() as db:
@@ -214,7 +219,7 @@ class Hub:
             raise _CloseLine(BAD_PROOF)
         line = _Line(ws, device.id, device.user_id, device.name)
         while True:  # first what happened while it was away; its lists mean "ready"
-            message = await _receive(ws)
+            message = await _receive_soon(ws)
             await self._hear(line, message)
             if isinstance(message, Catalog):
                 return line
