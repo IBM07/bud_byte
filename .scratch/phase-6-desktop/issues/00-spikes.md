@@ -16,3 +16,11 @@ Needs the owner's OK before running: it uses their Chrome and their Claude plan.
 - [ ] Recording 60 s at 10 fps without sound: file size, CPU and package size for the recording library.
 
 ## Comments
+- 2026-12-31, first run (Claude Code 2.1.224, model `sonnet`, Brave). Chrome isn't running on this PC; the Claude extension is in Brave and Edge.
+  - **Works:** `claude -p --chrome` with the prompt on standard input, nobody at the keyboard. About 35 s and $0.21 (its own estimate) for 9 to 10 steps.
+  - **Must be shut out:** without `--strict-mcp-config` and `ENABLE_CLAUDEAI_MCP_SERVERS=false`, the job also loads the user's claude.ai connectors (mail, hosting and more, 225 tools). That one run used 585k tokens, estimated at $3.64. With both set, only browser tools are there.
+  - **The listed-sites limit fails in the user's own browser.** No built-in site rule: example.com opened freely. A hook that checks `navigate` blocked it when typed, but a click on a link went to github.com. Redirects have the same gap.
+  - **Alternative that held:** a separate browser profile behind a small local filter (`--proxy-server`, HTTPS to listed hosts only). It let budbyte.vercel.app through and blocked example.com and a bare IP address (1.1.1.1). Not tested yet: a signed-in profile with the extension, which also needs Claude's own addresses and each site's helper addresses on the list.
+  - **Tray program:** PyInstaller folder build is 35 MB, uses about 40 MB of memory, held its WebSocket and wasn't blocked when run on the PC that built it. A downloaded copy may still be.
+  - **Recording:** `mss` + `av`, 1920x1080, 10 fps: 0.21 MB for 20 s of a mostly still screen, 1.4% CPU, 222 MB memory. `av` adds about 80 MB to the install.
+  - **Not tested:** locked screen, Stop, saving a screenshot, Meet. They wait for the owner's choice about the separate profile.
