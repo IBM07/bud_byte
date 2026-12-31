@@ -19,6 +19,7 @@ from budbyte_api.chat.service import ChatService, TurnBusy
 from budbyte_api.commitments import store
 from budbyte_api.deps import Db
 from budbyte_api.graphs import TurnDelta
+from budbyte_api.graphs.app_reply import ABOUT_YOUR_DATA
 from budbyte_api.graphs.commitments import todo_action
 from budbyte_api.graphs.state import TodoAction, Turn
 from budbyte_api.llm.quota import RedisQuotaGuard
@@ -63,7 +64,14 @@ class TodoActionOut(BaseModel):
     due_kind: Literal["none", "date", "datetime"]
 
 
-ActionOut = Annotated[ForgetActionOut | TodoActionOut, Field(discriminator="type")]
+class OpenActionOut(BaseModel):
+    """A button that opens a page of the website. The client knows where each page is."""
+
+    type: Literal["open"]
+    page: Literal["settings_data"]
+
+
+ActionOut = Annotated[ForgetActionOut | TodoActionOut | OpenActionOut, Field(discriminator="type")]
 _ACTIONS: TypeAdapter[list[ActionOut]] = TypeAdapter(list[ActionOut])
 
 
@@ -103,6 +111,12 @@ class ErrorEvent(BaseModel):
     message: str
 
 
+def _page_links(text: str) -> list[dict[str, str]]:
+    """The page a reply of ours points to. Read from its text, not kept with the turn: older
+    answers get the button too, and a rollback never meets an action it doesn't know."""
+    return [{"type": "open", "page": "settings_data"}] if text in ABOUT_YOUR_DATA else []
+
+
 def _sse(event: str, data: BaseModel) -> str:
     return f"event: {event}\ndata: {data.model_dump_json()}\n\n"
 
@@ -133,7 +147,9 @@ async def _produce(
                             message_id=event.message_id,
                             tier=event.tier,
                             chips=[],
-                            actions=_ACTIONS.validate_python(event.actions),
+                            actions=_ACTIONS.validate_python(
+                                [*event.actions, *_page_links(event.text)]
+                            ),
                         ),
                     )
                 )
@@ -261,7 +277,13 @@ async def get_messages(
                 text=t["text"],
                 at=t["at"],
                 channel=t["channel"],
-                actions=_ACTIONS.validate_python([*kept[t["id"]], *added.get(t["id"], [])]),
+                actions=_ACTIONS.validate_python(
+                    [
+                        *kept[t["id"]],
+                        *added.get(t["id"], []),
+                        *(_page_links(t["text"]) if t["role"] == "buddy" else []),
+                    ]
+                ),
             )
             for t in turns
         ],

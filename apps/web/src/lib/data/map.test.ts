@@ -99,6 +99,13 @@ test("mapProfile with no proposal", () => {
   assert.equal(mapProfile({ ...profile, proposal: null }).proposal, null);
 });
 
+test("mapChatMessage turns an open action into a link, and skips a page it doesn't know", () => {
+  const base = { id: "1", role: "buddy" as const, text: "t", at: "2026-01-01T00:00:00Z", channel: "web" };
+  const links = (page: string) => mapChatMessage({ ...base, actions: [{ type: "open", page: page as "settings_data" }] }).links;
+  assert.equal(links("settings_data")?.[0].href, "/settings#data");
+  assert.equal(links("somewhere_new"), undefined);
+});
+
 test("mapChatMessage reads actions and defaults to none", () => {
   const base = { id: "b1", role: "buddy" as const, text: "Saved.", at: "2026-12-01T10:00:00Z", channel: "web" };
   assert.equal(mapChatMessage({ ...base, actions: [{ type: "forget", memory_id: "m9", label: "Sam likes tea", done: false }] }).actions?.[0].memoryId, "m9");

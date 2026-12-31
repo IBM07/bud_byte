@@ -1,7 +1,8 @@
 "use client";
 
-import { ArrowUp, Check, Clock, ListChecks, Pencil, Trash2 } from "lucide-react";
+import { ArrowRight, ArrowUp, Check, Clock, ListChecks, Pencil, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Popover } from "radix-ui";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -166,7 +167,7 @@ export function ChatThread({
         onDone: (d) => {
           setTier(d.tier);
           if (started) {
-            setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, chips: d.chips, ...(d.actions.length > 0 ? { actions: d.actions } : {}) } : x)));
+            setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, chips: d.chips, ...(d.actions.length > 0 ? { actions: d.actions } : {}), ...(d.links.length > 0 ? { links: d.links } : {}) } : x)));
             setFreshIds((f) => new Set(f).add(replyId));
           }
         },
@@ -387,6 +388,14 @@ function Message({
             ))}
           </ul>
         )}
+        {msg.links?.map((link) => (
+          <Button key={link.href} asChild variant="secondary" className="self-start">
+            <Link href={link.href}>
+              {link.label}
+              <ArrowRight aria-hidden="true" />
+            </Link>
+          </Button>
+        ))}
         <span className="text-[0.75rem] text-fg-muted">{meta}</span>
       </div>
     </motion.div>

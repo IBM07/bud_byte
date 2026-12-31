@@ -9,6 +9,7 @@ import type {
   Channel,
   ChatAction,
   ChatChip,
+  ChatLink,
   ChatMessage,
   Commitment,
   Episode,
@@ -23,7 +24,7 @@ type Schemas = components["schemas"];
 export type ApiMemory = Schemas["MemoryOut"];
 export type ApiProfile = Schemas["ProfileOut"];
 export type ApiEpisode = Schemas["EpisodeOut"];
-export type ApiAction = Schemas["ForgetActionOut"] | Schemas["TodoActionOut"];
+export type ApiAction = Schemas["ForgetActionOut"] | Schemas["TodoActionOut"] | Schemas["OpenActionOut"];
 export type ApiCommitment = Schemas["CommitmentOut"];
 export type ApiActivity = Schemas["ActivityOut"];
 export type ApiNudgePrefs = Required<Schemas["NudgePrefs"]>;
@@ -92,17 +93,23 @@ export function mapProfile(p: ApiProfile): Profile {
   };
 }
 
-/** What a reply carries: buttons to forget a memory, and chips for the to-dos it added. */
-export function mapActions(list: ApiAction[]): { actions: ChatAction[]; chips: ChatChip[] } {
+/** Pages a reply can point to. The server names the page; the address and the words are ours. */
+const PAGES: Record<Schemas["OpenActionOut"]["page"], ChatLink> = {
+  settings_data: { href: "/settings#data", label: "Open Your data in Settings" },
+};
+
+/** What a reply carries: buttons to forget a memory, chips for the to-dos it added, links to pages. */
+export function mapActions(list: ApiAction[]): { actions: ChatAction[]; chips: ChatChip[]; links: ChatLink[] } {
+  const links: ChatLink[] = [];
   const actions: ChatAction[] = [];
   const chips: ChatChip[] = [];
   for (const a of list) {
     if (a.type === "forget") actions.push({ type: "forget", memoryId: a.memory_id, label: a.label, done: a.done ?? false });
     else if (a.type === "todo") {
       chips.push({ type: "commitment", id: a.commitment_id, label: a.label, dueAt: moment(a.due_at), dueKind: a.due_kind });
-    }
+    } else if (a.type === "open" && Object.hasOwn(PAGES, a.page)) links.push(PAGES[a.page]);
   }
-  return { actions, chips };
+  return { actions, chips, links };
 }
 
 /** One spelling for a moment, so unchanged times compare equal ("…:00Z" and "…:00.000Z"). */
@@ -167,15 +174,16 @@ export function toApiNudgePrefs(p: NudgePrefs): ApiNudgePrefs {
   };
 }
 
-/** Same as the wire format except `actions` become buttons and chips, absent when empty. */
+/** Same as the wire format except `actions` become buttons, chips and links, absent when empty. */
 export function mapChatMessage(m: ApiChatMessage): ChatMessage {
   const { actions: raw, channel, ...rest } = m;
-  const { actions, chips } = mapActions(raw ?? []);
+  const { actions, chips, links } = mapActions(raw ?? []);
   return {
     ...rest,
     channel: asChannel(channel),
     ...(actions.length > 0 ? { actions } : {}),
     ...(chips.length > 0 ? { chips } : {}),
+    ...(links.length > 0 ? { links } : {}),
   };
 }
 
