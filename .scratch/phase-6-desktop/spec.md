@@ -67,6 +67,8 @@ BudByte:  Sent ✅  + the file
 - Limits per user: 60 actions an hour, 500 MB a day. File names, prompts and contents are never logged by the server; Activity keeps a short summary.
 
 ### Browser jobs (only if the test in step 0 passes)
+- **Changed 2026-12-31 (owner), after the first test:** jobs run in a **separate BudByte browser profile**, not the everyday browser. Its traffic goes through a small filter in the PC program that only lets listed sites through. The user installs the Claude extension there once and signs in only to what jobs need. A rule inside Claude Code alone let a link click leave the list ([ticket 00](issues/00-spikes.md)). Still to test in PR C: the signed-in profile, locked screen, Stop, screenshots, Meet.
+- The job must not load the user's claude.ai connectors (`--strict-mcp-config`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`).
 - The PC starts the installed Claude Code with `--chrome` in an empty folder, with only the browser tools, the listed sites, a time limit and a turn limit. The prompt goes in through standard input, never the command line.
 - The approval shows your exact words, the sites and the time limit. Progress, screenshots and the result come to Telegram, with a **Stop** button.
 - Google Meet is a ready-made browser job that creates a meeting and sends you the link. Sharing the screen in Meet is **not promised**: Chrome's own share window may be out of the extension's reach.
