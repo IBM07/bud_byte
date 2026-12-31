@@ -5,7 +5,7 @@
 // TODO(gen): replace with @budbyte/api-client types once the client is regenerated.
 import { fetchHistory } from "@/lib/chat-refresh";
 import { type ApiAction, mapActions } from "@/lib/data/map";
-import type { ChatAction, ChatChip, ChatMessage, LlmTier } from "@/lib/data/types";
+import type { ChatAction, ChatChip, ChatLink, ChatMessage, LlmTier } from "@/lib/data/types";
 
 export type ChatErrorCode = "busy" | "quota" | "providers_down" | "internal" | "unauthorized" | "network";
 
@@ -14,6 +14,7 @@ export interface ChatDone {
   tier: LlmTier;
   chips: ChatChip[];
   actions: ChatAction[];
+  links: ChatLink[];
 }
 
 export interface ChatHandlers {

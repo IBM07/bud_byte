@@ -27,6 +27,7 @@
 //   state commitments / activity: replace the seeded ones (snake_case, as the API returns them)
 //   state failTodoWrites: true  every to-do and nudge settings change answers 500
 //   chat text "remind me to <x>" adds a to-do under the reply; "I'll <x>" adds one shortly after the reply
+//   chat text "export my data" answers with an "open" action to Settings, Your data
 //   chat text "remember <x>" saves a memory and answers with a "forget" action under the reply
 import crypto from "node:crypto";
 import http from "node:http";
@@ -352,6 +353,7 @@ async function chat(req, res, state) {
   const todo = /remind me to (.+)/i.exec(text);
   const remember = /^remember (?:that )?(.+)/i.exec(text);
   const actions = [];
+  if (/^export my data/i.test(text)) actions.push({ type: "open", page: "settings_data" });
   if (remember) {
     const memory = {
       id: `mem-${state.nextId++}`,
@@ -375,7 +377,7 @@ async function chat(req, res, state) {
   // Like the API: the history looks to-dos up as they are now, so a chip follows its to-do.
   let todoIds = todo ? [addTodo(todo[1])] : [];
   actions.push(...todoActions(state, todoIds));
-  state.messages.push({ id, role: "buddy", text: reply, at: serverAt(), channel: "web", actions: actions.filter((a) => a.type === "forget"), todoIds });
+  state.messages.push({ id, role: "buddy", text: reply, at: serverAt(), channel: "web", actions: actions.filter((a) => a.type !== "todo"), todoIds });
   if (cut) return res.end(); // the browser lost the stream after one token; the server finished the turn
   state.creditsUsed += 1;
   sse(res, "done", { message_id: id, tier: state.tier, chips: [], actions });

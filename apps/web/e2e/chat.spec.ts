@@ -59,6 +59,28 @@ test.describe("Chat", () => {
     await expect(page.getByRole("main").getByText("Buy oat milk and tea")).toHaveCount(0);
   });
 
+  for (const size of [{ width: 1280, height: 720 }, { width: 390, height: 780 }]) {
+    test(`the export answer has a button straight to Your data, also after a reload (${size.width}px)`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.goto("/chat");
+      const input = page.getByLabel("Message BudByte");
+      await input.fill("export my data");
+      await input.press("Enter");
+      const link = page.getByRole("link", { name: "Open Your data in Settings" });
+      await expect(link).toBeVisible();
+      await page.reload();
+      await link.click();
+      await expect(page).toHaveURL(/\/settings#data$/);
+      await expect(page.getByRole("heading", { name: "Your data" })).toBeInViewport();
+      await expect(page.getByRole("button", { name: "Export my data" })).toBeInViewport();
+      // Again, now that Next keeps the visited page.
+      await page.goBack();
+      await expect(link).toBeVisible();
+      await link.click();
+      await expect(page.getByRole("button", { name: "Export my data" })).toBeInViewport();
+    });
+  }
+
   test("the newest message is never hidden behind the typing box", async ({ page, mock }) => {
     const now = Date.now();
     const many = Array.from({ length: 30 }, (_, i) => ({

@@ -12,6 +12,7 @@ import { DevicesSection } from "./devices-section";
 import { NudgesSection } from "./nudges-section";
 import { ProvidersSection } from "./providers-section";
 import { SettingsSection } from "./section";
+import { ScrollToSection } from "./scroll-to-section";
 import { SignOutButton } from "./sign-out-button";
 import { UsageSection } from "./usage-section";
 
@@ -101,6 +102,7 @@ async function SettingsContent() {
       <NudgesSection initial={s.nudges} timeZone={s.me.timezone} now={s.now} />
       <DevicesSection initial={s.devices} now={s.now} />
       <DataSection />
+      <ScrollToSection />
     </div>
   );
 }

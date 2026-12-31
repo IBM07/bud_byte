@@ -818,6 +818,22 @@ export interface components {
              */
             tone: "gentle" | "direct" | "playful";
         };
+        /**
+         * OpenActionOut
+         * @description A button that opens a page of the website. The client knows where each page is.
+         */
+        OpenActionOut: {
+            /**
+             * Page
+             * @constant
+             */
+            page: "settings_data";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "open";
+        };
         /** ProfileIn */
         ProfileIn: {
             /** Markdown */
@@ -986,7 +1002,7 @@ export interface components {
              * Actions
              * @default []
              */
-            actions: (components["schemas"]["ForgetActionOut"] | components["schemas"]["TodoActionOut"])[];
+            actions: (components["schemas"]["ForgetActionOut"] | components["schemas"]["TodoActionOut"] | components["schemas"]["OpenActionOut"])[];
             /** At */
             at: string;
             /** Channel */

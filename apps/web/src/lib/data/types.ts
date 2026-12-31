@@ -114,6 +114,12 @@ export interface ChatAction {
   done: boolean;
 }
 
+/** A button under a buddy reply that opens a page of the app. */
+export interface ChatLink {
+  href: string;
+  label: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "buddy";
@@ -124,6 +130,8 @@ export interface ChatMessage {
   actions?: ChatAction[];
   /** What BudByte captured from this message; editable in the UI. */
   chips?: ChatChip[];
+  /** Pages the reply points to. */
+  links?: ChatLink[];
 }
 
 export interface Device {

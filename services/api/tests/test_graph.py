@@ -20,6 +20,7 @@ from budbyte_api.graphs import (
     history,
     run_turn,
 )
+from budbyte_api.graphs.app_reply import EXPORT_WEB
 from budbyte_api.graphs.companion import (
     APOLOGY_TEMPLATE,
     NOT_YET_BUILT,
@@ -164,7 +165,7 @@ async def test_a_question_about_the_app_is_answered_by_code() -> None:
     done = events[-1]
     assert isinstance(done, TurnDone)
     assert gw.requests == []  # live issue 32: the model said "coming soon"
-    assert "Your data" in done.text
+    assert done.text == EXPORT_WEB  # word for word: the link under it depends on that
     assert events[:-1] == [TurnDelta(done.text)]
     assert done.todos_handled  # nothing in it to remember or to add
     assert not done.other_facts

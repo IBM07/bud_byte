@@ -2,7 +2,7 @@
 
 Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budbyte.vercel.app`, @prod_budbyte_bot). Most important first. Last updated: 2026-12-31.
 
-**32, 33 and 34 are live since 2026-12-31, 1:45 am IST (PR #25, `4c3f327`), and the owner checked them the same day: they work.** 31 happened again on 2026-12-31 and the owner reopened it: fixed on `fix/remember-31`, not deployed. 8 has a live fix that still needs watching. The 15 fixes from PR #24 (`2b46ef1`) are live since 2026-12-29, 10:55 pm IST; the table says which ones were checked live.
+**32, 33 and 34 are live since 2026-12-31, 1:45 am IST (PR #25, `4c3f327`), and the owner checked them the same day: they work.** 31 happened again on 2026-12-31 and the owner reopened it: live since 2026-12-31, 11:47 am IST (PR #26, `f973e14`), not checked by the owner yet. 8 has a live fix that still needs watching. The 15 fixes from PR #24 (`2b46ef1`) are live since 2026-12-29, 10:55 pm IST; the table says which ones were checked live.
 
 **Plans:** round 2 [.scratch/live-fixes-2/plan.md](../../.scratch/live-fixes-2/plan.md), round 3 [.scratch/live-fixes-3/plan.md](../../.scratch/live-fixes-3/plan.md).
 
@@ -10,7 +10,7 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 
 | # | Issue | How bad | Status |
 |---|---|---|---|
-| 31 | "Remember my X" can answer "I haven't saved anything yet", and a "yes" or "get it done" saves nothing | High: remembering is what BudByte is for | Fixed on `fix/remember-31`, not deployed |
+| 31 | "Remember my X" can answer "I haven't saved anything yet", and a "yes" or "get it done" saves nothing | High: remembering is what BudByte is for | Live, not checked yet |
 | 32 | Typing `/export` in the web chat gets "Exporting is coming soon" | Medium: it exists, so the answer is false | Live, checked 2026-12-31 |
 | 33 | The Memory page doesn't show a new memory until you reload | Medium: it looks as if nothing was saved | Live, checked 2026-12-31 |
 | 34 | "Alright forget this" isn't understood, "ok forget this" is | Medium: the buddy seems to lose the thread | Live, checked 2026-12-31 |
@@ -41,7 +41,7 @@ Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-
 - **Also wrong:** "yes" to the buddy's own offer is handled as small talk, so nothing is saved.
 - **Fix** (`graphs/save_reply.py`, no prompt change): when extraction finds nothing new and a stored memory says the same, code answers "I already have that saved: ...". "Yes", "get it done" or "save that" saves the earlier message it is about, without asking the router; a forwarded message stays unverified. An explicit "remember" is not answered from the response cache. A reply that says memory doesn't exist is replaced.
 - **Not proven:** which intent the router chose for "get it done"; it isn't logged. The fix doesn't depend on it.
-- **Next step:** deploy, then the owner repeats the maths chat.
+- **Next step:** the owner repeats the maths chat, and says "yes" when the buddy offers to remember something (only unit tests cover that).
 
 ## 32. The web chat says exporting is "coming soon"
 - **Seen:** 2026-12-30, 12:50 pm IST, live website. `/export` in the chat got "Exporting is coming soon". The same command on Telegram sent the zip in the same minute, and the button in Settings works.

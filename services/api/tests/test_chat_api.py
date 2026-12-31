@@ -18,6 +18,7 @@ from budbyte_api.chat.service import TurnBusy
 from budbyte_api.commitments import store
 from budbyte_api.deps import get_db
 from budbyte_api.graphs import TurnDelta, TurnDone, TurnEvent
+from budbyte_api.graphs.app_reply import app_reply
 from budbyte_api.graphs.state import ForgetAction
 from budbyte_api.llm.types import AllProvidersFailed, QuotaExhausted
 from budbyte_api.main import create_app
@@ -219,6 +220,32 @@ async def test_done_event_carries_the_turn_actions(web: httpx.AsyncClient, chat:
     [(name, data)] = _events(r.text)
     assert name == "done"
     assert data["actions"] == [{**action, "done": False}]
+
+
+OPEN_DATA = {"type": "open", "page": "settings_data"}
+
+
+@pytest.mark.parametrize("asked", ["export my data", "delete my account", "/export"])
+async def test_export_and_delete_answers_link_to_settings(
+    web: httpx.AsyncClient, chat: FakeChat, asked: str
+) -> None:
+    text = app_reply(asked, "web")
+    assert text is not None
+    chat.script = [TurnDone("m1", "full", text)]
+    [(_, done)] = _events((await web.post("/chat/messages", json={"text": asked})).text)
+    assert done["actions"] == [OPEN_DATA]
+    base = {"text": text, "at": "2026-01-01T00:00:00", "channel": "web"}
+    chat.turns = [{"id": "u", "role": "user", **base}, {"id": "b", "role": "buddy", **base}]
+    messages = (await web.get("/chat/messages")).json()["messages"]
+    assert [m["actions"] for m in messages] == [[], [OPEN_DATA]]  # only under the buddy's answer
+
+
+async def test_other_answers_have_no_settings_link(web: httpx.AsyncClient, chat: FakeChat) -> None:
+    for text in (app_reply("/todos", "web"), "Open Settings to change that."):
+        assert text is not None
+        chat.script = [TurnDone("m1", "full", text)]
+        [(_, done)] = _events((await web.post("/chat/messages", json={"text": "hi"})).text)
+        assert done["actions"] == []
 
 
 async def test_history_says_which_forget_buttons_were_used() -> None:

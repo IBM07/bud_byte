@@ -1142,6 +1142,27 @@
         "title": "NudgePrefs",
         "type": "object"
       },
+      "OpenActionOut": {
+        "description": "A button that opens a page of the website. The client knows where each page is.",
+        "properties": {
+          "page": {
+            "const": "settings_data",
+            "title": "Page",
+            "type": "string"
+          },
+          "type": {
+            "const": "open",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "page"
+        ],
+        "title": "OpenActionOut",
+        "type": "object"
+      },
       "ProfileIn": {
         "properties": {
           "markdown": {
@@ -1583,6 +1604,7 @@
               "discriminator": {
                 "mapping": {
                   "forget": "#/components/schemas/ForgetActionOut",
+                  "open": "#/components/schemas/OpenActionOut",
                   "todo": "#/components/schemas/TodoActionOut"
                 },
                 "propertyName": "type"
@@ -1593,6 +1615,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/TodoActionOut"
+                },
+                {
+                  "$ref": "#/components/schemas/OpenActionOut"
                 }
               ]
             },

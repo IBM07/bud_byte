@@ -24,6 +24,9 @@ DELETE_TELEGRAM = (
     "and I'll ask you to confirm. For a copy first, send /export."
 )
 
+# Under these the website shows a button to that part of Settings (routes/chat.py).
+ABOUT_YOUR_DATA = frozenset({EXPORT_WEB, DELETE_WEB})
+
 # Commands of the Telegram bot, typed on the web.
 _WEB_COMMANDS = {
     "/export": EXPORT_WEB,
