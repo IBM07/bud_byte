@@ -64,11 +64,11 @@
 - `ALLOWED: dict[Status, frozenset[Status]]`: which earlier states each state may follow
 - `create`, `pending(db, user_id, now)`, `sendable(db, device_id, now)`, `expire_old(db, user_id, now)`, `granted(db, user_id, device_id, kind, target) -> bool`
 
-- [ ] **Step 1: Failing unit tests:** `ALLOWED` never leads out of `done`, `failed`, `unknown`, `denied`, `expired` or `cancelled`, except `unknown -> done|failed` (a late report from the PC). The existing export-coverage and cascade tests now fail for the new tables.
-- [ ] **Step 2: Failing integration tests (run in CI):** two simultaneous approvals give one row and one None; another user's id gives None; approving after `expires_at` gives None; deleting the user removes all three tables' rows.
-- [ ] **Step 3:** Implement. The migration only adds things.
-- [ ] **Step 4:** `uv run pytest services/api/tests/test_desktop_store.py services/api/tests/test_models.py services/api/tests/test_account.py -q` passes.
-- [ ] **Step 5:** Commit `feat(desktop): tables and state changes`.
+- [x] **Step 1: Failing unit tests:** `ALLOWED` never leads out of `done`, `failed`, `unknown`, `denied`, `expired` or `cancelled`, except `unknown -> done|failed` (a late report from the PC). The existing export-coverage and cascade tests now fail for the new tables.
+- [x] **Step 2: Failing integration tests (run in CI):** two simultaneous approvals give one row and one None; another user's id gives None; approving after `expires_at` gives None; deleting the user removes all three tables' rows.
+- [x] **Step 3:** Implement. The migration only adds things.
+- [x] **Step 4:** `uv run pytest services/api/tests/test_desktop_store.py services/api/tests/test_models.py services/api/tests/test_account.py -q` passes.
+- [x] **Step 5:** Commit `feat(desktop): tables and state changes`.
 
 ### Task 3: Pairing, approvals and policy (server)
 

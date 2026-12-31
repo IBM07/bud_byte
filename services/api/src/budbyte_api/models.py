@@ -363,3 +363,83 @@ class Activity(Base):
     channel: Mapped[str] = mapped_column(Text, nullable=False)
     outcome: Mapped[str | None] = mapped_column(Text)
     ref_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True))
+    tier: Mapped[int | None] = mapped_column(Integer)  # desktop actions only
+
+
+class Device(Base):
+    """A paired PC. ``catalog`` holds the names of what its owner allowed on it."""
+
+    __tablename__ = "devices"
+    __table_args__ = (
+        CheckConstraint("char_length(name) BETWEEN 1 AND 60", name="ck_devices_name_len"),
+        Index("ix_devices_user", "user_id"),
+    )
+
+    id: Mapped[UUID] = _uuid_pk()
+    user_id: Mapped[UUID] = _user_fk()
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    public_key: Mapped[str] = mapped_column(Text, nullable=False)
+    paused: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    catalog: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    paired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DesktopAction(Base):
+    """One request for a PC, from asked to finished. ``desktop.store.move`` changes its status."""
+
+    __tablename__ = "desktop_actions"
+    __table_args__ = (
+        CheckConstraint("tier BETWEEN 0 AND 2", name="ck_desktop_actions_tier"),
+        CheckConstraint("channel IN ('telegram', 'web')", name="ck_desktop_actions_channel"),
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'sent', 'running', 'done', 'failed', 'unknown', "
+            "'denied', 'expired', 'cancelled')",
+            name="ck_desktop_actions_status",
+        ),
+        Index("ix_desktop_actions_user", "user_id", text("requested_at DESC")),
+        Index(
+            "ix_desktop_actions_open",
+            "device_id",
+            postgresql_where=text("status IN ('pending', 'approved', 'sent', 'running')"),
+        ),
+    )
+
+    id: Mapped[UUID] = _uuid_pk()
+    user_id: Mapped[UUID] = _user_fk()
+    device_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("devices.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    args: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    detail: Mapped[str] = mapped_column(Text, nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    tier: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'pending'"))
+    channel: Mapped[str] = mapped_column(Text, nullable=False)
+    chat_id: Mapped[int | None] = mapped_column(BigInteger)
+    message_id: Mapped[int | None] = mapped_column(BigInteger)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result_code: Mapped[str | None] = mapped_column(Text)
+
+
+class DesktopGrant(Base):
+    """ "Always allow": ``target`` is the app, folder or site, or empty."""
+
+    __tablename__ = "desktop_grants"
+
+    user_id: Mapped[UUID] = _user_fk(primary_key=True)
+    device_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("devices.id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(Text, primary_key=True)
+    target: Mapped[str] = mapped_column(Text, primary_key=True)
+    created_at: Mapped[datetime] = _now_col()

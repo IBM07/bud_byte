@@ -53,7 +53,7 @@ async def test_migrations_apply_and_are_safe_to_run_concurrently() -> None:
                 await conn.execute(text("SELECT version_num FROM alembic_version"))
             ).scalar_one()
         assert {"vector", "pgcrypto"} <= exts
-        assert version == "0004"
+        assert version == "0005"
         assert (await db_now(engine)).tzinfo is not None
     finally:
         await engine.dispose()

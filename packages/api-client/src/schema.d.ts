@@ -452,6 +452,8 @@ export interface components {
             kind: "memory" | "nudge" | "action" | "approval" | "chat";
             /** Outcome */
             outcome: ("done" | "denied" | "expired" | "snoozed" | "ignored") | null;
+            /** Tier */
+            tier?: number | null;
             /** Title */
             title: string;
         };

@@ -62,6 +62,17 @@
             ],
             "title": "Outcome"
           },
+          "tier": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tier"
+          },
           "title": {
             "title": "Title",
             "type": "string"
