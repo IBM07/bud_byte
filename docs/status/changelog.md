@@ -3,7 +3,7 @@
 Newest first. One entry per increment.
 
 ## 2026-12-31
-- **Issue 31 fixed, not deployed** (`fix/remember-31`): "remember X" says so when it is known already, "yes" and "get it done" save what they refer to, and the buddy never says memory is coming soon. No prompt change, no migration.
+- **Issue 31 fixed and live** (PR #26, `f973e14`, 11:47 am IST): "remember X" says so when it is known already, "yes" and "get it done" save what they refer to, and the buddy never says memory is coming soon. No prompt change, no migration.
 - **Round 3 checked live by the owner:** all 8 tests passed.
 - **Round 3 is live** (PR #25, `4c3f327`, 1:45 am IST). `/readyz` ok, no errors in the start-up logs. CI found one more bug first: the trust card was too tall on small phones, iPhone SE size included.
 
