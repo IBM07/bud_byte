@@ -19,8 +19,16 @@ from queue import Empty, SimpleQueue
 
 from budbyte_daemon.engine import Engine, Status
 from budbyte_daemon.tray import Tray
+from budbyte_daemon.uninstall import forget
 from budbyte_daemon.window import Window
-from budbyte_daemon.windows import WindowsKeys, WindowsMachine, first_one, sharp_text
+from budbyte_daemon.windows import (
+    WindowsKeys,
+    WindowsMachine,
+    first_one,
+    sharp_text,
+    start_at_login,
+    stop_running,
+)
 
 SERVER = "https://budbyte-api.onrender.com"
 
@@ -43,8 +51,14 @@ def _write_log(folder: Path) -> None:
 def main() -> None:
     home = os.environ.get("BUDBYTE_HOME")
     folder = Path(home) if home else Path(os.environ["LOCALAPPDATA"]) / "BudByte"
+    if {"--quit", "--forget"} & set(sys.argv[1:]):  # the installer and the uninstaller
+        stopped = stop_running()
+        if "--forget" in sys.argv[1:]:
+            forget(folder, WindowsKeys())
+            start_at_login(False)
+        sys.exit(0 if stopped else 1)
     calls: SimpleQueue[Callable[[], None]] = SimpleQueue()  # tkinter belongs to this thread only
-    if not first_one(lambda: calls.put(lambda: window.show())):
+    if not first_one(lambda: calls.put(lambda: window.show()), lambda: calls.put(lambda: close())):
         return
     _write_log(folder)
     sharp_text()

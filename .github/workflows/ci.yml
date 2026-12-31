@@ -80,6 +80,35 @@ jobs:
           path: apps/web/playwright-report
           retention-days: 7
 
+  windows:
+    name: Windows program (tests, build, installer)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - run: uv sync --package budbyte-daemon --group build --group dev --frozen
+      - run: uv run --no-sync pytest -q services/daemon packages/protocol
+      - run: uv run --no-sync pyinstaller services/daemon/installer/budbyte.spec --noconfirm --distpath dist --workpath build/pc
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          & $iscc /Qp services/daemon/installer/installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install, start, update, stop, uninstall
+        shell: pwsh
+        run: services/daemon/installer/try.ps1 -Setup dist/BudByte-Setup.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: BudByte-Setup
+          path: dist/BudByte-Setup.exe
+          retention-days: 14
+
   codegen:
     name: Generated client is up to date
     runs-on: ubuntu-latest

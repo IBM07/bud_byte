@@ -13,6 +13,7 @@ import logging
 import os
 import subprocess
 import threading
+import time
 import winreg
 from collections.abc import Callable
 from ctypes import wintypes
@@ -38,6 +39,8 @@ _user32.GetParent.argtypes = [wintypes.HWND]
 _user32.GetParent.restype = wintypes.HWND
 _kernel32.CreateEventW.restype = wintypes.HANDLE
 _kernel32.SetEvent.argtypes = [wintypes.HANDLE]
+_kernel32.OpenEventW.restype = wintypes.HANDLE
+_kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 _kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 
 _SWITCH_DESKTOP = 0x0100
@@ -50,6 +53,9 @@ _FOREVER = 0xFFFFFFFF
 _RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 _THEME_KEY = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
 _NAME = "BudByte"
+_BELL = "Local\\BudBytePC"
+_STOP = "Local\\BudBytePC.stop"
+_MAY_WAIT = 0x00100000
 
 
 class _Power(ctypes.Structure):
@@ -120,19 +126,36 @@ class WindowsMachine:
         _kernel32.SetThreadExecutionState(_STAY_AWAKE if on and plugged_in else _AS_USUAL)
 
 
-def first_one(show: Callable[[], None]) -> bool:
+def first_one(show: Callable[[], None], stop: Callable[[], None]) -> bool:
     """False when BudByte already runs for this user; that one is asked to show its window.
-    Otherwise ``show`` is called, in a thread of its own, each time BudByte is started again."""
-    bell = _kernel32.CreateEventW(None, False, False, "Local\\BudBytePC")
+    Otherwise ``show`` is called, in a thread of its own, each time BudByte is started again, and
+    ``stop`` when the installer needs it closed."""
+    bell = _kernel32.CreateEventW(None, False, False, _BELL)
     if ctypes.get_last_error() == _ALREADY_EXISTS:
         _kernel32.SetEvent(bell)
         return False
 
-    def listen() -> None:
-        while _kernel32.WaitForSingleObject(bell, _FOREVER) == 0:
-            show()
+    def listen(event: int, call: Callable[[], None]) -> None:
+        while _kernel32.WaitForSingleObject(event, _FOREVER) == 0:
+            call()
 
-    threading.Thread(target=listen, name="bell", daemon=True).start()
+    ending = _kernel32.CreateEventW(None, False, False, _STOP)
+    for event, call in ((bell, show), (ending, stop)):
+        threading.Thread(target=listen, args=(event, call), name="bell", daemon=True).start()
+    return True
+
+
+def stop_running(seconds: float = 20) -> bool:
+    """Close the BudByte that runs for this user. True once none does."""
+    ending = _kernel32.CreateEventW(None, False, False, _STOP)
+    _kernel32.SetEvent(ending)
+    _kernel32.CloseHandle(ending)
+    until = time.monotonic() + seconds
+    while running := _kernel32.OpenEventW(_MAY_WAIT, False, _BELL):
+        _kernel32.CloseHandle(running)
+        if time.monotonic() > until:
+            return False
+        time.sleep(0.2)
     return True
 
 

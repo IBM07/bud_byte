@@ -73,6 +73,11 @@ dev-web:
 docker-build:
     docker build -f infra/Dockerfile -t budbyte-api .
 
+# The Windows program in dist/BudByte (Windows only). CI also makes the installer.
+pc-build:
+    uv sync --all-packages --group build
+    uv run pyinstaller services/daemon/installer/budbyte.spec --noconfirm --distpath dist --workpath build/pc
+
 # Offline evals from recorded cassettes (no keys, no network)
 eval:
     uv run python -m evals.harness --mode replay --tasks route,injection,companion,extract_memory,extract_commitment,parse_commitment,where_was_i,profile_propose
