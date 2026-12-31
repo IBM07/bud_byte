@@ -40,3 +40,5 @@ class FakeMachine:
 
     def open_site(self, url: str) -> None:
         self._do("site", url)
+
+    def keep_awake(self, on: bool) -> None: ...

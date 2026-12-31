@@ -9,7 +9,17 @@ dependencies = [
     "httpx>=0.28",
     "pydantic>=2.9",
     "websockets>=17",
+    "keyring>=25.7; sys_platform == 'win32'",
+    "pillow>=13; sys_platform == 'win32'",
+    "pycaw>=20260927; sys_platform == 'win32'",
+    "pystray>=0.19.5; sys_platform == 'win32'",
 ]
+
+[project.gui-scripts]
+budbyte-pc = "budbyte_daemon.__main__:main"
+
+[dependency-groups]
+build = ["pyinstaller>=6.22; sys_platform == 'win32'"]
 
 [build-system]
 requires = ["hatchling>=1.25"]

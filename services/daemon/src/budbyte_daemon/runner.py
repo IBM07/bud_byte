@@ -52,6 +52,7 @@ class Machine(Protocol):
     def start_app(self, path: Path) -> None: ...
     def open_folder(self, path: Path) -> None: ...
     def open_site(self, url: str) -> None: ...
+    def keep_awake(self, on: bool) -> None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +74,7 @@ class Runner:
         *,
         config: Callable[[], Config],
         now: Callable[[], datetime],
+        on_end: Callable[[str, str], None] = lambda _kind, _code: None,
     ) -> None:
         self._device_id = device_id
         self._server_key = server_key
@@ -80,6 +82,7 @@ class Runner:
         self._machine = machine
         self._config = config
         self._now = now
+        self._on_end = on_end  # (kind, code), for the notice on this PC
         self.clock_offset = timedelta(0)  # this PC minus the server, measured on connecting
 
     def run(self, signed: SignedOrder) -> Result | None:
@@ -108,10 +111,10 @@ class Runner:
         if code is None and config.paused:
             code = "paused"
         if action is None or code is not None:
-            return self._end(order_id, code or "error")
+            return self._end(order_id, action.kind if action else "order", code or "error")
         allowed = Policy(config).check(action)
         if isinstance(allowed, Denied):
-            return self._end(order_id, allowed.code)
+            return self._end(order_id, action.kind, allowed.code)
         return Accepted(order_id, action, allowed.target)
 
     def do(self, job: Accepted) -> Result:
@@ -119,12 +122,15 @@ class Runner:
             data = self._act(job.action, job.target)
         except Exception as exc:  # its text may name a path, so only the kind of error is kept
             log.warning("%s failed: %s", job.action.kind, type(exc).__name__)
-            return self._end(job.order_id, "error")
-        return self._end(job.order_id, "ok", data)
+            return self._end(job.order_id, job.action.kind, "error")
+        return self._end(job.order_id, job.action.kind, "ok", data)
 
-    def _end(self, order_id: UUID, code: str, data: dict[str, Any] | None = None) -> Result:
+    def _end(
+        self, order_id: UUID, kind: str, code: str, data: dict[str, Any] | None = None
+    ) -> Result:
         result = Result(order_id=order_id, ok=code == "ok", code=code, data=data or {})
         self._journal.finish(result)
+        self._on_end(kind, code)
         return result
 
     def _act(self, action: Action, target: Path | str | None) -> dict[str, Any] | None:
