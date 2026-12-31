@@ -24,3 +24,4 @@ Needs the owner's OK before running: it uses their Chrome and their Claude plan.
   - **Tray program:** PyInstaller folder build is 35 MB, uses about 40 MB of memory, held its WebSocket and wasn't blocked when run on the PC that built it. A downloaded copy may still be.
   - **Recording:** `mss` + `av`, 1920x1080, 10 fps: 0.21 MB for 20 s of a mostly still screen, 1.4% CPU, 222 MB memory. `av` adds about 80 MB to the install.
   - **Not tested:** locked screen, Stop, saving a screenshot, Meet. They wait for the owner's choice about the separate profile.
+  - **Filter checked again with Playwright (its own Chromium, blank profile):** budbyte.vercel.app/status loaded with its title, a link click to github.com failed with `ERR_TUNNEL_CONNECTION_FAILED`, and http://example.com got the filter's 403. (The Brave run above only proves connections: its page dumps were empty.)
