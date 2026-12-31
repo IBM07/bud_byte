@@ -2,7 +2,7 @@
 
 Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budbyte.vercel.app`, @prod_budbyte_bot). Most important first. Last updated: 2026-12-31.
 
-**32, 33 and 34 are live since 2026-12-31, 1:45 am IST (PR #25, `4c3f327`), and the owner checked them the same day: they work.** 31 happened again on 2026-12-31 and the owner reopened it: live since 2026-12-31, 11:47 am IST (PR #26, `f973e14`), not checked by the owner yet. 8 has a live fix that still needs watching. The 15 fixes from PR #24 (`2b46ef1`) are live since 2026-12-29, 10:55 pm IST; the table says which ones were checked live.
+**32, 33 and 34 are live since 2026-12-31, 1:45 am IST (PR #25, `4c3f327`), and the owner checked them the same day: they work.** 31 happened again on 2026-12-31 and the owner reopened it: live since 2026-12-31, 11:47 am IST (PR #26, `f973e14`), and checked by the owner the same day. 8 has a live fix that still needs watching. The 15 fixes from PR #24 (`2b46ef1`) are live since 2026-12-29, 10:55 pm IST; the table says which ones were checked live.
 
 **Plans:** round 2 [.scratch/live-fixes-2/plan.md](../../.scratch/live-fixes-2/plan.md), round 3 [.scratch/live-fixes-3/plan.md](../../.scratch/live-fixes-3/plan.md).
 
@@ -10,7 +10,7 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 
 | # | Issue | How bad | Status |
 |---|---|---|---|
-| 31 | "Remember my X" can answer "I haven't saved anything yet", and a "yes" or "get it done" saves nothing | High: remembering is what BudByte is for | Live, not checked yet |
+| 31 | "Remember my X" can answer "I haven't saved anything yet", and a "yes" or "get it done" saves nothing | High: remembering is what BudByte is for | Live, checked 2026-12-31 |
 | 32 | Typing `/export` in the web chat gets "Exporting is coming soon" | Medium: it exists, so the answer is false | Live, checked 2026-12-31 |
 | 33 | The Memory page doesn't show a new memory until you reload | Medium: it looks as if nothing was saved | Live, checked 2026-12-31 |
 | 34 | "Alright forget this" isn't understood, "ok forget this" is | Medium: the buddy seems to lose the thread | Live, checked 2026-12-31 |

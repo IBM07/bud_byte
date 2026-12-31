@@ -5,18 +5,21 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+from typing import Any, cast
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import structlog
 
 from budbyte_api import repo
 from budbyte_api.chat.service import ChatService, TurnBusy
+from budbyte_api.desktop import store
 from budbyte_api.graphs import TurnDelta
 from budbyte_api.graphs.state import TurnAction
 from budbyte_api.memory.types import Trust
 from budbyte_api.queue import MAX_ATTEMPTS, Job
 from budbyte_api.telegram.client import TelegramError
 from budbyte_api.telegram.commands import DB_DOWN, CommandContext
+from budbyte_api.telegram.desktop_buttons import ask_buttons
 from budbyte_api.telegram.memory_buttons import Buttons, forget_buttons
 from budbyte_api.telegram.text import split_message
 from budbyte_api.telegram.todo_buttons import added_buttons
@@ -59,6 +62,7 @@ async def reply_to_message(ctx: CommandContext, chat: ChatService | None, job: J
                 reply_key,
                 resume or None,
                 pending.get("reply_id"),
+                pending.get("pc_action"),
             )
             return
     if chat is None or ctx.session_scope is None:
@@ -105,13 +109,18 @@ async def reply_to_message(ctx: CommandContext, chat: ChatService | None, job: J
         with contextlib.suppress(asyncio.CancelledError):
             await typing
     buttons = _buttons(actions)
-    await _deliver(ctx, chat_id, split_message(reply), 0, done_key, reply_key, buttons, reply_id)
+    pc_action = next((a["action_id"] for a in actions if a["type"] == "desktop"), None)
+    parts = split_message(reply)
+    await _deliver(ctx, chat_id, parts, 0, done_key, reply_key, buttons, reply_id, pc_action)
 
 
 def _buttons(actions: list[TurnAction]) -> Buttons | None:
     forget = [(a["label"], a["memory_id"]) for a in actions if a["type"] == "forget"]
     added = [(UUID(a["commitment_id"]), a["label"]) for a in actions if a["type"] == "todo"]
     rows = (forget_buttons(forget) if forget else []) + (added_buttons(added) if added else [])
+    for a in actions:
+        if a["type"] == "desktop" and a["always"] is not None:
+            rows += ask_buttons(UUID(a["action_id"]), always=a["always"])
     return rows or None
 
 
@@ -124,13 +133,20 @@ async def _deliver(
     reply_key: str | None,
     buttons: Buttons | None = None,
     reply_id: str | None = None,
+    pc_action: str | None = None,
 ) -> None:
     """Send ``parts[sent:]``, recording progress so a retried job repeats nothing. Buttons go
     under the last part only."""
     for index in range(sent, len(parts)):
         if reply_key is not None:
             progress = json.dumps(
-                {"parts": parts, "sent": index, "buttons": buttons, "reply_id": reply_id}
+                {
+                    "parts": parts,
+                    "sent": index,
+                    "buttons": buttons,
+                    "reply_id": reply_id,
+                    "pc_action": pc_action,
+                }
             )
             await ctx.redis.set(reply_key, progress, ex=DONE_TTL_SECONDS)
         last = index == len(parts) - 1
@@ -138,6 +154,8 @@ async def _deliver(
             message = await ctx.tg.send_message(chat_id, parts[index], buttons=buttons)
         else:
             message = await ctx.tg.send_message(chat_id, parts[index])
+        if last and pc_action is not None:
+            await _remember_question(ctx, pc_action, message)
         if last and reply_id is not None:
             await remember_reply(
                 ctx.redis,
@@ -151,6 +169,18 @@ async def _deliver(
     await _mark_done(ctx, done_key)
     if reply_key is not None:
         await ctx.redis.delete(reply_key)
+
+
+async def _remember_question(ctx: CommandContext, action_id: str, message: Any) -> None:
+    """So that what became of it replaces this message. Without it a new one is sent."""
+    if ctx.session_scope is None or not isinstance(message, dict):
+        return
+    try:
+        async with ctx.session_scope() as db:
+            sent = cast(dict[str, Any], message)
+            await store.set_message(db, UUID(action_id), int(sent["message_id"]))
+    except Exception as exc:  # the question is out already: sending it again would be worse
+        log.warning("desktop.message_not_kept", error=type(exc).__name__)
 
 
 async def _send_typing(ctx: CommandContext, chat_id: int) -> None:

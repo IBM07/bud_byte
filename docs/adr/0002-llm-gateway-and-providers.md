@@ -15,8 +15,8 @@ The product has open public signup, so quota exhaustion is the main operational 
 - **Per-task fallback chains** live in configuration (YAML, overridable from the DB). Never hard-code a model.
   - route/extract: Groq, then Gemini flash-lite, Mistral, OpenRouter `:free`
   - agent/tools: Groq, then NVIDIA NIM, Mistral, Gemini flash, OpenRouter
-  - vision: Gemini flash, then NIM vision, then OpenRouter vision
-  - stt: Groq Whisper, then Gemini audio
+  - ~~vision~~ *(Dropped 2026-12-31, owner's rule: images never go to an AI provider. The gateway refuses them.)*
+  - stt: Groq Whisper, then Gemini audio *(not built)*
   - judge: a different model family from the candidate
 - **Embeddings:** local fastembed bge-small (384 dimensions) in the worker; Gemini embeddings as plan B. *(Superseded by [ADR 0007](0007-embeddings-cloudflare.md).)*
 - **Quota guard in Redis:**

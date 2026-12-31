@@ -26,6 +26,7 @@ from budbyte_api.account.export import FILES, HIDDEN_COLUMNS, file_name, pack
 from budbyte_api.auth.deps import current_user
 from budbyte_api.chat.service import AccountDeleted, ChatService, TurnBusy
 from budbyte_api.deps import get_db
+from budbyte_api.desktop import presence
 from budbyte_api.graphs.state import Turn
 from budbyte_api.main import create_app
 from budbyte_api.models import Base, User
@@ -40,6 +41,7 @@ from tests.test_graph import FakeGateway, make_graph
 NOW = datetime(2026, 12, 29, 10, 0, tzinfo=UTC)
 ORIGIN = {"Origin": "http://localhost:3000"}
 TG_ID = 4242424242
+PC_ID = uuid4()
 
 
 @asynccontextmanager
@@ -123,9 +125,9 @@ def rows(monkeypatch: pytest.MonkeyPatch) -> list[UUID]:
     """Stands in for the SQL. Holds the users whose rows were deleted."""
     gone: list[UUID] = []
 
-    async def delete_rows(_db: Any, user_id: UUID) -> set[str]:
+    async def delete_rows(_db: Any, user_id: UUID) -> tuple[set[str], list[UUID]]:
         gone.append(user_id)
-        return {str(user_id), str(TG_ID), "todo-1"}
+        return {str(user_id), str(TG_ID), "todo-1", str(PC_ID)}, [PC_ID]
 
     monkeypatch.setattr(account_delete, "_delete_rows", delete_rows)
     return gone
@@ -156,6 +158,19 @@ async def test_deleting_removes_the_chat_and_every_redis_key_of_the_user(
     assert [await fake_redis.exists(k) for k in mine] == [0] * len(mine)
     assert [await fake_redis.exists(k) for k in theirs] == [1] * len(theirs)
     assert await cast(Any, fake_redis).zrange(keys.nudge_due(), 0, -1) == [f"k:{other}"]
+
+
+async def test_deleting_disconnects_the_users_pcs(
+    fake_redis: fakeredis.FakeAsyncRedis, keys: RedisKeys, rows: list[UUID]
+) -> None:
+    await presence.set_online(fake_redis, keys, PC_ID)
+    async with cast(Any, fake_redis).pubsub() as line:
+        await line.subscribe(keys.device_wake())
+        await line.get_message(timeout=1)  # the acknowledgement
+        await delete_account(_chat(fake_redis, keys), _scope, cast(Any, fake_redis), keys, uuid4())
+        said = await line.get_message(timeout=1)
+    assert said["data"] == str(PC_ID)
+    assert await presence.online(fake_redis, keys, [PC_ID]) == set()
 
 
 async def test_a_turn_that_waited_does_not_bring_the_chat_back(
@@ -211,7 +226,7 @@ async def test_a_failed_delete_can_be_tried_again(
 ) -> None:
     chat, me = _chat(fake_redis, keys), uuid4()
 
-    async def broken(_db: Any, _user: UUID) -> set[str]:
+    async def broken(_db: Any, _user: UUID) -> tuple[set[str], list[UUID]]:
         raise OSError("database went away")
 
     monkeypatch.setattr(account_delete, "_delete_rows", broken)

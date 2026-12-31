@@ -3,7 +3,10 @@
 Newest first. One entry per increment.
 
 ## 2026-12-31
-- **A button to Settings under the export and delete answers, not deployed** (`feat/settings-link`): "Open Your data in Settings", on the web only, also under older answers. The api adds it from the reply's text (`_page_links` in `routes/chat.py`) and saves nothing with the chat, so a rollback stays safe. Addresses like `/settings#data` now go to their section: the page streams in, so they used to stay at the top. No prompt change, no migration.
+- **Phase 6, PR A built, not merged** (`feat/phase-6-desktop`, draft PR #28): pair a Windows PC, ask for a safe action on Telegram or the web, approve it, and the PC does it and reports. Approvals and Devices run on real data. Migration 0005 only adds tables. How it works: [../desktop/README.md](../desktop/README.md).
+- **Images never go to an AI provider:** the gateway refuses them, whatever the provider.
+- **A button to Settings under the export and delete answers, live** (PR #27, `abb500e`, 3:39 pm IST): "Open Your data in Settings", on the web only, also under older answers. The api adds it from the reply's text (`_page_links` in `routes/chat.py`) and saves nothing with the chat, so a rollback stays safe. Addresses like `/settings#data` now go to their section: the page streams in, so they used to stay at the top. No prompt change, no migration.
+- **Issue 31 checked live by the owner.**
 - **Issue 31 fixed and live** (PR #26, `f973e14`, 11:47 am IST): "remember X" says so when it is known already, "yes" and "get it done" save what they refer to, and the buddy never says memory is coming soon. No prompt change, no migration.
 - **Round 3 checked live by the owner:** all 8 tests passed.
 - **Round 3 is live** (PR #25, `4c3f327`, 1:45 am IST). `/readyz` ok, no errors in the start-up logs. CI found one more bug first: the trust card was too tall on small phones, iPhone SE size included.

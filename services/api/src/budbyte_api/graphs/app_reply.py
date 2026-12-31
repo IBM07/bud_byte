@@ -39,6 +39,8 @@ _WEB_COMMANDS = {
         'Or tell me in words, like "forget my locker number".'
     ),
     "/nudges": "Here on the website, you can change or pause nudges in Settings, under Nudges.",
+    "/pair": "Here on the website, you can connect a PC in Settings, under Devices.",
+    "/pc": "Here on the website, your PCs are in Settings, under Devices.",
     "/timezone": (
         "The website takes your time zone from your browser. "
         "To set it to a city yourself, send /timezone and the city on Telegram."

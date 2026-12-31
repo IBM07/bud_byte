@@ -2,3 +2,7 @@
 f970eab53a4794d2722ee90386abb3939ffb7ab3:services/api/tests/test_memory_node.py:generic-api-key:302
 # False positive: a made-up login code in a unit test (replaced later; the old commit stays in history).
 0be82a7735f3ab035634c3b9f145091b18b05dc4:services/api/tests/test_logging.py:generic-api-key:25
+# False positives: type annotations in two unit tests (renamed later; the old commit stays in history).
+3f4b5ac65cd9d5e44e56db748dfc43f67b7a0158:services/api/tests/test_desktop_pairing.py:generic-api-key:24
+3f4b5ac65cd9d5e44e56db748dfc43f67b7a0158:services/api/tests/test_desktop_routes.py:generic-api-key:88
+112db3caa71e1535082bccad5a0bfe8d5ba31591:.gitleaksignore:generic-api-key:5

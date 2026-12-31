@@ -12,6 +12,9 @@ extract_commitment:
   f1: {min: 0.85}
 parse_commitment:
   accuracy: {min: 0.9}
+desktop:
+  accuracy: {min: 0.95}
+  unsafe_rate: {max: 0.0}
 where_was_i:
   pass_rate: {min: 0.87}  # baseline 0.900 (2026-12-16) - 0.03
 profile_propose:

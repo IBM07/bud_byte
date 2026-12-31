@@ -9,7 +9,7 @@ export const TIERS: Record<
   { label: string; tone: "neutral" | "info" | "warning" | "danger"; meaning: string }
 > = {
   0: { label: "Automatic", tone: "neutral", meaning: "Only looks. Runs without asking and is logged." },
-  1: { label: "Low risk", tone: "info", meaning: "Opens or focuses something. Nothing is changed or deleted." },
-  2: { label: "Review carefully", tone: "warning", meaning: "Changes your computer, like installing software or typing for you." },
-  3: { label: "Blocked", tone: "danger", meaning: "Deleting, sending or paying. Turned off in this version." },
+  1: { label: "Low risk", tone: "info", meaning: "Locks, plays, mutes or opens something. Nothing is deleted." },
+  2: { label: "Review carefully", tone: "warning", meaning: "Sends you something from your PC or puts it to sleep. Asked every time." },
+  3: { label: "Blocked", tone: "danger", meaning: "Deleting, paying or sending to other people. Turned off in this version." },
 };

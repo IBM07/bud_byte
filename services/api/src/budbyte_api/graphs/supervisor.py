@@ -16,11 +16,13 @@ from langgraph.graph.state import CompiledStateGraph
 from budbyte_api.graphs.app_reply import app_reply
 from budbyte_api.graphs.commitments import make_commitments_node, wants_commitments
 from budbyte_api.graphs.companion import make_companion_node
+from budbyte_api.graphs.desktop import make_desktop_node, typed_answer, wants_desktop
 from budbyte_api.graphs.memory import make_memory_node
 from budbyte_api.graphs.prompts import load_prompt, prompt_version
 from budbyte_api.graphs.save_reply import save_target
 from budbyte_api.graphs.state import (
     AgentState,
+    DesktopContext,
     Failure,
     MemoryContext,
     Route,
@@ -42,6 +44,7 @@ from budbyte_api.llm.types import (
 
 if TYPE_CHECKING:  # type-only: a runtime import closes the graphs <-> memory cycle
     from budbyte_api.commitments.service import CommitmentService
+    from budbyte_api.desktop.service import DesktopService
     from budbyte_api.memory.service import MemoryService
 
 ROUTE_TEMPERATURE = 0.0
@@ -112,7 +115,11 @@ def make_supervisor_node(gateway: LLMGateway, *, clock: Callable[[], datetime]) 
         trusted = configurable.get("trust") == "trusted"
         if trusted:
             user_turn["trusted"] = True
-        direct = app_reply(incoming["text"], incoming["channel"]) if trusted else None
+        direct = None
+        if trusted:
+            direct = app_reply(incoming["text"], incoming["channel"]) or typed_answer(
+                incoming["text"], history, incoming["channel"]
+            )
         # "yes" and "get it done" say nothing by themselves: the router guessed wrong (issue 31).
         save_from = save_target(incoming["text"], history) if trusted else None
         route: Route | None = None
@@ -142,6 +149,7 @@ def make_supervisor_node(gateway: LLMGateway, *, clock: Callable[[], datetime]) 
             # Refilled by their nodes; never carry last turn's over.
             "memory": None,
             "todo": None,
+            "desktop": None,
             "direct": direct,
             "save_from": save_from,
         }
@@ -152,7 +160,13 @@ def make_supervisor_node(gateway: LLMGateway, *, clock: Callable[[], datetime]) 
 def _after_supervisor(state: AgentState) -> str:
     if state.get("direct") is not None:
         return "companion"
+    if wants_desktop(state):
+        return "desktop"
     return "commitments" if wants_commitments(state) else "memory"
+
+
+def _after_desktop(state: AgentState) -> str:
+    return "memory" if state.get("desktop") is None else "companion"
 
 
 def _after_commitments(state: AgentState) -> str:
@@ -169,8 +183,9 @@ def build_graph(
     new_id: Callable[[], str] | None = None,
     memory: MemoryService | None = None,
     todos: CommitmentService | None = None,
+    desktop: DesktopService | None = None,
 ) -> Graph:
-    """supervisor -> commitments and/or memory -> companion.
+    """supervisor -> desktop, or commitments and/or memory -> companion.
 
     `clock` stamps turns; `new_id` makes buddy turn ids."""
     builder = StateGraph(AgentState)
@@ -179,6 +194,9 @@ def build_graph(
     )
     builder.add_node(  # pyright: ignore[reportUnknownMemberType]
         "commitments", make_commitments_node(gateway, todos, memory, clock=clock)
+    )
+    builder.add_node(  # pyright: ignore[reportUnknownMemberType]
+        "desktop", make_desktop_node(gateway, desktop)
     )
     builder.add_node(  # pyright: ignore[reportUnknownMemberType]
         "memory", make_memory_node(memory, todos, clock=clock)
@@ -193,8 +211,10 @@ def build_graph(
     builder.add_conditional_edges(
         "supervisor",
         _after_supervisor,
-        ["commitments", "memory", "companion"],
+        ["desktop", "commitments", "memory", "companion"],
     )
+    # Not about the PC after all, or no PC control here: an ordinary turn.
+    builder.add_conditional_edges("desktop", _after_desktop, ["memory", "companion"])
     # Nothing to do with the list after all: an ordinary turn.
     builder.add_conditional_edges(
         "commitments",
@@ -211,8 +231,8 @@ def thread_config(user_id: str) -> RunnableConfig:
 
 
 def _is_answer(turn: Turn) -> bool:
-    """A buddy turn that answers the message before it, not a nudge the buddy sent on its own."""
-    return turn["role"] == "buddy" and not turn["id"].startswith(("nudge-", "checkin-"))
+    """A buddy turn that answers the message before it, not one the buddy sent on its own."""
+    return turn["role"] == "buddy" and not turn["id"].startswith(("nudge-", "checkin-", "desktop-"))
 
 
 def _done(final: dict[str, Any], incoming_id: str) -> TurnDone:
@@ -224,18 +244,24 @@ def _done(final: dict[str, Any], incoming_id: str) -> TurnDone:
     )
     mem: MemoryContext | None = final.get("memory")
     todo: TodoContext | None = final.get("todo")
+    desktop: DesktopContext | None = final.get("desktop")
     direct = final.get("direct") is not None  # nothing in it to remember or to add
     return TurnDone(
         message_id=buddy["id"],
         tier=tier,
         text=buddy["text"],
-        actions=(*buddy.get("actions", ()), *((todo or {}).get("actions") or ())),
+        actions=(
+            *buddy.get("actions", ()),
+            *((todo or {}).get("actions") or ()),
+            *((desktop or {}).get("actions") or ()),
+        ),
         # False when the node failed (mode unavailable): background ingest retries extraction.
         memory_saved=mem is not None and mem.get("mode") in ("saved", "known"),
         user_at=sent["at"] if sent else "",
         memory_mode=mem.get("mode") if mem is not None else None,
         # "unavailable" counts too: the reply said nothing was added, so ingest must not add it.
         todos_handled=direct
+        or desktop is not None
         or (todo is not None and todo["mode"] in ("changed", "list", "unavailable")),
         other_facts=todo is not None
         and (todo["mode"] == "unavailable" or todo.get("other_facts", False)),

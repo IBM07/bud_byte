@@ -25,6 +25,9 @@ from budbyte_api.models import (
     Activity,
     Base,
     Commitment,
+    DesktopAction,
+    DesktopGrant,
+    Device,
     Episode,
     MagicLink,
     Memory,
@@ -67,8 +70,17 @@ class World:
             )
             await repo.link_identity(db, user_id=me, kind="email", subject=email, username=None)
             old = {"content_hash": uuid.uuid4().hex, "source_channel": "web", "kind": "fact"}
+            pc = Device(user_id=me, name=f"{word} PC", public_key="PC-KEY", paired_at=NOW)
+            db.add(pc)
+            await db.flush()
             db.add_all(
                 [
+                    DesktopGrant(user_id=me, device_id=pc.id, kind="lock", target=""),
+                    DesktopAction(
+                        user_id=me, device_id=pc.id, kind="lock", args={}, summary=f"{word} lock",
+                        detail="d", reason="r", tier=1, channel="web", requested_at=NOW,
+                        expires_at=NOW,
+                    ),
                     Memory(user_id=me, content=f"{word} fact", **old),
                     Commitment(
                         user_id=me, title=f"{word} to-do", source_channel="web", origin="manual",
@@ -161,7 +173,7 @@ async def test_export_and_delete_cover_every_table_of_one_user(w: World) -> None
     with zipfile.ZipFile(io.BytesIO(r.content)) as z:
         everything = "\n".join(z.read(n).decode() for n in z.namelist())
         account = json.loads(z.read("settings.json"))
-    for thing in ("fact", "to-do", "summary", "profile", "chat"):
+    for thing in ("fact", "to-do", "summary", "profile", "chat", "PC", "lock"):
         assert f"Ann {thing}" in everything
     assert "Bo " not in everything
     assert "SECRET-CIPHER" not in everything

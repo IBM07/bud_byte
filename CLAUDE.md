@@ -6,7 +6,7 @@
 - Clients: Windows desktop app (+ local desktop daemon), web app, Telegram bot.
 - Backend: HOSTED Python service (FastAPI + LangGraph multi-agent, tool calling, RAG). Local-run mode for users comes after launch.
 - Name: BudByte. Repo: `IBM07/bud_byte` (public). Phase map: `docs/status/current-phase.md` (the original master plan file is lost); each phase has a spec in `.scratch/<phase>/spec.md`. Work ONE phase at a time; stop and report after each.
-- LLMs: only via `budbyte_api.llm.gateway` (ADR 0002). Chain: Groq, Gemini, Mistral, OpenRouter :free, NVIDIA NIM, Cloudflare Workers AI. Cerebras (trial only) and GitHub Models (retired) are NOT free. Never hard-code one provider. Thin in-house gateway, not LiteLLM: ADR 0004. Web login: ADR 0005.
+- LLMs: only via `budbyte_api.llm.gateway` (ADR 0002). Images NEVER go to an AI provider (owner's rule 2026-12-31; the gateway enforces it). Chain: Groq, Gemini, Mistral, OpenRouter :free, NVIDIA NIM, Cloudflare Workers AI. Cerebras (trial only) and GitHub Models (retired) are NOT free. Never hard-code one provider. Thin in-house gateway, not LiteLLM: ADR 0004. Web login: ADR 0005.
 - Hosting: Render free (api + in-process worker) + Upstash Redis + Neon Postgres/pgvector + Vercel web (ADR 0001). Live details (URLs, IDs, env vars): `docs/services/README.md`. Production values: `.env.prod` (gitignored). Docs keep one home per fact: `docs/status/README.md`.
 - Unfinished work: `docs/open-work/README.md`. Read it at the start of a new chat; add anything skipped, broken or parked there in the same session.
 - Shared Redis: production uses the dev Upstash database; every key carries `BUDBYTE_REDIS_KEY_PREFIX` (`prod:` / `dev:`). A local worker is OK only with a non-prod prefix; test Telegram locally with the dev bot via `budbyte-dev-poll`, never by pointing the dev bot webhook at a local api. Details: `docs/services/upstash.md`.
@@ -29,6 +29,7 @@ Single-context: `GLOSSARY.md` + `docs/adr/` at the root, created lazily. See `do
 - `packages/api-client`: generated; run `just gen` after any API change (CI fails on drift).
 - `infra/`, `docs/adr/`, `docs/runbooks/deploy.md`, `docs/spikes/`.
 - Landing page (`/`, 3D scroll story): `docs/frontend/landing.md` (read before touching `apps/web/src/components/landing/`), ADR 0006.
+- Controlling a PC (`packages/protocol`, `services/daemon`, `budbyte_api/desktop/`): `docs/desktop/README.md`, ADR 0011. Read it before adding an action.
 - To-dos and nudges: `docs/commitments/README.md`. Memory: `docs/memory/README.md`. Read the matching one before changing how the buddy remembers, captures or reminds.
 - `PRODUCT.md` (product truth) and `DESIGN.md` (portable mirror of `design-system/budbyte/MASTER.md`, which stays the source of truth). Page briefs: `design-system/budbyte/pages/`. Frontend implementation docs: `docs/frontend/`.
 - Commands: `just check` (all local gates), `just e2e` (a full local run is reliable only as CI runs it: `CI=1 pnpm --filter @budbyte/web exec playwright test --workers=2`), `just gen`. Integration tests need `BUDBYTE_TEST_DATABASE_URL` + `BUDBYTE_TEST_REDIS_URL` (run in CI).

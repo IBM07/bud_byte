@@ -22,6 +22,8 @@ async def add(
     channel: str,
     detail: str | None = None,
     ref_id: UUID | None = None,
+    outcome: str | None = None,
+    tier: int | None = None,
 ) -> None:
     db.add(
         Activity(
@@ -32,6 +34,8 @@ async def add(
             detail=detail,
             channel=channel,
             ref_id=ref_id,
+            outcome=outcome,
+            tier=tier,
         )
     )
     await db.flush()

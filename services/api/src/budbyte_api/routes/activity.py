@@ -30,6 +30,7 @@ class ActivityOut(BaseModel):
     detail: str | None
     channel: Literal["telegram", "web", "desktop"]
     outcome: Literal["done", "denied", "expired", "snoozed", "ignored"] | None
+    tier: int | None = None  # desktop actions only
 
 
 class ActivityPage(BaseModel):

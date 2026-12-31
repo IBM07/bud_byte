@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     qstash_current_signing_key: SecretStr | None = None
     qstash_next_signing_key: SecretStr | None = None
 
+    # Signs every order to a PC (ADR 0011). Unset: the desktop routes answer 503. Changing it
+    # means pairing every PC again.
+    device_signing_key: SecretStr | None = None
+    # Who may pair a PC: only the admin's account, or everybody.
+    desktop_access: Literal["admin", "all"] = "admin"
+
     telegram_bot_username: str | None = None
     admin_telegram_id: int | None = None
 
@@ -91,6 +97,8 @@ class Settings(BaseSettings):
         "sentry_dsn",
         "qstash_current_signing_key",
         "qstash_next_signing_key",
+        "device_signing_key",
+        "desktop_access",
         "telegram_bot_username",
         "admin_telegram_id",
         "session_secret",

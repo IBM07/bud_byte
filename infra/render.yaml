@@ -37,6 +37,9 @@ services:
         sync: false
       - key: BUDBYTE_QSTASH_NEXT_SIGNING_KEY
         sync: false
+      # Signs orders to paired PCs (ADR 0011). Unset: the desktop routes answer 503
+      - key: BUDBYTE_DEVICE_SIGNING_KEY
+        sync: false
       - key: BUDBYTE_SENTRY_DSN
         sync: false
       - key: BUDBYTE_TELEGRAM_BOT_USERNAME

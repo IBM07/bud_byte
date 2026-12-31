@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from budbyte_api.commitments.types import NudgeEntry
+from budbyte_api.desktop import store as desktop
 from budbyte_api.models import Commitment, NudgeSettings
 from budbyte_api.queue import Job, Lane, push_commands
 from budbyte_api.redis_keys import RedisKeys
@@ -45,6 +46,11 @@ def _checkin(user_id: UUID) -> str:
     return f"k:{user_id}"
 
 
+def _desktop(user_id: UUID) -> str:
+    """The user's next PC request that time will close (``desktop.store.deadlines``)."""
+    return f"d:{user_id}"
+
+
 def _job(member: str, due: float) -> Job | None:
     kind, _, rest = member.partition(":")
     user_id, _, commitment_id = rest.partition(":")
@@ -57,6 +63,8 @@ def _job(member: str, due: float) -> Job | None:
         }
     if kind == "k" and user_id:
         return {"type": "checkin.fire", "user_id": user_id, "due": int(due)}
+    if kind == "d" and user_id:
+        return {"type": "desktop.overdue", "user_id": user_id}
     return None
 
 
@@ -98,6 +106,16 @@ async def sync(redis: Redis, keys: RedisKeys, user_id: UUID, entries: Iterable[N
 
 async def set_checkin(redis: Redis, keys: RedisKeys, user_id: UUID, at: datetime | None) -> None:
     await _write(redis, keys, {_checkin(user_id): at})
+
+
+async def desktop_deadline(redis: Redis, keys: RedisKeys, user_id: UUID, at: datetime) -> None:
+    """Look at the user's PC requests at ``at``, unless an earlier look is planned already.
+    Never raises, like ``_write``."""
+    try:
+        await cast(Any, redis).zadd(keys.nudge_due(), {_desktop(user_id): score(at)}, lt=True)
+    except (RedisError, OSError) as exc:
+        log.warning("nudge.index_write_failed", error=type(exc).__name__)
+        request_reconcile()
 
 
 async def retry_later(redis: Redis, keys: RedisKeys, job: Job, *, now: float) -> None:
@@ -201,4 +219,6 @@ async def _wanted(db: AsyncSession) -> dict[str, int]:
     for user_id, at in checkins.all():
         assert at is not None
         wanted[_checkin(user_id)] = score(at)
+    for user_id, at in (await desktop.deadlines(db)).items():
+        wanted[_desktop(user_id)] = score(at)
     return wanted

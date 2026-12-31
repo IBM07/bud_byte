@@ -1,7 +1,6 @@
 /**
  * The ONLY place screens get data from. Everything reads the BudByte API with the session cookie
- * forwarded, except approvals and devices, which show preview data until Phase 6. Screens must not
- * import ./seed.
+ * forwarded.
  */
 import "server-only";
 
@@ -9,20 +8,24 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
 
-import { apiGet } from "../api-server";
+import { ApiError, apiGet } from "../api-server";
 import { columnOf } from "../todos";
 import { dayOf } from "../zoned";
 import {
   type ApiActivity,
+  type ApiApproval,
   type ApiChatMessage,
   type ApiCommitment,
+  type ApiDevice,
   type ApiEpisode,
   type ApiMemory,
   type ApiNudgePrefs,
   type ApiProfile,
   mapActivity,
+  mapApproval,
   mapChatMessage,
   mapCommitment,
+  mapDevice,
   mapEpisode,
   mapMemory,
   mapNudgePrefs,
@@ -30,7 +33,6 @@ import {
   mapUser,
 } from "./map";
 import { collectPages, isSoftFailure, MAX_MEMORY_PAGES, MEMORY_PAGE_SIZE, pagePath, type Page } from "./paging";
-import { seed } from "./seed";
 import type {
   ActivityData,
   ApprovalsData,
@@ -53,12 +55,17 @@ export * from "./types";
 /** Finished to-dos shown on the board. */
 const DONE_SHOWN = 50;
 
-/** Preview data for devices. */
-async function load() {
-  // Mark the render as request-time (Cache Components): real data is per-user and uncached.
-  await connection();
-  const now = Date.now();
-  return { ...seed(now), now };
+/** A PC route's list. null when PC control isn't open: for this account (403) or on this server (404, 503). */
+async function pcList<T>(path: string): Promise<T[] | null> {
+  let got: T[] | null;
+  try {
+    got = await apiGet<T[]>(path);
+  } catch (error) {
+    if (error instanceof ApiError && [403, 404, 503].includes(error.status)) return null;
+    throw error;
+  }
+  if (!got) redirect("/sign-in?expired=1");
+  return got;
 }
 
 /**
@@ -146,10 +153,11 @@ export async function getTodos(): Promise<TodosData> {
   return { now: Date.now(), timezone: me.timezone, ...got };
 }
 
-/** Approvals inbox: always empty until the desktop app exists (Phase 6), plus the server clock for the countdowns. */
+/** Approvals inbox: requests waiting for an answer, plus the server clock for the countdowns. */
 export async function getApprovals(): Promise<ApprovalsData> {
-  const s = await load();
-  return { now: s.now, approvals: [] };
+  await requireMe();
+  const waiting = await pcList<ApiApproval>("/approvals");
+  return { now: Date.now(), approvals: waiting && waiting.map(mapApproval) };
 }
 
 /** Activity log: the latest entries, newest first, plus clock and zone for day grouping. */
@@ -189,13 +197,12 @@ export async function getChat(): Promise<ChatData> {
 
 export async function getSettings(): Promise<SettingsData> {
   const me = await requireMe();
-  const [providers, usage, nudges, s] = await Promise.all([
+  const [providers, usage, nudges, devices] = await Promise.all([
     apiGet<Provider[]>("/settings/providers"),
     apiGet<Usage>("/usage/today"),
     getNudgePrefs(),
-    load(),
+    pcList<ApiDevice>("/devices"),
   ]);
   if (!providers || !usage) redirect("/sign-in?expired=1");
-  // Devices are still preview data (Phase 6).
-  return { now: s.now, me, providers, usage, nudges, devices: s.devices };
+  return { now: Date.now(), me, providers, usage, nudges, devices: devices && devices.map(mapDevice) };
 }

@@ -6,7 +6,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import fakeredis
 import httpx
@@ -109,3 +109,24 @@ async def test_only_permanent_errors_count_as_refused(code: int, refused: bool) 
         with pytest.raises(TelegramError) as err:
             await client.send_message(1, "hi")
     assert isinstance(err.value, TelegramRefusedError) is refused
+
+
+async def test_pc_jobs_reach_the_pc_code(ctx: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    told: list[Any] = []
+    closed: list[Any] = []
+
+    async def tell(_ctx: Any, job: Any) -> None:
+        told.append(job["text"])
+
+    async def overdue(_self: Any, user_id: UUID) -> list[Any]:
+        closed.append(user_id)
+        return []
+
+    monkeypatch.setattr(worker, "tell", tell)
+    monkeypatch.setattr(worker.DesktopService, "overdue", overdue)
+    me = uuid4()
+    job: Any = {"type": "desktop.tell", "user_id": str(me), "action_id": str(uuid4()), "text": "Hi"}
+    await worker.handle_job(job, ctx=ctx, chat=None)
+    await worker.handle_job({**job, "action_id": "broken"}, ctx=ctx, chat=None)
+    await worker.handle_job({"type": "desktop.overdue", "user_id": str(me)}, ctx=ctx, chat=None)
+    assert (told, closed) == (["Hi"], [me])

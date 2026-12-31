@@ -79,6 +79,8 @@ def test_everything_else_goes_to_the_buddy(text: str, channel: str) -> None:
         ("/forget", "Memory"),
         ("/nudges", "Nudges"),
         ("/timezone Dubai", "Telegram"),
+        ("/pair ABCD-EFGH", "Devices"),
+        ("/pc", "Devices"),
     ],
 )
 def test_telegram_commands_typed_on_the_web(text: str, place: str) -> None:

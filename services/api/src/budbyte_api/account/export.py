@@ -20,6 +20,9 @@ from budbyte_api.models import (
     Activity,
     Base,
     Commitment,
+    DesktopAction,
+    DesktopGrant,
+    Device,
     Episode,
     Identity,
     Memory,
@@ -49,6 +52,11 @@ FILES: dict[str, tuple[tuple[str, type[Base]], ...]] = {
     "profile.json": (("profile", Profile), ("changes", ProfileRevision)),
     "chat-summaries.json": (("summaries", Episode),),
     "activity.json": (("activity", Activity),),
+    "computers.json": (
+        ("computers", Device),
+        ("actions", DesktopAction),
+        ("always_allowed", DesktopGrant),
+    ),
     "settings.json": (
         ("account", User),
         ("sign_in_methods", Identity),
@@ -68,6 +76,9 @@ HIDDEN_COLUMNS = frozenset(
         "dedupe_key",
         "embedding",
         "embed_model",
+        "public_key",
+        "chat_id",
+        "message_id",
     }
 )
 
@@ -90,7 +101,11 @@ async def _rows(db: AsyncSession, model: type[Base], user_id: UUID) -> Rows:
     table = model.__table__
     columns = [c for c in table.columns if c.name not in HIDDEN_COLUMNS]
     owner = table.c.id if model is User else table.c.user_id
-    order = [c for c in table.columns if c.name in ("created_at", "at", "day")]
+    order = [
+        c
+        for c in table.columns
+        if c.name in ("created_at", "at", "day", "requested_at", "paired_at")
+    ]
     result = await db.execute(select(*columns).where(owner == user_id).order_by(*order))
     return [{key: _plain(value) for key, value in row.items()} for row in result.mappings()]
 

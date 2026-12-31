@@ -15,9 +15,9 @@ import math
 import re
 import time
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import structlog
@@ -50,6 +50,7 @@ from budbyte_api.llm.types import (
     ChatMessage,
     EmbeddingUnavailable,
     EmbedResult,
+    ImageRefused,
     KeyResolver,
     LLMRequest,
     LLMResult,
@@ -78,6 +79,7 @@ MAX_COOLDOWN_SECONDS = 3600.0
 AUTH_COOLDOWN_SECONDS = 3600.0
 ALL_MODELS = "*"
 
+_IMAGE = re.compile(r"data:image/[^,\s]{1,100},[A-Za-z0-9+/=_%-]*", re.IGNORECASE)
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 
 
@@ -105,6 +107,17 @@ class _Plan:
     tier: Tier
     candidates: list[_Candidate]
     messages: list[ChatMessage]
+
+
+def _without_images(req: LLMRequest) -> LLMRequest:
+    """No image reaches a provider: neither as a message part nor pasted into the text."""
+    messages: list[ChatMessage] = []
+    for m in req.messages:
+        content = cast(object, m["content"])  # callers can still pass a list at run time
+        if not isinstance(content, str):
+            raise ImageRefused("messages to an AI are text only")
+        messages.append(ChatMessage(role=m["role"], content=_IMAGE.sub("[image removed]", content)))
+    return replace(req, messages=messages)
 
 
 def _extract_json(text: str) -> str:
@@ -207,6 +220,7 @@ class Gateway:
     # --- public API -------------------------------------------------------------------
 
     async def complete(self, req: LLMRequest) -> LLMResult:
+        req = _without_images(req)
         cached = await self._cache_get(req)
         if cached is not None:
             return cached
@@ -260,6 +274,7 @@ class Gateway:
         ``response_model`` is ignored here (structured output needs the whole reply: use
         ``complete``).
         """
+        req = _without_images(req)
         started = self._clock()
         plan = await self._plan(req)
         attempts: list[Attempt] = []

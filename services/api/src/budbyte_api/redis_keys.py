@@ -71,6 +71,22 @@ class RedisKeys:
     def auth_rate(self, scope: str, ident: str) -> str:
         return self._k("rl", "auth", scope, ident)
 
+    # --- desktop (ADR 0011) ---
+    def pair_code(self, code_hash: str) -> str:
+        return self._k("desktop", "pair", code_hash)
+
+    def device_online(self, device_id: str) -> str:
+        """Exists while the PC is connected; refreshed every few minutes."""
+        return self._k("desktop", "online", device_id)
+
+    def device_wake(self) -> str:
+        """CHANNEL of device ids with something new in Postgres, for whoever holds their line."""
+        return self._k("desktop", "wake")
+
+    def desktop_told(self, action_id: str, status: str) -> str:
+        """The user was messaged about this outcome, so a retried job never repeats it."""
+        return self._k("desktop", "told", action_id, status)
+
     # --- llm gateway / quota ---
     def cooldown(self, provider: str, model: str) -> str:
         return self._k("llm", "cooldown", provider, model)
