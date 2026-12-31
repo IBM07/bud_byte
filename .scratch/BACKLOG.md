@@ -10,3 +10,4 @@ One line per feature: `status | feature | link`. See `docs/agents/issue-tracker.
 - built and merged (PR #4), ticket 14 quality pass open | Phase 5: Design system and app UI | [spec](phase-5-ui/spec.md) · [issues](phase-5-ui/issues/)
 - done, live 2026-12-12 (PR #13) | Landing: "The Day Alex Forgot" 3D scroll story | [spec](landing-3d-story/spec.md) · [issues](landing-3d-story/issues/) · [retro](../docs/retros/03-landing-3d-story.md)
 - deferred until the whole product is built (remind the owner then) | After-product polish | [spec](after-launch/spec.md) · [issues](after-launch/issues/)
+- in progress since 2026-12-31 | Phase 6: Control your PC from Telegram | [spec](phase-6-desktop/spec.md) · [plan for PR A](phase-6-desktop/plan-pr-a.md) · [issues](phase-6-desktop/issues/)
