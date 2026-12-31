@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from fnmatch import fnmatch
-from itertools import pairwise
 from pathlib import Path
 from typing import assert_never
 
@@ -28,7 +27,7 @@ _SECRET_FILES = (
     "wallet.dat", ".netrc", "_netrc", ".git-credentials", ".npmrc", ".pypirc",
 )  # fmt: skip
 _SECRET_FOLDERS = {".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".git", "user data"}
-_SECRET_PAIRS = {("firefox", "profiles"), ("microsoft", "credentials"), ("microsoft", "protect")}
+_SECRET_PATHS = ("/firefox/profiles/", "/microsoft/credentials/", "/microsoft/protect/")
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,7 +54,7 @@ def looks_secret(path: Path) -> bool:
     return (
         any(fnmatch(parts[-1], pattern) for pattern in _SECRET_FILES)
         or not _SECRET_FOLDERS.isdisjoint(parts)
-        or any(pair in _SECRET_PAIRS for pair in pairwise(parts))
+        or any(place in f"/{'/'.join(parts)}/" for place in _SECRET_PATHS)
     )
 
 
