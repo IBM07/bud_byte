@@ -17,6 +17,7 @@ from budbyte_api.llm.providers import AuthError, BadResponse, ConnectFailed, Pro
 from budbyte_api.llm.types import (
     AllProvidersFailed,
     EmbeddingUnavailable,
+    ImageRefused,
     LLMRequest,
     LLMResult,
     QuotaDecision,
@@ -1365,3 +1366,59 @@ async def test_rerank_fake_provider_is_offline(
     scores = await gw.rerank("jasmine tea", ["Likes jasmine tea", "Sister Mia"], user_id="u1")
     assert scores[0] > scores[1]
     assert await fake_redis.get(rkeys.rerank_calls("1970-01-01")) is None
+
+
+# --- images never leave (owner's rule, 2026-12-31) ---
+
+PICTURE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg=="
+
+
+async def _use(gw: Gateway, how: str, request: LLMRequest) -> None:
+    if how == "complete":
+        await gw.complete(request)
+    else:
+        async for _ in gw.stream(request):
+            pass
+
+
+@pytest.mark.parametrize("how", ["complete", "stream"])
+@respx.mock
+async def test_a_message_with_an_image_part_is_never_sent(
+    how: str,
+    http: httpx.AsyncClient,
+    clock: Clock,
+    rkeys: RedisKeys,
+    fake_redis: fakeredis.FakeAsyncRedis,
+) -> None:
+    calls = [respx.post(url).mock(return_value=ok()) for url in (GROQ, GEMINI, MISTRAL)]
+    parts: Any = [
+        {"type": "text", "text": "what is this?"},
+        {"type": "image_url", "image_url": {"url": PICTURE}},
+    ]
+    gw = gateway(http, clock, rkeys, fake_redis)
+    with pytest.raises(ImageRefused):
+        await _use(gw, how, req(messages=[{"role": "user", "content": parts}]))
+    assert not any(c.called for c in calls)
+
+
+@pytest.mark.parametrize("how", ["complete", "stream"])
+@respx.mock
+async def test_an_image_pasted_as_text_is_taken_out(
+    how: str,
+    http: httpx.AsyncClient,
+    clock: Clock,
+    rkeys: RedisKeys,
+    fake_redis: fakeredis.FakeAsyncRedis,
+) -> None:
+    sent = respx.post(GROQ).mock(
+        return_value=ok()
+        if how == "complete"
+        else httpx.Response(
+            200, text='data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n'
+        )
+    )
+    gw = gateway(http, clock, rkeys, fake_redis)
+    text = f"look: {PICTURE} nice?"
+    await _use(gw, how, req(messages=[{"role": "user", "content": text}]))
+    body = json.loads(sent.calls.last.request.content)
+    assert body["messages"][-1]["content"] == "look: [image removed] nice?"

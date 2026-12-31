@@ -90,6 +90,10 @@ class QuotaExhausted(Exception):  # noqa: N818 - name is part of the spec contra
         super().__init__(f"quota exhausted (tier={tier})")
 
 
+class ImageRefused(Exception):  # noqa: N818 - a refusal, like the others here
+    """Images never go to an AI provider (owner's rule). Text only."""
+
+
 class EmbeddingUnavailable(Exception):  # noqa: N818 - name is part of the spec contract
     """Embeddings failed or are not configured. Memory degrades to keyword-only search."""
 
