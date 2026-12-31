@@ -5,6 +5,7 @@ requires-python = ">=3.12"
 [manifest]
 members = [
     "budbyte-api",
+    "budbyte-protocol",
     "budbyte-workspace",
 ]
 
@@ -143,6 +144,7 @@ source = { editable = "services/api" }
 dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
+    { name = "budbyte-protocol" },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -165,6 +167,7 @@ dependencies = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.14" },
     { name = "asyncpg", specifier = ">=0.30" },
+    { name = "budbyte-protocol", editable = "packages/protocol" },
     { name = "cryptography", specifier = ">=50.0.2" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.28" },
@@ -181,6 +184,21 @@ requires-dist = [
     { name = "structlog", specifier = ">=24.4" },
     { name = "tzdata", specifier = ">=2026.6" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
+]
+
+[[package]]
+name = "budbyte-protocol"
+version = "0.1.0"
+source = { editable = "packages/protocol" }
+dependencies = [
+    { name = "cryptography" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cryptography", specifier = ">=50.0.2" },
+    { name = "pydantic", specifier = ">=2.9" },
 ]
 
 [[package]]

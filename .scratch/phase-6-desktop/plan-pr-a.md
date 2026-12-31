@@ -41,14 +41,14 @@
 - `Action`: pydantic union discriminated on `kind`: `Status`, `FindFile(query)`, `Lock`, `Volume(op: "mute"|"unmute"|"set", level: int|None)`, `Media(op: "play_pause"|"next"|"previous")`, `OpenApp(name)`, `OpenFolder(name)`, `OpenSite(name)`
 - `TIER: dict[str, int]`; `tier_of(action: Action) -> int`
 - `Order(id: UUID, device_id: UUID, action: Action, issued_at: datetime, expires_at: datetime)`; `SignedOrder(payload: str, signature: str)`
-- `sign_order(key: Ed25519PrivateKey, order: Order) -> SignedOrder`; `open_order(key: Ed25519PublicKey, signed: SignedOrder, *, device_id: UUID, now: datetime) -> Order`, raising `BadSignature`, `WrongDevice`, `Expired`
+- `sign_order(key: Ed25519PrivateKey, order: Order) -> SignedOrder`; `open_order(key: Ed25519PublicKey, signed: SignedOrder, *, device_id: UUID, now: datetime) -> Order`, raising `BadSignatureError`, `WrongDeviceError`, `ExpiredError`
 - Messages: `Hello(protocol: int, app_version: str, device_id)`, `Challenge(nonce)`, `Proof(signature)`, `Catalog(apps, folders, sites: list[str], locked: bool)`, `OrderMessage(order: SignedOrder)`, `Progress(order_id, state: "running")`, `Result(order_id, ok: bool, code: str, data: dict)`, `Paused(paused: bool)`; `PROTOCOL_VERSION = 1`
 
-- [ ] **Step 1: Write failing tests:** every `kind` has a tier; `tier_of(Lock()) == 1`, `tier_of(FindFile(query="x")) == 0`; an unknown `kind` fails validation; a sign/open round trip returns an equal order; one changed payload character raises `BadSignature`; another device id raises `WrongDevice`; `now == expires_at` raises `Expired`.
-- [ ] **Step 2:** `uv run pytest packages/protocol -q`. Expected: import errors.
-- [ ] **Step 3:** Implement. The signature covers the exact `payload` text, so nothing is re-serialised before checking.
-- [ ] **Step 4:** The same command passes, then `just lint` and `just typecheck`. The Docker build is checked in CI.
-- [ ] **Step 5:** Commit `feat(protocol): signed desktop orders`.
+- [x] **Step 1: Write failing tests:** every `kind` has a tier; `tier_of(Lock()) == 1`, `tier_of(FindFile(query="x")) == 0`; an unknown `kind` fails validation; a sign/open round trip returns an equal order; one changed payload character raises `BadSignature`; another device id raises `WrongDevice`; `now == expires_at` raises `Expired`.
+- [x] **Step 2:** `uv run pytest packages/protocol -q`. Expected: import errors.
+- [x] **Step 3:** Implement. The signature covers the exact `payload` text, so nothing is re-serialised before checking.
+- [x] **Step 4:** The same command passes, then `just lint` and `just typecheck`. The Docker build is checked in CI.
+- [x] **Step 5:** Commit `feat(protocol): signed desktop orders`.
 
 ### Task 2: Tables, store and state changes
 

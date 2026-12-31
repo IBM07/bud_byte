@@ -146,6 +146,28 @@ _Avoid_: Recurrence (code only), schedule
 The Redis sorted set of what fires when. A rebuildable copy: Postgres is the truth.
 _Avoid_: Queue, scheduler table
 
+### Desktop
+
+**Device**:
+A Windows PC paired with one User, running the BudByte program. Shown to users as "computer" or by its name.
+_Avoid_: Client, machine, agent
+
+**Desktop action**:
+One request for a Device to do one thing from the closed list, from asked to finished.
+_Avoid_: Command, task, job
+
+**Approval**:
+The User's yes or no to one Desktop action. It covers exactly what was shown and expires.
+_Avoid_: Permission, consent
+
+**Grant**:
+A standing yes ("Always allow") for one low-risk Desktop action on one Device.
+_Avoid_: Rule, whitelist
+
+**Order**:
+The signed, short-lived message that tells a Device to carry out one approved Desktop action.
+_Avoid_: Command, instruction
+
 ### Quality
 
 **Golden set**:
