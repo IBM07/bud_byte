@@ -200,11 +200,11 @@ class DesktopService:
                 outcome = "expired" if row.status == "expired" else None
                 await self._log(db, row, outcome=outcome, channel=row.channel)
             following = (await store.deadlines(db, user_id)).get(user_id)
-        for row in closed:
-            # A question that ran out is only crossed out. What was approved and did not
-            # happen is news.
-            fresh = row.decided_at is not None
-            await tell.later(self.redis, self.keys, row, replies.overdue(row), fresh=fresh)
+            for row in closed:  # before the commit: if it can't be queued, the next try does it
+                # A question that ran out is only crossed out. What was approved and did not
+                # happen is news.
+                fresh = row.decided_at is not None
+                await tell.later(self.redis, self.keys, row, replies.overdue(row), fresh=fresh)
         if following is not None:
             await index.desktop_deadline(self.redis, self.keys, user_id, following)
         return closed
@@ -220,6 +220,9 @@ class DesktopService:
             )
         await pairing.finish(self.redis, self.keys, code, row.id, owner=user.display_name)
         return row
+
+    async def paired_already(self, user: User, code: str) -> bool:
+        return await pairing.confirmed(self.redis, self.keys, code, user.id)
 
     async def ask_again(self, user_id: UUID, device_id: UUID) -> None:
         """Take back every "Always allow" on this PC."""

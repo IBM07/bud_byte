@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -150,7 +149,7 @@ class Connection:
             challenge = parse_from_server(await ws.recv())
             if not isinstance(challenge, Challenge):
                 raise TimeoutError("no challenge")
-            self._runner.clock_offset = datetime.now(UTC) - challenge.at
+            self._runner.server_time(challenge.at)
             proof = sign_text(self._key, challenge_text(self._device_id, challenge.nonce))
             await _say(ws, Proof(signature=proof))
             for result in await asyncio.to_thread(self._journal.to_report):
@@ -206,11 +205,14 @@ class Connection:
         """One order at a time, in their order. Goes on while the line is down."""
         while True:
             signed = await self._orders.get()
-            got = await asyncio.to_thread(self._runner.accept, signed)
-            if isinstance(got, Accepted):
-                self._started.append(got.order_id)
-                self._news.set()
-                await asyncio.to_thread(self._runner.do, got)
+            try:
+                got = await asyncio.to_thread(self._runner.accept, signed)
+                if isinstance(got, Accepted):
+                    self._started.append(got.order_id)
+                    self._news.set()
+                    await asyncio.to_thread(self._runner.do, got)
+            except Exception as exc:  # the next order must still be heard
+                log.error("an order broke: %s", type(exc).__name__)
             self._news.set()
 
 

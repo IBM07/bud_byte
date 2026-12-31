@@ -15,7 +15,15 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from budbyte_api.models import DesktopAction, DesktopGrant, Device
-from budbyte_protocol.actions import Action, OpenApp, OpenFolder, OpenSite, tier_of
+from budbyte_protocol.actions import (
+    Action,
+    Media,
+    OpenApp,
+    OpenFolder,
+    OpenSite,
+    Volume,
+    tier_of,
+)
 
 Status = Literal[
     "pending",
@@ -32,7 +40,9 @@ Status = Literal[
 
 ASK_FOR = timedelta(minutes=10)  # how long a question waits for an answer
 SEND_WITHIN = timedelta(seconds=60)  # an approval is for now, not for when the PC wakes up
+START_WITHIN = timedelta(seconds=90)  # its order is void by then, so a silent PC won't start it
 ANSWER_WITHIN = timedelta(minutes=10)  # after this, "I don't know if it finished"
+NO_ANSWER = "no_answer"  # result_code of an order the PC never said it took
 
 # The states each state may follow. "unknown" can still turn out well: the PC reports late.
 ALLOWED: dict[str, frozenset[str]] = {
@@ -245,20 +255,19 @@ async def expire_old(db: AsyncSession, user_id: UUID, now: datetime) -> Sequence
         and_(DesktopAction.status == "pending", DesktopAction.expires_at <= now),
         and_(DesktopAction.status == "approved", DesktopAction.decided_at <= now - SEND_WITHIN),
     )
-    silent = and_(
-        DesktopAction.status.in_(ALLOWED["unknown"]),
-        DesktopAction.sent_at <= now - ANSWER_WITHIN,
-    )
+    not_taken = and_(DesktopAction.status == "sent", DesktopAction.sent_at <= now - START_WITHIN)
+    silent = and_(DesktopAction.status == "running", DesktopAction.sent_at <= now - ANSWER_WITHIN)
     closed: list[DesktopAction] = []
-    cases: tuple[tuple[Status, ColumnElement[bool]], ...] = (
-        ("expired", too_late),
-        ("unknown", silent),
+    cases: tuple[tuple[Status, str | None, ColumnElement[bool]], ...] = (
+        ("expired", None, too_late),
+        ("unknown", NO_ANSWER, not_taken),
+        ("unknown", None, silent),
     )
-    for to, when in cases:
+    for to, code, when in cases:
         stmt = (
             update(DesktopAction)
             .where(DesktopAction.user_id == user_id, when)
-            .values(status=to, finished_at=now)
+            .values(status=to, finished_at=now, result_code=code)
             .returning(DesktopAction)
             .execution_options(populate_existing=True)
         )
@@ -271,6 +280,7 @@ def _deadline() -> ColumnElement[datetime]:
     return case(
         (DesktopAction.status == "pending", DesktopAction.expires_at),
         (DesktopAction.status == "approved", DesktopAction.decided_at + SEND_WITHIN),
+        (DesktopAction.status == "sent", DesktopAction.sent_at + START_WITHIN),
         else_=DesktopAction.sent_at + ANSWER_WITHIN,
     )
 
@@ -288,8 +298,10 @@ async def deadlines(db: AsyncSession, user_id: UUID | None = None) -> dict[UUID,
 
 
 def target_of(action: Action) -> str:
-    """What a grant is tied to: this app, this folder, this site."""
-    return action.name if isinstance(action, OpenApp | OpenFolder | OpenSite) else ""
+    """What a grant is tied to: this app, folder or site, or this one use of a control."""
+    if isinstance(action, OpenApp | OpenFolder | OpenSite):
+        return action.name
+    return action.op if isinstance(action, Volume | Media) else ""
 
 
 async def grant(db: AsyncSession, user_id: UUID, device_id: UUID, action: Action) -> None:

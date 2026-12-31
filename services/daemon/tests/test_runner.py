@@ -40,6 +40,7 @@ class Pc:
         self.machine = FakeMachine()
         self.config = Config()
         self.time = NOW
+        self.uptime = 0.0
         self.start()
 
     def start(self) -> None:
@@ -47,7 +48,7 @@ class Pc:
         self.journal = Journal(self.folder / "journal.db", now=lambda: self.time)
         self.runner = Runner(
             ME, SERVER.public_key(), self.journal, self.machine,
-            config=lambda: self.config, now=lambda: self.time,
+            config=lambda: self.config, now=lambda: self.time, clock=lambda: self.uptime,
         )  # fmt: skip
 
     def order(self, action: Action, **kw: Any) -> SignedOrder:
@@ -116,12 +117,30 @@ def test_an_order_that_comes_too_late_does_nothing(pc: Pc) -> None:
 @pytest.mark.parametrize("minutes", [-5, 5])
 def test_a_wrong_clock_is_named_as_the_reason(pc: Pc, minutes: int) -> None:
     pc.time = NOW + timedelta(minutes=minutes)
-    pc.runner.clock_offset = timedelta(minutes=minutes)
+    pc.runner.server_time(NOW)
     assert pc.run(Lock()).code == "clock_off"
     assert pc.machine.did == []
-    pc.runner.clock_offset = timedelta(seconds=29)
-    pc.time = NOW + timedelta(seconds=29)
+    pc.time = NOW + timedelta(seconds=29)  # set right again, on the same connection
     assert pc.run(Lock()).ok
+
+
+def test_time_that_passes_is_not_a_wrong_clock(pc: Pc) -> None:
+    pc.runner.server_time(NOW)
+    pc.time, pc.uptime = NOW + timedelta(hours=3), 3 * 3600.0
+    later = {"issued_at": pc.time, "expires_at": pc.time + timedelta(seconds=60)}
+    assert pc.run(Lock(), **later).ok
+
+
+def test_an_unexpected_error_while_checking_is_reported(
+    pc: Pc, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pc.config = Config(apps={"App": tmp_path / "app.exe"})
+
+    def denied(_self: Path, **_kw: Any) -> bool:
+        raise PermissionError("C:/secret")
+
+    monkeypatch.setattr(Path, "is_file", denied)
+    assert pc.run(OpenApp(name="App")).code == "error"
 
 
 def test_a_stranger_gets_no_answer(pc: Pc) -> None:
@@ -210,7 +229,11 @@ def test_names_in_any_language_are_found(pc: Pc, tmp_path: Path, name: str, quer
     (home / "other.txt").write_text("x")
     pc.config = Config(folders=[home])
     got = pc.run(FindFile(query=query))
-    assert got.data == {"files": [{"name": name, "folder": "Downloads"}], "more": False}
+    assert got.data == {
+        "files": [{"name": name, "folder": "Downloads"}],
+        "more": False,
+        "unread": [],
+    }
 
 
 def test_a_search_stops_after_five(tmp_path: Path) -> None:
@@ -226,6 +249,13 @@ def test_a_search_stops_after_ten_seconds(tmp_path: Path) -> None:
     times = iter([0.0, 1.0, 2.0, 10.0, 11.0, 12.0])
     found = find("note", {"T": tmp_path}, clock=lambda: next(times))
     assert (len(found.files), found.more) == (1, True)
+
+
+def test_a_search_says_which_folder_it_could_not_read(tmp_path: Path) -> None:
+    (tmp_path / "note.txt").write_text("x")
+    found = find("note", {"USB": tmp_path / "unplugged", "T": tmp_path})
+    assert ([f.name for f in found.files], found.unread) == (["note.txt"], ["USB"])
+    assert find("note", {"T": tmp_path}).unread == []
 
 
 def test_a_search_never_names_a_secret(tmp_path: Path) -> None:

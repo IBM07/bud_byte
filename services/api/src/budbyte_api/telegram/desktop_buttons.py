@@ -158,6 +158,8 @@ async def _number(desk: DesktopService, user: User, rest: str) -> Shown | None:
     device = await desk.pair(user, code, number)
     if device is not None:
         return replies.paired(device.name), None
+    if await desk.paired_already(user, code):
+        return None  # tapped twice: the message already says it is connected
     return (replies.pair_cancelled() if number == CANCEL else replies.wrong_number()), None
 
 

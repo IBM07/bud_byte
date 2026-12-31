@@ -7,6 +7,7 @@ from typing import assert_never
 
 from pydantic import ValidationError
 
+from budbyte_api.desktop.store import NO_ANSWER
 from budbyte_api.models import DesktopAction, DesktopGrant, Device
 from budbyte_protocol.actions import (
     Action,
@@ -147,6 +148,13 @@ def result(action: DesktopAction, pc: str, got: Result) -> str:
 
 
 def _found(pc: str, found: FoundFiles) -> str:
+    if not found.files and found.more:
+        return f"I ran out of time before I found it on {pc}. It may still be there."
+    if not found.files and found.unread:
+        return (
+            f"I didn't find it on {pc}, but I couldn't read all of {_and(found.unread)}. "
+            "Is a drive unplugged?"
+        )
     if not found.files:
         return f"I found no such file in the folders you allowed on {pc}."
     lines = [f"• {f.name} ({f.folder})" for f in found.files]
@@ -156,6 +164,11 @@ def _found(pc: str, found: FoundFiles) -> str:
 
 def overdue(action: DesktopAction) -> str:
     """For an action that time closed."""
+    if action.result_code == NO_ANSWER:
+        return (
+            f"{action.summary}: your PC didn't answer, so it may not have run. "
+            "If it did, I'll tell you when the PC is back."
+        )
     if action.status == "unknown":
         return f"{action.summary}: your PC never reported back. I don't know if it finished."
     if action.decided_at is not None:
@@ -307,11 +320,19 @@ def pc_line(pc: Device, *, online: bool) -> str:
     return f"{pc.name}: {'paused' if pc.paused else 'on' if online else 'offline'}"
 
 
-_GRANTS = {"lock": "lock", "volume": "volume", "media": "music keys"}
+_GRANTS = {
+    ("lock", ""): "lock",
+    ("volume", "mute"): "mute",
+    ("volume", "unmute"): "unmute",
+    ("volume", "set"): "set the volume",
+    ("media", "play_pause"): "play or pause",
+    ("media", "next"): "next track",
+    ("media", "previous"): "previous track",
+}
 
 
 def grant_name(grant: DesktopGrant) -> str:
-    return _GRANTS.get(grant.kind) or f"open {grant.target}"
+    return _GRANTS.get((grant.kind, grant.target)) or f"open {grant.target}"
 
 
 def always_allowed(grants: Sequence[DesktopGrant]) -> str:

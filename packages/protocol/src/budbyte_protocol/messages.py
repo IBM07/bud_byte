@@ -74,7 +74,8 @@ class FoundFiles(_Message):
     """``Result.data`` of a find_file action."""
 
     files: list[FoundFile] = Field(default=[], max_length=5)
-    more: bool = False
+    more: bool = False  # it stopped early: five found, or out of time
+    unread: Names = []  # allowed folders it could not read all of
 
 
 class Challenge(_Message):

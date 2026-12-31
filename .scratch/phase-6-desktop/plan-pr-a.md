@@ -163,9 +163,9 @@
 - Create: `services/daemon/build/{budbyte.spec,installer.iss}`, `docs/desktop/README.md`
 - Modify: `.github/workflows/ci.yml` (Windows job: daemon tests, build, upload the installer as an artifact), `justfile`, `README.md`, `PRODUCT.md`, `docs/status/*`, `docs/open-work/*`, `docs/services/render.md`
 
-- [ ] **Step 1:** Installer for the current user only (no admin rights), start at login, clean uninstall that removes the key and settings.
-- [ ] **Step 2:** The Windows CI job is green and the installed build pairs with the dev api.
-- [ ] **Step 3:** `/code-review`, `/security-review`, `matt-code-review` against the spec; fix what they find.
+- [x] **Step 1:** Installer for the current user only (no admin rights), start at login, clean uninstall that removes the key and settings.
+- [x] **Step 2:** The Windows CI job is green and the installed build pairs with the dev api.
+- [x] **Step 3:** `/code-review`, `/security-review`, `matt-code-review` against the spec; fix what they find.
 - [ ] **Step 4: Hand test with the owner** on the dev bot and the real PC: pair, each action, deny, let one expire, always allow lock, pause from the phone, unplug the network mid-action, sleep and wake, remove the PC.
 - [ ] **Step 5:** The owner adds `BUDBYTE_DEVICE_SIGNING_KEY` on Render, then approves the merge. After the deploy: `/readyz`, logs, pair, lock. Report and stop.
 

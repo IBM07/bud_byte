@@ -13,6 +13,7 @@ from budbyte_api.models import DesktopAction, DesktopGrant, Device
 from budbyte_protocol.actions import Action, tier_of
 
 NOW = datetime(2026, 12, 31, 9, 0, tzinfo=UTC)
+_CHANGES = ("status", "decided_at", "sent_at", "finished_at", "result_code")
 
 
 class FakeStore:
@@ -31,8 +32,18 @@ class FakeStore:
     @asynccontextmanager
     async def scope(self) -> AsyncGenerator[Any]:
         self.committed = False
-        yield object()
-        self.committed = True
+        before = {i: {k: getattr(r, k) for k in _CHANGES} for i, r in self.rows.items()}
+        logged = len(self.log)
+        try:
+            yield object()
+        except BaseException:
+            for i, values in before.items():
+                for k, v in values.items():
+                    setattr(self.rows[i], k, v)
+            del self.log[logged:]
+            raise
+        finally:
+            self.committed = True
 
     async def add_activity(self, _db: Any, user_id: UUID, **kw: Any) -> None:
         self.log.append({"user_id": user_id, **kw})
@@ -184,12 +195,10 @@ class FakeStore:
             waited = (
                 r.status == "approved" and r.decided_at and r.decided_at <= now - real.SEND_WITHIN
             )
-            silent = (
-                r.status in ("sent", "running")
-                and r.sent_at
-                and r.sent_at <= now - real.ANSWER_WITHIN
-            )
+            limit = {"sent": real.START_WITHIN, "running": real.ANSWER_WITHIN}.get(r.status)
+            silent = limit and r.sent_at and r.sent_at <= now - limit
             if asked or waited or silent:
+                r.result_code = real.NO_ANSWER if r.status == "sent" else None
                 r.status = "unknown" if silent else "expired"
                 r.finished_at = now
                 closed.append(r)
@@ -204,7 +213,7 @@ class FakeStore:
             if r.status == "approved" and r.decided_at:
                 at = r.decided_at + real.SEND_WITHIN
             elif r.sent_at:
-                at = r.sent_at + real.ANSWER_WITHIN
+                at = r.sent_at + (real.START_WITHIN if r.status == "sent" else real.ANSWER_WITHIN)
             ends[r.user_id] = min(at, ends.get(r.user_id, at))
         return ends
 

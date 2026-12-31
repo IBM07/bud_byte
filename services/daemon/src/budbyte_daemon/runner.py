@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -74,6 +75,7 @@ class Runner:
         *,
         config: Callable[[], Config],
         now: Callable[[], datetime],
+        clock: Callable[[], float] = time.monotonic,
         on_end: Callable[[str, str], None] = lambda _kind, _code: None,
     ) -> None:
         self._device_id = device_id
@@ -83,7 +85,18 @@ class Runner:
         self._config = config
         self._now = now
         self._on_end = on_end  # (kind, code), for the notice on this PC
-        self.clock_offset = timedelta(0)  # this PC minus the server, measured on connecting
+        self._clock = clock
+        self._server_time: tuple[datetime, float] | None = None  # and when we heard it
+
+    def server_time(self, at: datetime) -> None:
+        self._server_time = at, self._clock()
+
+    def clock_offset(self) -> timedelta:
+        """This PC minus the server, as of now: the owner may have set the clock since."""
+        if self._server_time is None:
+            return timedelta(0)
+        at, heard = self._server_time
+        return self._now() - at - timedelta(seconds=self._clock() - heard)
 
     def run(self, signed: SignedOrder) -> Result | None:
         got = self.accept(signed)
@@ -103,7 +116,7 @@ class Runner:
         except (OrderError, ValueError) as exc:
             log.warning("order refused: %s", type(exc).__name__)
             return None
-        if code != "unsupported" and abs(self.clock_offset) > CLOCK_TOLERANCE:
+        if code != "unsupported" and abs(self.clock_offset()) > CLOCK_TOLERANCE:
             code = "clock_off"
         if not self._journal.begin(order_id, action.kind if action else code or "order"):
             return None
@@ -112,7 +125,11 @@ class Runner:
             code = "paused"
         if action is None or code is not None:
             return self._end(order_id, action.kind if action else "order", code or "error")
-        allowed = Policy(config).check(action)
+        try:
+            allowed = Policy(config).check(action)
+        except Exception as exc:  # a folder that can't be read, say. Its text may name a path.
+            log.warning("%s not checked: %s", action.kind, type(exc).__name__)
+            return self._end(order_id, action.kind, "error")
         if isinstance(allowed, Denied):
             return self._end(order_id, action.kind, allowed.code)
         return Accepted(order_id, action, allowed.target)

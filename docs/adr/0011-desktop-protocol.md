@@ -11,6 +11,8 @@ The server must be able to ask a user's PC to do things, while the PC sits behin
 - **Two key pairs (Ed25519).** The PC makes its own key and proves it with a fresh challenge on each connection. The server signs every order with `BUDBYTE_DEVICE_SIGNING_KEY`; the PC learns the public half when it is paired. An order names one PC, expires after 60 seconds and has an id that runs once.
 - **Every signed text says what it is for**, so a connection proof can't be reused as an order.
 - **The PC decides last.** Allowed folders, apps and sites live on the PC, change only there, and start empty. The server knows their names, not their paths or addresses.
+- **"Running" is the PC's receipt.** A PC that fell asleep can still look connected, so an order without that receipt after 90 seconds is reported as unanswered. By then the order is void.
+- **"Always allow" is as narrow as the question was:** one app, folder or site, or one use of a control. "Mute" doesn't include "set the volume".
 - **Postgres holds the truth** about each request; Redis only wakes the process that has the connection.
 
 ## Consequences

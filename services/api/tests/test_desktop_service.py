@@ -14,7 +14,8 @@ from budbyte_api.desktop import presence, replies, service
 from budbyte_api.desktop.service import Asked, DesktopService, Refused, Started
 from budbyte_api.models import Device
 from budbyte_api.redis_keys import RedisKeys
-from budbyte_protocol.actions import Action, FindFile, Lock, OpenApp, OpenSite, Volume
+from budbyte_protocol.actions import Action, FindFile, Lock, Media, OpenApp, OpenSite, Volume
+from budbyte_protocol.messages import Result
 from tests.desktop_fakes import NOW, FakeStore
 
 ME: Any = SimpleNamespace(id=uuid4(), is_admin=True)
@@ -95,6 +96,33 @@ async def test_always_allow_covers_exactly_that(desk: Desk) -> None:
     other = desk.store.pc(ME.id, "Laptop")
     await presence.set_online(desk.redis, desk.keys, other.id)
     assert isinstance(await desk.ask(OpenApp(name="Spotify"), other), Asked)
+
+
+async def test_always_mute_is_not_always_full_volume(desk: Desk) -> None:
+    for action in (Volume(op="mute"), Media(op="next")):
+        got = await desk.ask(action)
+        await desk.decide(got.action.id, always=True)
+        assert isinstance(await desk.ask(action), Started)
+    assert isinstance(await desk.ask(Volume(op="set", level=100)), Asked)
+    assert isinstance(await desk.ask(Volume(op="unmute")), Asked)
+    assert isinstance(await desk.ask(Media(op="play_pause")), Asked)
+    names = {replies.grant_name(g) for g in await desk.store.always_allowed(None, ME.id)}
+    assert names == {"mute", "next track"}
+
+
+@pytest.mark.parametrize(
+    ("data", "text"),
+    [
+        ({"files": [], "more": True}, "ran out of time"),
+        ({"files": [], "unread": ["USB", "Work"]}, "couldn't read all of USB and Work"),
+        ({"files": []}, "no such file"),
+    ],
+)
+def test_no_such_file_is_only_said_after_a_full_search(data: dict[str, Any], text: str) -> None:
+    row: Any = SimpleNamespace(kind="find_file", summary="Look for a file on Desk PC")
+    said = replies.result(row, "Desk PC", Result(order_id=uuid4(), ok=True, code="ok", data=data))
+    assert text in said
+    assert ("no such file" in said) == (text == "no such file")
 
 
 async def test_always_is_ignored_above_low_risk(desk: Desk) -> None:
@@ -192,10 +220,43 @@ async def test_an_order_nobody_picked_up_did_not_run(desk: Desk) -> None:
     assert desk.store.log[-1]["outcome"] == "expired"
 
 
+async def test_a_redis_error_does_not_swallow_the_bad_news(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    got = await desk.ask(Lock())
+    await desk.decide(got.action.id)
+    desk.time = NOW + timedelta(seconds=61)
+
+    async def broken(*_a: Any, **_kw: Any) -> None:
+        raise ConnectionError("away")
+
+    with monkeypatch.context() as m:
+        m.setattr(service.tell, "later", broken)
+        with pytest.raises(ConnectionError):
+            await desk.service.overdue(ME.id)
+    assert [r.id for r in await desk.service.overdue(ME.id)] == [got.action.id]
+    assert await desk.redis.llen(desk.keys.queue("interactive")) == 1
+
+
+async def test_a_pc_that_never_answered_is_reported_after_90_seconds(desk: Desk) -> None:
+    got = await desk.ask(Lock())
+    await desk.decide(got.action.id)
+    await desk.store.move(None, got.action.id, user_id=ME.id, to="sent", now=NOW)
+    desk.time = NOW + timedelta(seconds=89)
+    assert await desk.service.overdue(ME.id) == []
+    desk.time = NOW + timedelta(seconds=90)
+    (closed,) = await desk.service.overdue(ME.id)
+    assert (closed.status, closed.result_code) == ("unknown", "no_answer")
+    assert "didn't answer, so it may not have run" in replies.overdue(closed)
+
+
 async def test_a_silent_pc_is_not_called_done(desk: Desk) -> None:
     got = await desk.ask(Lock())
     await desk.decide(got.action.id)
     await desk.store.move(None, got.action.id, user_id=ME.id, to="sent", now=NOW)
+    await desk.store.move(None, got.action.id, user_id=ME.id, to="running", now=NOW)
+    desk.time = NOW + timedelta(minutes=9)
+    assert await desk.service.overdue(ME.id) == []
     desk.time = NOW + timedelta(minutes=10)
     (closed,) = await desk.service.overdue(ME.id)
     assert closed.status == "unknown"

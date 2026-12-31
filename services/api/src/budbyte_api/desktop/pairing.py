@@ -132,6 +132,13 @@ async def confirm(
     return Confirmed(state["name"], state["public_key"])
 
 
+async def confirmed(redis: Any, keys: RedisKeys, code: str, user_id: UUID) -> bool:
+    """This user already connected the PC with this code: a second tap changes nothing."""
+    raw = await redis.get(_key(keys, code))
+    state: dict[str, Any] = json.loads(raw) if raw is not None else {}
+    return state.get("status") in ("confirmed", "done") and state.get("user_id") == str(user_id)
+
+
 async def finish(redis: Any, keys: RedisKeys, code: str, device_id: UUID, *, owner: str) -> None:
     """The PC is saved; let it collect its id."""
 

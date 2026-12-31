@@ -347,9 +347,11 @@ class Hub:
             "done" if result.ok else "unknown" if result.code == "unknown" else "failed"
         )
         async with self._scope() as db:
-            if not await self._its_own(db, line, result.order_id):
+            before = await store.get(db, line.user_id, result.order_id)
+            if before is None or before.device_id != line.device_id:
                 log.warning("desktop.foreign_result")
                 return
+            given_up = before.status == "unknown"  # they were told so: this is news
             row = await store.move(
                 db,
                 result.order_id,
@@ -372,5 +374,7 @@ class Hub:
                 outcome="done" if result.ok else None,
                 tier=row.tier,
             )
-        await tell.later(self._redis, self._keys, row, replies.result(row, line.name, result))
+            # Before the commit: if it can't be queued, nothing changed and the PC repeats it.
+            text = replies.result(row, line.name, result)
+            await tell.later(self._redis, self._keys, row, text, fresh=given_up)
         log.info("desktop.finished", kind=row.kind, status=row.status, code=result.code)

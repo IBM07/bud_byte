@@ -161,7 +161,7 @@ The User's yes or no to one Desktop action. It covers exactly what was shown and
 _Avoid_: Permission, consent
 
 **Grant**:
-A standing yes ("Always allow") for one low-risk Desktop action on one Device.
+A standing yes ("Always allow") for one low-risk Desktop action on one Device: this app, this folder, this site, or this one use of a control ("mute" does not include "set the volume").
 _Avoid_: Rule, whitelist
 
 **Order**:

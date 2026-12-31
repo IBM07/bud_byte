@@ -249,7 +249,33 @@ async def test_the_clock_is_compared_on_connecting(w: World) -> None:
 
     w.sessions = [session]
     await w.run()
-    assert timedelta(minutes=4) < w.runner.clock_offset < timedelta(minutes=6)
+    assert timedelta(minutes=4) < w.runner.clock_offset() < timedelta(minutes=6)
+
+
+async def test_one_broken_order_does_not_make_the_pc_deaf(
+    w: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    accept, broken = w.runner.accept, [True]
+
+    def sometimes(signed: Any) -> Any:
+        if broken:
+            broken.clear()
+            raise OSError("disk")
+        return accept(signed)
+
+    monkeypatch.setattr(w.runner, "accept", sometimes)
+
+    async def session(line: Line) -> None:
+        await line.greet()
+        await line.order()
+        second = await line.order()
+        heard = [await line.hear(), await line.hear()]
+        assert [m.order_id for m in heard] == [second.id, second.id]
+        await line.ws.close(4403)
+
+    w.sessions = [session]
+    await w.run()
+    assert w.errors == []
 
 
 async def test_a_change_on_the_pc_is_sent_at_once(w: World) -> None:

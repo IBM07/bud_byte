@@ -119,6 +119,7 @@ async def test_an_order_without_an_answer_becomes_unknown_and_a_late_one_counts(
     row = await env.ask()
     await env.move(row.id, "approved")
     await env.move(row.id, "sent")
+    await env.move(row.id, "running")
     async with env.sessions() as db, db.begin():
         assert await store.expire_old(db, env.user, SOON + timedelta(minutes=1)) == []
         old = await store.expire_old(db, env.user, SOON + store.ANSWER_WITHIN)
@@ -127,6 +128,16 @@ async def test_an_order_without_an_answer_becomes_unknown_and_a_late_one_counts(
     assert done is not None
     assert (done.status, done.result_code) == ("done", "ok")
     assert await env.move(row.id, "failed") is None
+
+
+async def test_an_order_the_pc_never_took_is_closed_sooner(env: Env) -> None:
+    row = await env.ask()
+    await env.move(row.id, "approved")
+    await env.move(row.id, "sent")
+    async with env.sessions() as db, db.begin():
+        assert await store.expire_old(db, env.user, SOON + timedelta(seconds=89)) == []
+        (closed,) = await store.expire_old(db, env.user, SOON + store.START_WITHIN)
+        assert (closed.status, closed.result_code) == ("unknown", "no_answer")
 
 
 async def test_only_what_a_paired_and_running_pc_may_do_is_sendable(env: Env) -> None:
@@ -170,6 +181,8 @@ async def test_the_next_deadline_follows_the_state(env: Env) -> None:
     await env.move(row.id, "approved")
     assert await next_one() == SOON + store.SEND_WITHIN
     await env.move(row.id, "sent")
+    assert await next_one() == SOON + store.START_WITHIN
+    await env.move(row.id, "running")
     assert await next_one() == SOON + store.ANSWER_WITHIN
     await env.move(row.id, "done")
     assert await next_one() is None

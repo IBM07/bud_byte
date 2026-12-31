@@ -14,6 +14,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import WebSocket
 from redis.asyncio.client import PubSub
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from budbyte_api.desktop import hub, presence
 from budbyte_api.desktop.hub import Hub
@@ -297,6 +298,35 @@ async def test_a_result_is_told_once(w: World) -> None:
     assert "Lock Desk PC" in job["text"]
     (entry,) = w.store.log
     assert (entry["kind"], entry["outcome"], entry["tier"]) == ("action", "done", 1)
+
+
+async def test_a_result_survives_a_redis_error(w: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    socket = await w.connect()
+    row = await _sent(w, socket)
+    later = hub.tell.later
+
+    async def broken(*_a: Any, **_kw: Any) -> None:
+        raise RedisConnectionError("away")
+
+    monkeypatch.setattr(hub.tell, "later", broken)
+    socket.say(Result(order_id=row.id, ok=True, code="ok"))
+    with pytest.raises(RedisConnectionError):
+        await asyncio.wait_for(w.tasks.pop(), WAIT)
+    assert row.status == "sent"
+    monkeypatch.setattr(hub.tell, "later", later)
+    await w.connect(Result(order_id=row.id, ok=True, code="ok"))  # the PC repeats it
+    await until(w.told)
+    assert row.status == "done"
+    assert len(await w.told()) == 1
+
+
+async def test_news_after_no_answer_makes_a_sound(w: World) -> None:
+    row = await w.approved()
+    for to in ("sent", "unknown"):
+        await w.store.move(None, row.id, user_id=ME, to=to, now=NOW)
+    await w.connect(Result(order_id=row.id, ok=True, code="ok"))
+    await until(w.told)
+    assert [job["fresh"] for job in await w.told()] == [True]
 
 
 async def test_found_files_reach_the_user_but_not_the_log(w: World) -> None:

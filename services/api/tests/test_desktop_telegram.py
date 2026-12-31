@@ -155,6 +155,18 @@ async def test_pairing_with_the_right_number(w: World) -> None:
     assert "Desk PC" in w.tg.edits[-1][1]
 
 
+async def test_a_second_tap_does_not_take_the_good_news_back(w: World) -> None:
+    code, number = await w.code()
+    _, buttons = await w.say(f"/pair {code}")
+    assert buttons is not None
+    everything = [b for row in buttons for b in row]
+    await w.tap(next(d for label, d in everything if label == number))
+    for _, data in everything:  # the right one again, a wrong one, Cancel
+        await w.tap(data)
+    assert w.tg.edits[-1][1] == replies.paired("Desk PC")
+    assert len(w.store.pcs) == 1
+
+
 @pytest.mark.parametrize("wrong", ["a number", "Cancel"])
 async def test_a_wrong_number_or_cancel_ends_it(w: World, wrong: str) -> None:
     code, number = await w.code()

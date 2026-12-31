@@ -13,8 +13,9 @@ How BudByte acts on a Windows PC: who may ask, who decides, and where the code i
 1. The owner asks in chat. The `parse_desktop` prompt picks one action from the closed list; code checks it (`graphs/desktop.py`). Forwarded text never starts an action.
 2. A row in `desktop_actions` waits as `pending`, for 10 minutes. Telegram shows Approve / Deny; the web shows it under Approvals. Whoever answers first wins, and the other place says "already answered".
 3. The server signs an order that is valid for 60 seconds and sends it over the PC's own connection.
-4. The PC checks the signature, the time, that the order is new, and its own lists. Then it acts and reports.
-5. The answer comes from code (`desktop/replies.py`), never from the AI. If the PC never reports back, it says "I don't know if it finished". Nothing is repeated.
+4. The PC checks the signature, the time, that the order is new, and its own lists. Then it says "running", acts and reports. Its clock is compared with the server's for every order, so setting it right helps at once.
+5. The answer comes from code (`desktop/replies.py`), never from the AI. No "running" within 90 seconds: "your PC didn't answer, so it may not have run". "Running" but no result in 10 minutes: "I don't know if it finished". A result that comes later is sent as a new message. Nothing is repeated.
+6. The answer is queued **before** the state is committed. If Redis fails, nothing changed: the PC repeats its result on the next connection, and a deadline is tried again.
 
 ## Where the code is
 | Part | Where |
