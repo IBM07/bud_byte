@@ -3,7 +3,7 @@
 import { Check, CheckCheck, Monitor, ShieldCheck, TimerOff, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/primitives";
@@ -17,13 +17,11 @@ import type { Approval } from "@/lib/data/types";
 import { duration, spring } from "@/lib/motion";
 import { TIERS } from "@/lib/tiers";
 import { useFresh } from "@/lib/use-fresh";
+import { usePoll } from "@/lib/use-poll";
 
 type Outcome = "approved" | "denied" | "expired" | "already";
 type Decided = Approval & { outcome: Outcome; alwaysAllow: boolean };
 type Lists = { pending: Approval[]; decided: Decided[] };
-
-/** How often the page asks for new requests while someone looks at it. */
-const CHECK_EVERY_MS = 5_000;
 
 /** The server's clock, ticking once a second. The browser's own may be wrong. */
 function useServerNow(initial: number) {
@@ -65,22 +63,10 @@ export function ApprovalList({ initial, now: serverNow }: { initial: Approval[];
   };
   useFresh(initial, (fresh) => take(fresh, serverNow));
 
-  const check = useEffectEvent(async () => {
-    if (document.visibilityState !== "visible") return;
+  usePoll(async () => {
     const res = await actions.waitingApprovals();
     if (res.ok) take(res.approvals, read()); // a failed check just waits for the next one
   });
-  useEffect(() => {
-    const now = () => void check();
-    const id = setInterval(now, CHECK_EVERY_MS);
-    window.addEventListener("focus", now);
-    document.addEventListener("visibilitychange", now);
-    return () => {
-      clearInterval(id);
-      window.removeEventListener("focus", now);
-      document.removeEventListener("visibilitychange", now);
-    };
-  }, []);
 
   const drop = (a: Approval, row?: Decided) =>
     setLists((lists) => ({
@@ -340,7 +326,7 @@ function ApprovalCard({
 
       {expired ? (
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <p className="mr-auto text-fg-muted">This request timed out, so BudByte didn&apos;t do it.</p>
+          <p className="mr-auto text-fg-muted">Time ran out. Unless you answered it on Telegram, nothing ran.</p>
           <Button variant="secondary" size="sm" asChild>
             <Link href="/chat">Ask again in Chat</Link>
           </Button>

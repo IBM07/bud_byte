@@ -1,7 +1,7 @@
 import type { Approval } from "./data/types";
 
-/** Longer than the pause between two checks (`CHECK_EVERY_MS` on the approvals page). */
-const SEEN_TO_THE_END_MS = 15_000;
+/** Longer than the pause between two checks on an idle page (`lib/poll.ts`). */
+const SEEN_TO_THE_END_MS = 40_000;
 
 /**
  * What the page shows after asking the server again. A request that left the list before its time was

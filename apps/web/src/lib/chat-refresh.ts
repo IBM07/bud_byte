@@ -8,16 +8,12 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { type ApiChatMessage, mapChatMessage } from "@/lib/data/map";
 import type { ChatChip, ChatMessage, LlmTier } from "@/lib/data/types";
+import { ACTIVITY, POLL_ACTIVE_MS, pollWait } from "@/lib/poll";
 
 export interface ChatHistory {
   messages: ChatMessage[];
   tier: LlmTier;
 }
-
-export const POLL_ACTIVE_MS = 5_000;
-export const POLL_IDLE_MS = 30_000;
-const ACTIVE_FOR_MS = 2 * 60_000;
-const STOP_AFTER_MS = 15 * 60_000;
 
 /** The conversation as the server has it, "unauthorized" on 401, null on any other failure. */
 export async function fetchHistory(signal?: AbortSignal): Promise<ChatHistory | "unauthorized" | null> {
@@ -137,9 +133,8 @@ export function useChatRefresh({
     const schedule = () => {
       cancel();
       if (disposed || hidden()) return;
-      const idle = Date.now() - lastActivity;
-      if (idle >= STOP_AFTER_MS) return; // stopped until the next activity
-      const wait = idle >= ACTIVE_FOR_MS ? POLL_IDLE_MS : POLL_ACTIVE_MS;
+      const wait = pollWait(Date.now() - lastActivity);
+      if (wait === null) return;
       dueAt = Date.now() + wait;
       timer = setTimeout(() => void tick(), wait);
     };
@@ -191,12 +186,10 @@ export function useChatRefresh({
     };
     const onVisibility = () => (hidden() ? cancel() : comeBack());
 
-    // Any sign of someone at the screen counts, including just moving the mouse or scrolling:
-    // a window that never lost focus gets no focus event when they come back to it.
-    const activity = ["pointerdown", "pointermove", "keydown", "wheel", "scroll"] as const;
+    // A window that never lost focus gets no focus event when they come back to it.
     window.addEventListener("focus", comeBack);
     document.addEventListener("visibilitychange", onVisibility);
-    for (const name of activity) window.addEventListener(name, nudge, { passive: true });
+    for (const name of ACTIVITY) window.addEventListener(name, nudge, { passive: true });
     schedule();
 
     return () => {
@@ -205,7 +198,7 @@ export function useChatRefresh({
       inflight?.abort();
       window.removeEventListener("focus", comeBack);
       document.removeEventListener("visibilitychange", onVisibility);
-      for (const name of activity) window.removeEventListener(name, nudge);
+      for (const name of ACTIVITY) window.removeEventListener(name, nudge);
     };
   }, []);
 

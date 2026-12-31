@@ -28,7 +28,7 @@ test("one that left the list before its time was answered elsewhere", () => {
 });
 
 test("one still waiting right up to its end stays, shown as timed out", () => {
-  const got = mergeApprovals([asked("a", -2_000)], [], { now: NOW, checked: NOW - 5_000 });
+  const got = mergeApprovals([asked("a", -2_000)], [], { now: NOW, checked: NOW - 30_000 }); // the wait on an idle page
   assert.deepEqual([ids(got.waiting), ids(got.answered)], [["a"], []]);
   const later = mergeApprovals(got.waiting, [], { now: NOW + 60_000, checked: NOW });
   assert.deepEqual(ids(later.waiting), ["a"]);

@@ -73,7 +73,7 @@ test("an expired request can't be approved", async ({ page, mock }) => {
   await mock.set({ approvals: [{ id: "a1", expires_at: new Date(Date.now() + 6_000).toISOString() }] });
   await page.goto("/approvals");
   await expect(card(page, "Lock Desk PC").getByRole("button", { name: "Approve" })).toBeVisible();
-  await expect(card(page, "Lock Desk PC").getByText(/timed out/)).toBeVisible({ timeout: 12_000 });
+  await expect(card(page, "Lock Desk PC").getByText(/Time ran out/)).toBeVisible({ timeout: 12_000 });
   await expect(card(page, "Lock Desk PC").getByRole("button", { name: "Approve" })).toHaveCount(0);
   await card(page, "Lock Desk PC").getByRole("button", { name: "Dismiss" }).click();
   await expect(page.getByText("Nothing waiting for you")).toBeVisible();
