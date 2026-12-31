@@ -33,7 +33,6 @@
 | Preview data adds 600 ms latency on purpose | `/today` LCP ~1.2 to 1.5 s in probes | Goes away when real data lands (Phase 2+) |
 | Mobile at 4x CPU throttle: one ~150 ms hydration task on `/`, scroll tasks 59-81 ms | Slight jank risk on low-end phones | Revisit in ticket 14 (split the stacked story's in-view work) |
 | No standalone axe run yet (app or landing) | Contrast and focus checked by eye and probe; Lighthouse accessibility is 100 on the landing, which runs only a subset of axe rules | Ticket 14 (landing ticket 06 waived it) |
-| Devices in Settings still run on sample data | Changes are not saved; the section says "Preview only" | Phase 6 |
 | A Telegram message sent while a web reply is still running (over 30 s) is not processed | The bot asks the user to send it again | Queue it instead, if it happens in practice |
 | Chat never reports the `quota` or `providers_down` error events | Both show as a template reply, which reads fine | Drop the codes or emit them (Phase 3) |
 | `usage_daily` table is never written | Usage is counted in Redis only | Write it when a screen needs history (Phase 3) |

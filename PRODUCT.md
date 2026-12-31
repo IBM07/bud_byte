@@ -19,7 +19,7 @@ A buddy for normal Windows people, not a power-user automation tool: it remember
 
 ## Operating Context
 - Web app screens: Today, Chat, To-dos, Memory, Approvals, Activity, Settings; sign-in + four-step onboarding.
-- Telegram bot as remote control; desktop daemon on the PC (planned, Phase 6).
+- Telegram bot as remote control; a small tray program on the PC (Phase 6, in testing).
 - Desktop actions carry a risk tier: T0 automatic, T1 ask once, T2 ask every time, T3 disabled in v1.
 
 ## Capabilities and Constraints

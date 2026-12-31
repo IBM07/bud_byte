@@ -2,6 +2,8 @@
 
 Newest first. Architecture decisions with long-term weight also get an ADR in `docs/adr/`.
 
+- **2026-12-31** Owner: Groq and Gemini may get text, but **images never go to an AI provider**. The gateway enforces it, so the vision chain planned in ADR 0002 is dropped.
+- **2026-12-31** Web: pausing or removing a PC and answering a request show as done only once the server agreed. Deny is final, no Undo. The approvals page asks for news on the same schedule as the chat page.
 - **2026-12-31** Phase 6 (owner): remote control comes first; the full app window and PC activity in "Where was I?" come later. The PC program is a Python tray program. Browser jobs run through Claude Code in a separate, filtered browser profile, with one approval per job and only on listed sites. Details: [spec](../../.scratch/phase-6-desktop/spec.md).
 - **2026-12-29** Owner: forgotten messages stay on screen, but no AI reads them any more. Export and account deletion are built now, not promised.
 - **2026-12-29** Owner: evals must pass on the backup models too, so a recording may go on when the main model hits its limit.

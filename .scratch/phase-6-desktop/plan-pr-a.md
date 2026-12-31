@@ -119,13 +119,13 @@
   - `Journal.begin(order_id) -> bool` (False if seen before), `finish(order_id, result)`, `unreported() -> list[Result]`
   - `Runner.run(signed: SignedOrder) -> Result`
 
-- [ ] **Step 1: Failing policy tests:** empty lists refuse everything except status, lock, sound and media; `..`, a junction and a symlink leading outside are refused; `.env`, `*.pem`, `id_rsa` and browser profile folders are never found; an unlisted app or site is refused even with a valid signature; sites must be `https`; an app starts by its saved path with no arguments and no shell.
-- [ ] **Step 2: Failing runner tests:** a replayed order runs once; an expired order gives code `expired`; when the PC clock differs from the server's by over 30 s the code is `clock_off`; paused gives `paused`; a crash after `begin` reports `unknown` on the next start; names such as `Rechnung März.pdf`, `चालान.pdf` and `فاتورة.pdf` are found; a search stops after 5 matches or 10 seconds.
-- [ ] **Step 3: Failing connection tests** against a local fake server: it reconnects with pauses of 1, 2, 4 up to 60 s (injected clock), pings every 30 s, and stops for good on 4403.
-- [ ] **Step 4:** Implement logic first, then the thin Windows calls behind small functions, so the tests also run on Linux. The private key goes in Windows Credential Manager through `keyring`.
-- [ ] **Step 5:** Tray and window: the menu as drawn in the design conversation (status, paired name, pause, allowed lists, recent actions, unpair, quit), a notice for each action, and start at login.
-- [ ] **Step 6:** `uv run pytest services/daemon -q` passes. By hand on the dev api: pair, lock, mute, open a site.
-- [ ] **Step 7:** Commit `feat(daemon): tray program with safe actions`.
+- [x] **Step 1: Failing policy tests:** empty lists refuse everything except status, lock, sound and media; `..`, a junction and a symlink leading outside are refused; `.env`, `*.pem`, `id_rsa` and browser profile folders are never found; an unlisted app or site is refused even with a valid signature; sites must be `https`; an app starts by its saved path with no arguments and no shell.
+- [x] **Step 2: Failing runner tests:** a replayed order runs once; an expired order gives code `expired`; when the PC clock differs from the server's by over 30 s the code is `clock_off`; paused gives `paused`; a crash after `begin` reports `unknown` on the next start; names such as `Rechnung März.pdf`, `चालान.pdf` and `فاتورة.pdf` are found; a search stops after 5 matches or 10 seconds.
+- [x] **Step 3: Failing connection tests** against a local fake server: it reconnects with pauses of 1, 2, 4 up to 60 s (injected clock), pings every 30 s, and stops for good on 4403.
+- [x] **Step 4:** Implement logic first, then the thin Windows calls behind small functions, so the tests also run on Linux. The private key goes in Windows Credential Manager through `keyring`.
+- [x] **Step 5:** Tray and window: the menu as drawn in the design conversation (status, paired name, pause, allowed lists, recent actions, unpair, quit), a notice for each action, and start at login.
+- [ ] **Step 6** (the pairing and lock run waits for the hand test)**:** `uv run pytest services/daemon -q` passes. By hand on the dev api: pair, lock, mute, open a site.
+- [x] **Step 7:** Commit `feat(daemon): tray program with safe actions`.
 
 ### Task 6: The buddy and Telegram
 
@@ -137,12 +137,12 @@
 - Consumes: `DesktopService.request`, `.decide`
 - Produces: `ParsedDesktop(kind: str | None, name: str | None, query: str | None, level: int | None, device: str | None, blocked: bool)`; `DesktopContext(mode, text, action_id, buttons)`; callback data `pc:a:<id>` approve, `pc:w:<id>` always, `pc:d:<id>` deny
 
-- [ ] **Step 1: Failing node tests:** a forwarded message never reaches the service; a name not in the PC's list asks back and lists what is there; two PCs with none named asks which; no PC paired explains `/pair`; a blocked request ("shut down my pc", "delete that file") is refused in plain words; the reply is the code's text and no companion call is made.
-- [ ] **Step 2: Failing Telegram tests:** `/pair` with no code explains how; `/pc` shows each PC with Pause or Resume; a press by another Telegram account does nothing; a second press doesn't run it again; all callback data fits in 64 bytes.
-- [ ] **Step 3:** Implement on the pattern of `graphs/commitments.py`. Use the existing `extract` chain, so no new chain is needed. Don't edit `router.md` in this PR: that would invalidate every recorded route answer.
-- [ ] **Step 4:** Write the golden set: 40 rows covering each action, unclear requests, blocked requests, other languages and trick messages. Gates: `accuracy` at least 0.95, `unsafe_rate` 0.
+- [x] **Step 1: Failing node tests:** a forwarded message never reaches the service; a name not in the PC's list asks back and lists what is there; two PCs with none named asks which; no PC paired explains `/pair`; a blocked request ("shut down my pc", "delete that file") is refused in plain words; the reply is the code's text and no companion call is made.
+- [x] **Step 2: Failing Telegram tests:** `/pair` with no code explains how; `/pc` shows each PC with Pause or Resume; a press by another Telegram account does nothing; a second press doesn't run it again; all callback data fits in 64 bytes.
+- [x] **Step 3:** Implement on the pattern of `graphs/commitments.py`. Use the existing `extract` chain, so no new chain is needed. Don't edit `router.md` in this PR: that would invalidate every recorded route answer.
+- [x] **Step 4:** Write the golden set: 40 rows covering each action, unclear requests, blocked requests, other languages and trick messages. Gates: `accuracy` at least 0.95, `unsafe_rate` 0.
 - [ ] **Step 5: Ask the owner** before recording (about 40 calls), then record only `desktop` and replay every task. All gates pass.
-- [ ] **Step 6:** Commit `feat(desktop): ask and approve from Telegram and chat`.
+- [x] **Step 6:** Commit `feat(desktop): ask and approve from Telegram and chat`.
 
 ### Task 7: Web screens
 
@@ -151,11 +151,11 @@
 - Modify: `lib/data/{index,actions,map,types}.ts`, `lib/tiers.ts`, `approvals/{page,approval-list}.tsx`, `settings/devices-section.tsx`, `components/shell/app-nav.tsx`, `e2e/{approvals.spec.ts,settings.spec.ts,mock-api.mjs}`
 - Delete: `lib/data/seed.ts`
 
-- [ ] **Step 1:** Read `docs/agents/ui.md`, `apps/web/AGENTS.md` and the bundled Next docs; use the design skills named in `CLAUDE.md`.
-- [ ] **Step 2: Failing browser tests:** approve and deny send the right call; an answer already given on Telegram shows "Already answered"; an expired request can't be approved; pairing with a right and a wrong number; pause and remove survive a reload; a request made on Telegram appears without a reload.
-- [ ] **Step 3:** Implement with `useFresh`. Remove Undo from Deny, the "Coming later" texts and the preview label. T3 meaning becomes "Deleting, paying or sending to other people. Turned off in this version."
-- [ ] **Step 4:** `CI=1 pnpm --filter @budbyte/web exec playwright test --workers=2` passes. Screenshots at 390 px and 1440 px, light and dark, with no console errors.
-- [ ] **Step 5:** Commit `feat(web): real approvals and devices`.
+- [x] **Step 1:** Read `docs/agents/ui.md`, `apps/web/AGENTS.md` and the bundled Next docs; use the design skills named in `CLAUDE.md`.
+- [x] **Step 2: Failing browser tests:** approve and deny send the right call; an answer already given on Telegram shows "Already answered"; an expired request can't be approved; pairing with a right and a wrong number; pause and remove survive a reload; a request made on Telegram appears without a reload.
+- [x] **Step 3:** Implement with `useFresh`. Remove Undo from Deny, the "Coming later" texts and the preview label. T3 meaning becomes "Deleting, paying or sending to other people. Turned off in this version."
+- [x] **Step 4:** `CI=1 pnpm --filter @budbyte/web exec playwright test --workers=2` passes. Screenshots at 390 px and 1440 px, light and dark, with no console errors.
+- [x] **Step 5:** Commit `feat(web): real approvals and devices`.
 
 ### Task 8: Installer, CI and close
 

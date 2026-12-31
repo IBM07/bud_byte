@@ -10,7 +10,7 @@
 | 3 | Memory | **Done, live 2026-12-16** (PR #19, PR #20): [retro](../retros/04-phase-3-memory.md) |
 | 4 | Commitments and nudges | **Done, live 2026-12-28** (PR #21): [retro](../retros/05-phase-4-commitments-nudges.md). Live issues: [../open-work/production-issues.md](../open-work/production-issues.md) |
 | 5 | Design system and app UI | **Merged** (PR #4, 2026-11-28) on mock data. Open: ticket 14 quality pass |
-| 6 | Desktop daemon | **In progress**: planned, no code yet |
+| 6 | Desktop daemon | **In progress**: PR A (connect and approve) is built, not merged: draft PR #28. Left: [../open-work/05-phase-6-desktop.md](../open-work/05-phase-6-desktop.md) |
 | 7 | Self-improving loop and hardening | Not started |
 | 8 | Beta and launch | Not started |
 | - | Landing page 3D story (side track) | **Done and live 2026-12-12** (PR #13): [../frontend/landing.md](../frontend/landing.md). Polish leftovers in [known-issues.md](known-issues.md) |

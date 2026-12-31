@@ -29,6 +29,7 @@ Single-context: `GLOSSARY.md` + `docs/adr/` at the root, created lazily. See `do
 - `packages/api-client`: generated; run `just gen` after any API change (CI fails on drift).
 - `infra/`, `docs/adr/`, `docs/runbooks/deploy.md`, `docs/spikes/`.
 - Landing page (`/`, 3D scroll story): `docs/frontend/landing.md` (read before touching `apps/web/src/components/landing/`), ADR 0006.
+- Controlling a PC (`packages/protocol`, `services/daemon`, `budbyte_api/desktop/`): `docs/desktop/README.md`, ADR 0011. Read it before adding an action.
 - To-dos and nudges: `docs/commitments/README.md`. Memory: `docs/memory/README.md`. Read the matching one before changing how the buddy remembers, captures or reminds.
 - `PRODUCT.md` (product truth) and `DESIGN.md` (portable mirror of `design-system/budbyte/MASTER.md`, which stays the source of truth). Page briefs: `design-system/budbyte/pages/`. Frontend implementation docs: `docs/frontend/`.
 - Commands: `just check` (all local gates), `just e2e` (a full local run is reliable only as CI runs it: `CI=1 pnpm --filter @budbyte/web exec playwright test --workers=2`), `just gen`. Integration tests need `BUDBYTE_TEST_DATABASE_URL` + `BUDBYTE_TEST_REDIS_URL` (run in CI).
