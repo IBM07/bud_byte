@@ -2,6 +2,11 @@
 
 Newest first. One entry per increment.
 
+## 2026-12-31
+- **Issue 31 fixed, not deployed** (`fix/remember-31`): "remember X" says so when it is known already, "yes" and "get it done" save what they refer to, and the buddy never says memory is coming soon. No prompt change, no migration.
+- **Round 3 checked live by the owner:** all 8 tests passed.
+- **Round 3 is live** (PR #25, `4c3f327`, 1:45 am IST). `/readyz` ok, no errors in the start-up logs. CI found one more bug first: the trust card was too tall on small phones, iPhone SE size included.
+
 ## 2026-12-30
 - **Round 3 built, not deployed** (`fix/live-issues-3`, [plan](../../.scratch/live-fixes-3/plan.md)): code answers export and delete questions; pages take over fresh data; "alright forget this" works; six memory bugs from Phase 3 ticket 13; a Telegram message cut off by a shutdown is recorded once, and one sent during a web reply is tried again; a delete waits out a long reply; turning the check-in off no longer loses reminders that waited for it; the board scrolls while you drag; arrow keys in the theme switch; landing notes stay white in dark mode. No migration, no prompt change, no AI questions for evals.
 - **Phases 3 and 4 closed:** reviews of everything since Phase 3 (security: nothing found), tickets checked, retros [04](../retros/04-phase-3-memory.md) and [05](../retros/05-phase-4-commitments-nudges.md).

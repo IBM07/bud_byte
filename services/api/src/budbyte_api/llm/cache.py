@@ -36,7 +36,7 @@ class RedisResponseCache:
         self._ttl = ttl
 
     async def get(self, req: LLMRequest) -> LLMResult | None:
-        if not _cacheable(req):
+        if req.fresh or not _cacheable(req):
             return None
         raw = await self._redis.get(self._keys.llm_cache(cache_digest(req)))
         if raw is None:

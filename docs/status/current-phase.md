@@ -1,6 +1,6 @@
 # Current phase
 
-**Now: between phases. Phases 3 and 4 are live and closed (2026-12-30).** Round 3 of the live fixes is built on `fix/live-issues-3` and waits for its deploy: [plan](../../.scratch/live-fixes-3/plan.md). The next new phase is 6. Phase 4 spec and tickets: [../../.scratch/phase-4-commitments/spec.md](../../.scratch/phase-4-commitments/spec.md). Phase 3 (memory) is live: PR #19 (2026-12-16) and the ambient recall reranker, PR #20 ([ADR 0008](../adr/0008-ambient-recall-reranker.md)). How memory works: [../memory/README.md](../memory/README.md).
+**Now: between phases. Phases 3 and 4 are live and closed (2026-12-30).** Round 3 of the live fixes is live since 2026-12-31 (PR #25): [plan](../../.scratch/live-fixes-3/plan.md). The next new phase is 6. Phase 4 spec and tickets: [../../.scratch/phase-4-commitments/spec.md](../../.scratch/phase-4-commitments/spec.md). Phase 3 (memory) is live: PR #19 (2026-12-16) and the ambient recall reranker, PR #20 ([ADR 0008](../adr/0008-ambient-recall-reranker.md)). How memory works: [../memory/README.md](../memory/README.md).
 
 ## Phase map
 | # | Phase | Status |

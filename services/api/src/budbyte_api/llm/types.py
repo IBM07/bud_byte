@@ -35,6 +35,7 @@ class LLMRequest:
     max_tokens: int = 800
     prompt_version: str | None = None
     trace_name: str | None = None
+    fresh: bool = False  # ask a model even when the response cache holds an answer
 
 
 @dataclass(frozen=True, slots=True)

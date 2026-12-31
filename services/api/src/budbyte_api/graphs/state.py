@@ -52,6 +52,8 @@ class Turn(TypedDict):
     at: str  # ISO 8601
     channel: str
     actions: NotRequired[list[TurnAction]]
+    # Set on the user's own words. Missing (forwarded, or older): treat as someone else's.
+    trusted: NotRequired[bool]
     # For the "Where was I?" summary: the request before this reply was turned down as not built
     # yet, and the to-dos this reply was about.
     declined: NotRequired[bool]
@@ -82,7 +84,10 @@ class MemoryContext(TypedDict, total=False):
     """What the memory node hands the companion for one turn. TypedDict, not pydantic, so the
     checkpoint serializer needs no allow-list entry."""
 
-    mode: Literal["saved", "save_empty", "recall", "forget", "restore", "ambient", "unavailable"]
+    mode: Literal[
+        "saved", "save_empty", "known", "recall", "forget", "restore", "ambient", "unavailable"
+    ]
+    known: list[str]  # "known": the stored memory that already says it
     saved: list[str]
     recalled: list[RecalledItem]
     episode: EpisodeCard | None
@@ -130,6 +135,7 @@ class AgentState(TypedDict, total=False):
     failure: Failure | None
     memory: MemoryContext | None
     todo: TodoContext | None
+    save_from: Turn | None  # "yes, save it": the earlier message this one is about
     direct: str | None  # the reply to a question about the app itself, written by code
     forgotten_at: str | None  # ISO 8601: no AI reads the messages up to this moment
 

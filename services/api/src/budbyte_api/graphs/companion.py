@@ -14,6 +14,12 @@ from langgraph.config import get_stream_writer
 from budbyte_api.graphs.forget_reply import claims_forgotten, forget_reply
 from budbyte_api.graphs.prompts import load_prompt, prompt_version, split_sections
 from budbyte_api.graphs.reply_guard import ReplyGuard
+from budbyte_api.graphs.save_reply import (
+    CAN_REMEMBER,
+    about_saving,
+    denies_memory,
+    known_reply,
+)
 from budbyte_api.graphs.state import (
     AgentState,
     EpisodeCard,
@@ -90,7 +96,7 @@ def _situation(
         # No answer at all means the list was never reached: never claim anything.
         return TODO_SECTIONS[todo["mode"] if todo else "unavailable"]
     mode = memory.get("mode") if memory else None
-    if mode == "save_empty" and todo is not None and todo["mode"] == "changed":
+    if mode in ("save_empty", "known") and todo is not None and todo["mode"] == "changed":
         return "todo_changed"  # "remember to call Sam" was a to-do, not a memory
     if mode in MEMORY_SECTIONS and route.intent in MEMORY_INTENTS:
         return str(mode)
@@ -357,6 +363,8 @@ def make_companion_node(
         parts: list[str] = []
         memory, todo = state.get("memory"), state.get("todo")
         actions: list[TurnAction] = []
+        situation = _situation(state.get("route"), memory, todo)
+        declined = failure is None and situation == "coming_soon"
         if memory is not None and failure is None:
             actions = list(memory.get("actions", []))
 
@@ -383,6 +391,9 @@ def make_companion_node(
             labels = [a["label"] for a in actions]
             by_code(forget_reply(labels, in_profile=memory.get("in_profile", False)))
             write({"delta": "".join(parts)})
+        elif memory is not None and todo is None and (known := memory.get("known")):
+            by_code(known_reply(known))
+            write({"delta": "".join(parts)})
         elif todo is not None and todo.get("held"):
             by_code(held_reply(todo, (memory or {}).get("saved", [])))
             write({"delta": "".join(parts)})
@@ -405,7 +416,10 @@ def make_companion_node(
             offer = memory.get("offer") if memory is not None else None
             if memory is not None and memory.get("mode") == "saved":
                 offer = None  # this turn saved something: its reply is about that
-            held = facts is not None or offer is not None
+            # Live, it said that memory is "coming soon". Hold the replies where it might.
+            has_memory = memory is not None and memory.get("mode") == "ambient"
+            may_deny = has_memory and (declined or about_saving(_last_text(state)))
+            held = facts is not None or offer is not None or may_deny
 
             def emit(text: str) -> None:
                 if text:
@@ -425,6 +439,10 @@ def make_companion_node(
                 if facts is not None and (denies(reply) or promises_twice(reply)):
                     log.warning("companion.wrong_todo_reply")  # a count, never the text
                     by_code(facts)
+                elif may_deny and denies_memory(reply):
+                    log.warning("companion.false_memory_denial")
+                    by_code(CAN_REMEMBER)
+                    declined = False
             except (QuotaExhausted, AllProvidersFailed) as exc:
                 emit(guard.flush())
                 _log_guard(guard)
@@ -456,13 +474,18 @@ def make_companion_node(
         }
         if actions:
             buddy["actions"] = actions
-        if failure is None and _situation(state.get("route"), memory, todo) == "coming_soon":
+        if declined:
             buddy["declined"] = True
         if todo is not None and (titles := todo.get("titles")):
             buddy["todos"] = titles
         return {"messages": [buddy], "tier": tier}
 
     return companion
+
+
+def _last_text(state: AgentState) -> str:
+    users = (t["text"] for t in reversed(state.get("messages", [])) if t["role"] == "user")
+    return next(users, "")
 
 
 def _last_channel(state: AgentState) -> str:

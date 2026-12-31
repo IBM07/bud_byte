@@ -13,13 +13,13 @@ from budbyte_api.graphs.state import TodoContext
 
 # A fixed list: with any word allowed, "I hope you can't forget it" would count as a denial.
 _ADVERB = r"(?:(?:still|currently|unfortunately|sadly|also|just|really|actually|yet)\s+)*"
-_CANNOT = (
+CANNOT = (
     rf"\bi(?:'m|\s+am)?\s+{_ADVERB}(?:can't|cannot|can not|not able|unable|not yet able|"
     rf"don't\s+{_ADVERB}have|won't be able|couldn't|wasn't able)\b(?!\s+wait)"
 )
 _ABOUT = r"remind|nudge|alert|notif|\bset\b|\badd|schedul|\bmove|\bsave|to-do|\blist\b|\bthat yet\b"
 _DENIALS = (
-    re.compile(rf"{_CANNOT}.*(?:{_ABOUT})"),
+    re.compile(rf"{CANNOT}.*(?:{_ABOUT})"),
     re.compile(r"\b(?:reminders?|nudges?)\b.*\b(?:aren't|isn't|are not|is not|not yet)\b"),
     re.compile(r"\b(?:reminders?|nudges?)\s+(?:can't|cannot|can not)\b"),
     re.compile(r"\bcoming soon\b"),
@@ -28,8 +28,8 @@ _DENIALS = (
 # 2 minutes" and "with a reminder, and I'll ping you again in 2 minutes".
 _AGAIN = re.compile(r"\b(?:also|again|another|as well|too)\b")
 _PROMISE = re.compile(r"\bi(?:'ll|'ve|\s+will|\s+have)\b.*\b(?:ping|remind|nudge|alert|notify)")
-_SENTENCE = re.compile(r"[.!?\n]+(?:\s|$)|[;—]")
-ZONE_SENTENCE = (
+SENTENCE = re.compile(r"[.!?\n]+(?:\s|$)|[;—]")
+ZONESENTENCE = (
     "I read that time as UTC because I don't know your time zone yet: send /timezone and your "
     "city on Telegram, or open the web app once."
 )
@@ -43,7 +43,7 @@ def confirmation(todo: TodoContext | None) -> str | None:
     if any(line.startswith("Not ") for line in lines):
         return None
     text = f"Got it. {lines[0]}" if len(lines) == 1 else "\n".join(["Got it:", *lines])
-    return f"{text}\n{ZONE_SENTENCE}" if todo.get("zone_hint") else text
+    return f"{text}\n{ZONESENTENCE}" if todo.get("zone_hint") else text
 
 
 def held_reply(todo: TodoContext, saved: Sequence[str] = ()) -> str:
@@ -52,17 +52,17 @@ def held_reply(todo: TodoContext, saved: Sequence[str] = ()) -> str:
     text = confirmation(todo)
     if text is None:
         lines = ["Here's what happened:", *(" ".join(line.split()) for line in todo["lines"])]
-        text = "\n".join([*lines, *([ZONE_SENTENCE] if todo.get("zone_hint") else [])])
+        text = "\n".join([*lines, *([ZONESENTENCE] if todo.get("zone_hint") else [])])
     return "\n".join([text, *(f"I'll remember: {' '.join(item.split())}" for item in saved)])
 
 
 def promises_twice(reply: str) -> bool:
     """Whether the reply promises a second reminder next to the one that was set."""
     text = reply.replace("\u2019", "'").lower()
-    return any(_PROMISE.search(s) and _AGAIN.search(s) for s in _SENTENCE.split(text))
+    return any(_PROMISE.search(s) and _AGAIN.search(s) for s in SENTENCE.split(text))
 
 
 def denies(reply: str) -> bool:
     """Whether the reply says the to-do or its reminder could not be made."""
     text = reply.replace("\u2019", "'").lower()
-    return any(p.search(s) for s in _SENTENCE.split(text) for p in _DENIALS)
+    return any(p.search(s) for s in SENTENCE.split(text) for p in _DENIALS)

@@ -16,6 +16,9 @@ AMBIENT_CANDIDATES = 8
 AMBIENT_K = 3
 AMBIENT_MIN_SCORE = 0.01
 RECALL_K = 8  # memories returned for an explicit recall
+# "remember X" this close to a stored memory, with no new detail in it, is known already. Measured
+# 2026-12-31 on 11 pairs: the same fact scored 0.80 to 0.92, a different one 0.66 to 0.74.
+KNOWN_COS = 0.78
 FORGET_K = 3
 FORGET_MIN_COS = 0.6
 DEDUPE_COS = 0.90  # a new fact this close to an active one reinforces it instead

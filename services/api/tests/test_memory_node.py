@@ -65,7 +65,7 @@ class FakeMemory:
     episodes: FakeEpisodes = field(default_factory=FakeEpisodes)
 
     async def extract_and_store(self, user_id: UUID, text: str, **kw: Any) -> list[Saved]:
-        self.calls.append({"op": "save", "user_id": user_id, **kw})
+        self.calls.append({"op": "save", "user_id": user_id, "text": text, **kw})
         if self.save_error:
             raise self.save_error
         return [

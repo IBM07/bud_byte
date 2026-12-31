@@ -105,3 +105,9 @@ async def test_ttl_is_set() -> None:
     await RedisResponseCache(redis, keys).put(req(), result())
     ttl = await redis.ttl(keys.llm_cache(cache_digest(req())))
     assert 0 < ttl <= 86400
+
+
+async def test_a_fresh_request_skips_the_cache_but_fills_it(cache: RedisResponseCache) -> None:
+    await cache.put(req(fresh=True), result())
+    assert await cache.get(req(fresh=True)) is None
+    assert await cache.get(req()) is not None

@@ -43,6 +43,10 @@ _DECLINES = frozenset({"no", "nothing", "never", "nevermind", "none", "skip", "c
 _WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
 
 
+def words_of(text: str) -> list[str]:
+    return _WORD.findall(text.replace("\u2019", "'").lower())
+
+
 def forget_reply(labels: Sequence[str], *, in_profile: bool = False) -> str:
     """The reply above the Forget buttons; ``ASK`` when there is nothing to offer."""
     if not labels:
@@ -61,14 +65,14 @@ def claims_forgotten(reply: str) -> bool:
 
 def points_back(text: str) -> bool:
     """ "forget it", "both": the words themselves don't say what to forget."""
-    words = _WORD.findall(text.replace("\u2019", "'").lower())
+    words = words_of(text)
     return bool(words) and all(w in _POINTING for w in words)
 
 
 def ends_pointing(text: str) -> bool:
     """ "righty scrap that": short and it ends in "that", so it can be about what was just said.
     Its other words may still name something: search for those first."""
-    words = _WORD.findall(text.replace("\u2019", "'").lower())
+    words = words_of(text)
     if len(words) > POINTING_WORDS:
         return False
     while words and words[-1] in _AFTER_THIS:
@@ -79,7 +83,7 @@ def ends_pointing(text: str) -> bool:
 def answers_ask(text: str) -> bool:
     """Whether a message can be the answer to ``ASK``: a few words naming a thing. A new
     subject must not be taken for something to delete."""
-    words = _WORD.findall(text.replace("\u2019", "'").lower())
+    words = words_of(text)
     return 0 < len(words) <= ANSWER_WORDS and "?" not in text and words[0] not in _DECLINES
 
 
