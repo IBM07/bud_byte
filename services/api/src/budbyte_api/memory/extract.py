@@ -179,6 +179,8 @@ def extract_request(
         max_tokens=1000,
         prompt_version=prompt_version("extract_memory"),
         trace_name="extract_memory",
+        # "Remember X" sent again must not get the same empty answer from the cache.
+        fresh=lane is Lane.INTERACTIVE,
     )
 
 

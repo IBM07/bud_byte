@@ -25,6 +25,7 @@ from budbyte_api.graphs.forget_reply import (
     in_profile,
     points_back,
 )
+from budbyte_api.graphs.save_reply import already_known
 from budbyte_api.graphs.state import (
     AgentState,
     ForgetAction,
@@ -161,21 +162,33 @@ async def _build(
     if intent == "memory_save":
         # Fail closed (same as jobs.py): only the exact value "trusted" is trusted.
         trust: Trust = "trusted" if configurable.get("trust") == "trusted" else "untrusted"
+        source = state.get("save_from")  # "yes, save it": the message to save is an earlier one
+        if source is None:
+            source = turn
+        elif not source.get("trusted"):
+            trust = "untrusted"  # saying yes to someone else's words doesn't make them the user's
+        earlier_one = source is not turn
         # extract_and_store (not save_from_message): the reply quotes what was saved.
         saved = await memory.extract_and_store(
             user_id,
-            text,
-            channel=cast(Channel, turn["channel"]),
-            message_id=turn["id"],
+            source["text"],
+            channel=cast(Channel, source["channel"]),
+            message_id=source["id"],
             trust=trust,
             lane=Lane.INTERACTIVE,
             timezone=str(configurable.get("timezone") or "UTC"),
-            on_todos=on_todos,
+            at=datetime.fromisoformat(source["at"]) if earlier_one else None,
+            # An earlier message's to-dos were read when it was sent.
+            on_todos=None if earlier_one else on_todos,
         )
         # "skipped" stored nothing (an untrusted save that would touch a trusted row).
         stored = [s for s in saved if s.outcome.action != "skipped"]
         ctx["mode"] = "saved" if stored else "save_empty"
         ctx["saved"] = [s.item.content for s in stored]
+        if not saved:  # nothing new in it: usually because it is stored already
+            hits = await memory.recall(user_id, source["text"], k=RECALL_K, touch=False)
+            if known := already_known(source["text"], hits):
+                ctx["mode"], ctx["known"] = "known", known
     elif intent == "memory_recall":
         hits = await memory.recall(user_id, text, k=RECALL_K)
         ctx["mode"] = "recall"

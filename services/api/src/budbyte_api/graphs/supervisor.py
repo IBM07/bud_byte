@@ -18,6 +18,7 @@ from budbyte_api.graphs.commitments import make_commitments_node, wants_commitme
 from budbyte_api.graphs.companion import make_companion_node
 from budbyte_api.graphs.memory import make_memory_node
 from budbyte_api.graphs.prompts import load_prompt, prompt_version
+from budbyte_api.graphs.save_reply import save_target
 from budbyte_api.graphs.state import (
     AgentState,
     Failure,
@@ -108,16 +109,19 @@ def make_supervisor_node(gateway: LLMGateway, *, clock: Callable[[], datetime]) 
         configurable = config.get("configurable") or {}
         user_id = configurable.get("user_id")
         # Only what the user wrote: a forwarded message asks us nothing about the app.
-        direct = (
-            app_reply(incoming["text"], incoming["channel"])
-            if configurable.get("trust") == "trusted"
-            else None
-        )
+        trusted = configurable.get("trust") == "trusted"
+        if trusted:
+            user_turn["trusted"] = True
+        direct = app_reply(incoming["text"], incoming["channel"]) if trusted else None
+        # "yes" and "get it done" say nothing by themselves: the router guessed wrong (issue 31).
+        save_from = save_target(incoming["text"], history) if trusted else None
         route: Route | None = None
         failure: Failure | None = None
         tier: Tier = "full"
         try:
-            if direct is None:
+            if save_from is not None:
+                route = Route(intent="memory_save", confidence=1.0)
+            elif direct is None:
                 route = await classify(gateway, incoming["text"], history, user_id=user_id)
         except QuotaExhausted as exc:
             tier = cast(Tier, exc.tier)
@@ -139,6 +143,7 @@ def make_supervisor_node(gateway: LLMGateway, *, clock: Callable[[], datetime]) 
             "memory": None,
             "todo": None,
             "direct": direct,
+            "save_from": save_from,
         }
 
     return supervisor
@@ -226,7 +231,7 @@ def _done(final: dict[str, Any], incoming_id: str) -> TurnDone:
         text=buddy["text"],
         actions=(*buddy.get("actions", ()), *((todo or {}).get("actions") or ())),
         # False when the node failed (mode unavailable): background ingest retries extraction.
-        memory_saved=mem is not None and mem.get("mode") == "saved",
+        memory_saved=mem is not None and mem.get("mode") in ("saved", "known"),
         user_at=sent["at"] if sent else "",
         memory_mode=mem.get("mode") if mem is not None else None,
         # "unavailable" counts too: the reply said nothing was added, so ingest must not add it.

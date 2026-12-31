@@ -2,7 +2,7 @@
 
 Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budbyte.vercel.app`, @prod_budbyte_bot). Most important first. Last updated: 2026-12-31.
 
-**32, 33 and 34 are live since 2026-12-31, 1:45 am IST (PR #25, `4c3f327`), not checked by the owner yet.** 31 is parked by the owner. 8 has a live fix that still needs watching. The 15 fixes from PR #24 (`2b46ef1`) are live since 2026-12-29, 10:55 pm IST; the table says which ones were checked live.
+**32, 33 and 34 are live since 2026-12-31, 1:45 am IST (PR #25, `4c3f327`), and the owner checked them the same day: they work.** 31 happened again on 2026-12-31 and the owner reopened it: fixed on `fix/remember-31`, not deployed. 8 has a live fix that still needs watching. The 15 fixes from PR #24 (`2b46ef1`) are live since 2026-12-29, 10:55 pm IST; the table says which ones were checked live.
 
 **Plans:** round 2 [.scratch/live-fixes-2/plan.md](../../.scratch/live-fixes-2/plan.md), round 3 [.scratch/live-fixes-3/plan.md](../../.scratch/live-fixes-3/plan.md).
 
@@ -10,10 +10,10 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 
 | # | Issue | How bad | Status |
 |---|---|---|---|
-| 31 | "Remember my X" can answer "I haven't saved anything yet", and a "yes" after that saves nothing | High: remembering is what BudByte is for | Parked: the owner says remembering works, don't change it |
-| 32 | Typing `/export` in the web chat gets "Exporting is coming soon" | Medium: it exists, so the answer is false | Live, not checked yet |
-| 33 | The Memory page doesn't show a new memory until you reload | Medium: it looks as if nothing was saved | Live, not checked yet |
-| 34 | "Alright forget this" isn't understood, "ok forget this" is | Medium: the buddy seems to lose the thread | Live, not checked yet |
+| 31 | "Remember my X" can answer "I haven't saved anything yet", and a "yes" or "get it done" saves nothing | High: remembering is what BudByte is for | Fixed on `fix/remember-31`, not deployed |
+| 32 | Typing `/export` in the web chat gets "Exporting is coming soon" | Medium: it exists, so the answer is false | Live, checked 2026-12-31 |
+| 33 | The Memory page doesn't show a new memory until you reload | Medium: it looks as if nothing was saved | Live, checked 2026-12-31 |
+| 34 | "Alright forget this" isn't understood, "ok forget this" is | Medium: the buddy seems to lose the thread | Live, checked 2026-12-31 |
 | 18 | Sign-in can't open Telegram where the network blocks `t.me` | High: these people can't sign in at all | Live, not checked yet |
 | 21 | The buddy still knows a fact after you forget it | High: it breaks a promise about people's data | Live, checked 2026-12-30: the button works, and the buddy no longer knows the fact afterwards |
 | 29 | The buddy says it deleted memories, but they are still there | High: a false claim about people's data | Live. "forget my X" checked 2026-12-30; "forget it" and "both" not tried yet |
@@ -34,12 +34,14 @@ Problems seen in, or shipped to, the live app (`budbyte-api.onrender.com`, `budb
 Live for longer and kept elsewhere: dead AI providers and shared quota ([02](02-ai-providers-and-quota.md)), memory bugs from Phase 3 ([03](03-phase-3-leftovers.md)).
 
 ## 31. "Remember my X" can answer "I haven't saved anything yet"
-- **Parked, 2026-12-30:** the owner tested again, says remembering works, and wants it left as it is. Reopen only if it happens again.
+- **Reopened, 2026-12-31** (parked on 2026-12-30): seen again on the web. A fact saved a minute before got "Nothing is saved yet", and "get it done", after asking if something belongs in memory, got "I can't add anything to memory, that feature is coming soon".
 - **Seen:** 2026-12-30, 12:48 pm IST, live bot. "Remember my locker number is 42" was sent twice; the second answer was "I haven't saved anything yet, would you like me to remember that?". "Yes" got "noted for our chat". Nothing was saved. At 12:49 the owner removed two memories on the website and sent the same sentence there: saved at once.
 - **Likely cause, not proven:** the fact was already stored. The extraction prompt says not to repeat a memory that already exists, so it returns nothing, and the reply treats "nothing new" as "not saved". What the two removed memories said was not looked up.
 - **From the logs:** the second try made no extraction call. The first, empty answer came from the response cache (24 h), so sending the same words again can't help.
 - **Also wrong:** "yes" to the buddy's own offer is handled as small talk, so nothing is saved.
-- **Next step:** when nothing new was found but a stored memory matches, say "I already have that: ...". Don't cache an empty extraction for an explicit "remember". Make "yes" to the offer save the message before it.
+- **Fix** (`graphs/save_reply.py`, no prompt change): when extraction finds nothing new and a stored memory says the same, code answers "I already have that saved: ...". "Yes", "get it done" or "save that" saves the earlier message it is about, without asking the router; a forwarded message stays unverified. An explicit "remember" is not answered from the response cache. A reply that says memory doesn't exist is replaced.
+- **Not proven:** which intent the router chose for "get it done"; it isn't logged. The fix doesn't depend on it.
+- **Next step:** deploy, then the owner repeats the maths chat.
 
 ## 32. The web chat says exporting is "coming soon"
 - **Seen:** 2026-12-30, 12:50 pm IST, live website. `/export` in the chat got "Exporting is coming soon". The same command on Telegram sent the zip in the same minute, and the button in Settings works.
